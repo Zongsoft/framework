@@ -27,6 +27,7 @@ dotnet add package Zongsoft.Core
 
 - **通用工具** _(`Zongsoft.Common`)_
   > 类型转换、随机数、序列、断言谓词、计时器、位向量、字符串/类型/URI 扩展、时间戳、异步锁和验证接口。变量来源包括契约 [`IVariables`](docs/variables.zh-Hans.md#变量契约)、忽略大小写的内存变量字典 `Variables`、[通过 `Variables.Wrap()` / `ToVariables()` 获取的字典实时视图](docs/variables.zh-Hans.md#字典变量视图)，以及[环境变量实时视图 `Variables.Environments()`](docs/variables.zh-Hans.md#环境变量视图)。
+  > [计量单位与货币](docs/units.zh-Hans.md)介绍标准单位代号与换算、币种查询及金额的区域格式化。
 - **集合** _(`Zongsoft.Collections`)_
   > 层次节点、分类树、参数包、同步集合、队列、对象池，以及集合和字典扩展。
 - **组件模型** _(`Zongsoft.Components`)_

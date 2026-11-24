@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Version>8.1.0</Version>
+		<Version>8.2.0</Version>
 		<Product>Zongsoft Core Library</Product>
 		<Description>This is a core library about Zongsoft development framework.</Description>
 		<RootNamespace>Zongsoft</RootNamespace>
@@ -10,7 +10,7 @@
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<PackageProjectUrl>https://github.com/Zongsoft/framework</PackageProjectUrl>
 		<RepositoryUrl>https://github.com/Zongsoft/framework/tree/main/Zongsoft.Core</RepositoryUrl>
-		<PackageReleaseNotes>完善 DateOnly、DateTimeOffset 和枚举范围及混合选择；Range、Mixture、Paging、Sorting 支持跨度解析，修复时间表达式、开放边界及无效输入处理。</PackageReleaseNotes>
+		<PackageReleaseNotes>新增 Zongsoft.Common 计量单位、单位换算和货币类型。完善 DateOnly、DateTimeOffset 和枚举范围及混合选择；Range、Mixture、Paging、Sorting 支持跨度解析，修复时间表达式、开放边界及无效输入处理。</PackageReleaseNotes>
 	</PropertyGroup>
 
 	<PropertyGroup>
@@ -33,6 +33,7 @@
 	<ItemGroup>
 		<None Include="..\README.md" Link="README.md" Pack="true" PackagePath="\" />
 		<None Include="..\README.zh-Hans.md" Link="README.zh-Hans.md" Pack="true" PackagePath="\" />
+		<None Include="..\Unicode-LICENSE.txt" Pack="true" PackagePath="licenses/Unicode-LICENSE.txt" />
 		<None Include="../docs/*" Link="docs/%(Filename)%(Extension)" Pack="false" PackagePath="docs/" />
 	</ItemGroup>
 

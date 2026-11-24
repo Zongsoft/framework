@@ -89,7 +89,10 @@ public class DictionaryConverterFactory(TextSerializationOptions options) : Json
 
 			foreach(DictionaryEntry entry in dictionary)
 			{
-				writer.WritePropertyName(entry.Key.ToString(), options);
+				if(entry.Key is Common.Currency or Common.MeasurementUnit)
+					writer.WritePropertyName(entry.Key.ToString());
+				else
+					writer.WritePropertyName(entry.Key.ToString(), options);
 
 				if(entry.Value == null || Convert.IsDBNull(entry.Value))
 					writer.WriteNullValue();
@@ -114,6 +117,9 @@ public class DictionaryConverterFactory(TextSerializationOptions options) : Json
 	{
 		private readonly TextSerializationOptions _options = options;
 
+		private static readonly bool _hasCodeKey = typeof(TKey) == typeof(Common.Currency) || typeof(TKey) == typeof(Common.MeasurementUnit);
+		private static readonly bool _hasCodeValue = typeof(TValue) == typeof(Common.Currency) || typeof(TValue) == typeof(Common.MeasurementUnit);
+
 		private delegate TValue Reader(ref Utf8JsonReader reader, JsonSerializerOptions options);
 
 		private readonly Reader _reader = typeof(TValue) == typeof(object) ?
@@ -125,6 +131,7 @@ public class DictionaryConverterFactory(TextSerializationOptions options) : Json
 			TKey key = default;
 			var depth = reader.CurrentDepth;
 			var dictionary = new Dictionary<TKey, TValue>();
+			var keyConverter = _hasCodeKey ? (JsonConverter<TKey>)options.GetConverter(typeof(TKey)) : null;
 
 			while(reader.Read())
 			{
@@ -144,7 +151,20 @@ public class DictionaryConverterFactory(TextSerializationOptions options) : Json
 						dictionary[key] = Common.Convert.ConvertValue(reader.GetString(), default(TValue));
 						break;
 					case JsonTokenType.PropertyName:
-						key = Common.Convert.ConvertValue(reader.GetString(), default(TKey));
+						key = keyConverter == null ? Common.Convert.ConvertValue(reader.GetString(), default(TKey)) :
+							keyConverter.ReadAsPropertyName(ref reader, typeof(TKey), options);
+
+						if(_hasCodeValue)
+						{
+							if(!reader.Read())
+								throw new JsonException();
+
+							if(_options.Typified && reader.TokenType == JsonTokenType.StartObject)
+								dictionary[key] = ObjectConverter.Default.Read(ref reader, typeof(TValue), options) is TValue value ? value : throw new JsonException(Properties.Resources.InvalidFormat_Message);
+							else
+								dictionary[key] = _reader(ref reader, options);
+						}
+
 						break;
 					case JsonTokenType.StartObject:
 						if(_options.Typified)
@@ -175,9 +195,16 @@ public class DictionaryConverterFactory(TextSerializationOptions options) : Json
 
 			writer.WriteStartObject();
 
+			var keyConverter = _hasCodeKey ? (JsonConverter<TKey>)options.GetConverter(typeof(TKey)) : null;
+
 			foreach(var entry in dictionary)
 			{
-				writer.WritePropertyName(entry.Key.ToString(), options);
+				if(keyConverter != null)
+					keyConverter.WriteAsPropertyName(writer, entry.Key, options);
+				else if(entry.Key is Common.Currency or Common.MeasurementUnit)
+					writer.WritePropertyName(entry.Key.ToString());
+				else
+					writer.WritePropertyName(entry.Key.ToString(), options);
 
 				if(entry.Value == null || Convert.IsDBNull(entry.Value))
 					writer.WriteNullValue();

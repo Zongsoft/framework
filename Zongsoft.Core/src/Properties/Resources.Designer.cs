@@ -3371,5 +3371,2723 @@ namespace Zongsoft.Properties {
                 return ResourceManager.GetString("Zongsoft.Security.Privileges.MemberType.User", resourceCulture);
             }
         }
+
+		/// <summary>
+		///   查找类似 United Arab Emirates Dirham 的本地化字符串。
+		/// </summary>
+		internal static string Currency_AED_Name {
+			get {
+				return ResourceManager.GetString("Currency.AED.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Afghan Afghani 的本地化字符串。
+		/// </summary>
+		internal static string Currency_AFN_Name {
+			get {
+				return ResourceManager.GetString("Currency.AFN.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Albanian Lek 的本地化字符串。
+		/// </summary>
+		internal static string Currency_ALL_Name {
+			get {
+				return ResourceManager.GetString("Currency.ALL.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Lekë 的本地化字符串。
+		/// </summary>
+		internal static string Currency_ALL_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.ALL.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Armenian Dram 的本地化字符串。
+		/// </summary>
+		internal static string Currency_AMD_Name {
+			get {
+				return ResourceManager.GetString("Currency.AMD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Angolan Kwanza 的本地化字符串。
+		/// </summary>
+		internal static string Currency_AOA_Name {
+			get {
+				return ResourceManager.GetString("Currency.AOA.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Argentine Peso 的本地化字符串。
+		/// </summary>
+		internal static string Currency_ARS_Name {
+			get {
+				return ResourceManager.GetString("Currency.ARS.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Australian Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_AUD_Name {
+			get {
+				return ResourceManager.GetString("Currency.AUD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Aruban Florin 的本地化字符串。
+		/// </summary>
+		internal static string Currency_AWG_Name {
+			get {
+				return ResourceManager.GetString("Currency.AWG.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Azerbaijani Manat 的本地化字符串。
+		/// </summary>
+		internal static string Currency_AZN_Name {
+			get {
+				return ResourceManager.GetString("Currency.AZN.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Bosnia-Herzegovina Convertible Mark 的本地化字符串。
+		/// </summary>
+		internal static string Currency_BAM_Name {
+			get {
+				return ResourceManager.GetString("Currency.BAM.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Barbadian Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_BBD_Name {
+			get {
+				return ResourceManager.GetString("Currency.BBD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Bangladeshi Taka 的本地化字符串。
+		/// </summary>
+		internal static string Currency_BDT_Name {
+			get {
+				return ResourceManager.GetString("Currency.BDT.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Bahraini Dinar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_BHD_Name {
+			get {
+				return ResourceManager.GetString("Currency.BHD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 د.ب. 的本地化字符串。
+		/// </summary>
+		internal static string Currency_BHD_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.BHD.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Burundian Franc 的本地化字符串。
+		/// </summary>
+		internal static string Currency_BIF_Name {
+			get {
+				return ResourceManager.GetString("Currency.BIF.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Bermudan Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_BMD_Name {
+			get {
+				return ResourceManager.GetString("Currency.BMD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Brunei Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_BND_Name {
+			get {
+				return ResourceManager.GetString("Currency.BND.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Bolivian Boliviano 的本地化字符串。
+		/// </summary>
+		internal static string Currency_BOB_Name {
+			get {
+				return ResourceManager.GetString("Currency.BOB.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Brazilian Real 的本地化字符串。
+		/// </summary>
+		internal static string Currency_BRL_Name {
+			get {
+				return ResourceManager.GetString("Currency.BRL.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Bahamian Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_BSD_Name {
+			get {
+				return ResourceManager.GetString("Currency.BSD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Bhutanese Ngultrum 的本地化字符串。
+		/// </summary>
+		internal static string Currency_BTN_Name {
+			get {
+				return ResourceManager.GetString("Currency.BTN.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Botswanan Pula 的本地化字符串。
+		/// </summary>
+		internal static string Currency_BWP_Name {
+			get {
+				return ResourceManager.GetString("Currency.BWP.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Belarusian Ruble 的本地化字符串。
+		/// </summary>
+		internal static string Currency_BYN_Name {
+			get {
+				return ResourceManager.GetString("Currency.BYN.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Belize Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_BZD_Name {
+			get {
+				return ResourceManager.GetString("Currency.BZD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Canadian Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_CAD_Name {
+			get {
+				return ResourceManager.GetString("Currency.CAD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Congolese Franc 的本地化字符串。
+		/// </summary>
+		internal static string Currency_CDF_Name {
+			get {
+				return ResourceManager.GetString("Currency.CDF.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Swiss Franc 的本地化字符串。
+		/// </summary>
+		internal static string Currency_CHF_Name {
+			get {
+				return ResourceManager.GetString("Currency.CHF.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Chilean Peso 的本地化字符串。
+		/// </summary>
+		internal static string Currency_CLP_Name {
+			get {
+				return ResourceManager.GetString("Currency.CLP.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Chinese Yuan 的本地化字符串。
+		/// </summary>
+		internal static string Currency_CNY_Name {
+			get {
+				return ResourceManager.GetString("Currency.CNY.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Colombian Peso 的本地化字符串。
+		/// </summary>
+		internal static string Currency_COP_Name {
+			get {
+				return ResourceManager.GetString("Currency.COP.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Costa Rican Colón 的本地化字符串。
+		/// </summary>
+		internal static string Currency_CRC_Name {
+			get {
+				return ResourceManager.GetString("Currency.CRC.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Cuban Peso 的本地化字符串。
+		/// </summary>
+		internal static string Currency_CUP_Name {
+			get {
+				return ResourceManager.GetString("Currency.CUP.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Cape Verdean Escudo 的本地化字符串。
+		/// </summary>
+		internal static string Currency_CVE_Name {
+			get {
+				return ResourceManager.GetString("Currency.CVE.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Czech Koruna 的本地化字符串。
+		/// </summary>
+		internal static string Currency_CZK_Name {
+			get {
+				return ResourceManager.GetString("Currency.CZK.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Kč 的本地化字符串。
+		/// </summary>
+		internal static string Currency_CZK_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.CZK.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Djiboutian Franc 的本地化字符串。
+		/// </summary>
+		internal static string Currency_DJF_Name {
+			get {
+				return ResourceManager.GetString("Currency.DJF.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Danish Krone 的本地化字符串。
+		/// </summary>
+		internal static string Currency_DKK_Name {
+			get {
+				return ResourceManager.GetString("Currency.DKK.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Dominican Peso 的本地化字符串。
+		/// </summary>
+		internal static string Currency_DOP_Name {
+			get {
+				return ResourceManager.GetString("Currency.DOP.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Algerian Dinar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_DZD_Name {
+			get {
+				return ResourceManager.GetString("Currency.DZD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 د.ج. 的本地化字符串。
+		/// </summary>
+		internal static string Currency_DZD_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.DZD.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Egyptian Pound 的本地化字符串。
+		/// </summary>
+		internal static string Currency_EGP_Name {
+			get {
+				return ResourceManager.GetString("Currency.EGP.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Eritrean Nakfa 的本地化字符串。
+		/// </summary>
+		internal static string Currency_ERN_Name {
+			get {
+				return ResourceManager.GetString("Currency.ERN.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Ethiopian Birr 的本地化字符串。
+		/// </summary>
+		internal static string Currency_ETB_Name {
+			get {
+				return ResourceManager.GetString("Currency.ETB.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 ብር 的本地化字符串。
+		/// </summary>
+		internal static string Currency_ETB_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.ETB.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Euro 的本地化字符串。
+		/// </summary>
+		internal static string Currency_EUR_Name {
+			get {
+				return ResourceManager.GetString("Currency.EUR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Fijian Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_FJD_Name {
+			get {
+				return ResourceManager.GetString("Currency.FJD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Falkland Islands Pound 的本地化字符串。
+		/// </summary>
+		internal static string Currency_FKP_Name {
+			get {
+				return ResourceManager.GetString("Currency.FKP.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 British Pound 的本地化字符串。
+		/// </summary>
+		internal static string Currency_GBP_Name {
+			get {
+				return ResourceManager.GetString("Currency.GBP.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Georgian Lari 的本地化字符串。
+		/// </summary>
+		internal static string Currency_GEL_Name {
+			get {
+				return ResourceManager.GetString("Currency.GEL.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Ghanaian Cedi 的本地化字符串。
+		/// </summary>
+		internal static string Currency_GHS_Name {
+			get {
+				return ResourceManager.GetString("Currency.GHS.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Gibraltar Pound 的本地化字符串。
+		/// </summary>
+		internal static string Currency_GIP_Name {
+			get {
+				return ResourceManager.GetString("Currency.GIP.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Gambian Dalasi 的本地化字符串。
+		/// </summary>
+		internal static string Currency_GMD_Name {
+			get {
+				return ResourceManager.GetString("Currency.GMD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Guinean Franc 的本地化字符串。
+		/// </summary>
+		internal static string Currency_GNF_Name {
+			get {
+				return ResourceManager.GetString("Currency.GNF.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Guatemalan Quetzal 的本地化字符串。
+		/// </summary>
+		internal static string Currency_GTQ_Name {
+			get {
+				return ResourceManager.GetString("Currency.GTQ.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Guyanaese Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_GYD_Name {
+			get {
+				return ResourceManager.GetString("Currency.GYD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Hong Kong Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_HKD_Name {
+			get {
+				return ResourceManager.GetString("Currency.HKD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Honduran Lempira 的本地化字符串。
+		/// </summary>
+		internal static string Currency_HNL_Name {
+			get {
+				return ResourceManager.GetString("Currency.HNL.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Haitian Gourde 的本地化字符串。
+		/// </summary>
+		internal static string Currency_HTG_Name {
+			get {
+				return ResourceManager.GetString("Currency.HTG.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Hungarian Forint 的本地化字符串。
+		/// </summary>
+		internal static string Currency_HUF_Name {
+			get {
+				return ResourceManager.GetString("Currency.HUF.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Indonesian Rupiah 的本地化字符串。
+		/// </summary>
+		internal static string Currency_IDR_Name {
+			get {
+				return ResourceManager.GetString("Currency.IDR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Israeli New Shekel 的本地化字符串。
+		/// </summary>
+		internal static string Currency_ILS_Name {
+			get {
+				return ResourceManager.GetString("Currency.ILS.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Indian Rupee 的本地化字符串。
+		/// </summary>
+		internal static string Currency_INR_Name {
+			get {
+				return ResourceManager.GetString("Currency.INR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Iraqi Dinar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_IQD_Name {
+			get {
+				return ResourceManager.GetString("Currency.IQD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 د.ع. 的本地化字符串。
+		/// </summary>
+		internal static string Currency_IQD_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.IQD.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Iranian Rial 的本地化字符串。
+		/// </summary>
+		internal static string Currency_IRR_Name {
+			get {
+				return ResourceManager.GetString("Currency.IRR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Icelandic Króna 的本地化字符串。
+		/// </summary>
+		internal static string Currency_ISK_Name {
+			get {
+				return ResourceManager.GetString("Currency.ISK.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Jamaican Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_JMD_Name {
+			get {
+				return ResourceManager.GetString("Currency.JMD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Jordanian Dinar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_JOD_Name {
+			get {
+				return ResourceManager.GetString("Currency.JOD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 د.أ. 的本地化字符串。
+		/// </summary>
+		internal static string Currency_JOD_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.JOD.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Japanese Yen 的本地化字符串。
+		/// </summary>
+		internal static string Currency_JPY_Name {
+			get {
+				return ResourceManager.GetString("Currency.JPY.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Kenyan Shilling 的本地化字符串。
+		/// </summary>
+		internal static string Currency_KES_Name {
+			get {
+				return ResourceManager.GetString("Currency.KES.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Kyrgyz Som 的本地化字符串。
+		/// </summary>
+		internal static string Currency_KGS_Name {
+			get {
+				return ResourceManager.GetString("Currency.KGS.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Cambodian Riel 的本地化字符串。
+		/// </summary>
+		internal static string Currency_KHR_Name {
+			get {
+				return ResourceManager.GetString("Currency.KHR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Comorian Franc 的本地化字符串。
+		/// </summary>
+		internal static string Currency_KMF_Name {
+			get {
+				return ResourceManager.GetString("Currency.KMF.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 North Korean Won 的本地化字符串。
+		/// </summary>
+		internal static string Currency_KPW_Name {
+			get {
+				return ResourceManager.GetString("Currency.KPW.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 South Korean Won 的本地化字符串。
+		/// </summary>
+		internal static string Currency_KRW_Name {
+			get {
+				return ResourceManager.GetString("Currency.KRW.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Kuwaiti Dinar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_KWD_Name {
+			get {
+				return ResourceManager.GetString("Currency.KWD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 د.ك. 的本地化字符串。
+		/// </summary>
+		internal static string Currency_KWD_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.KWD.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Cayman Islands Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_KYD_Name {
+			get {
+				return ResourceManager.GetString("Currency.KYD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Kazakhstani Tenge 的本地化字符串。
+		/// </summary>
+		internal static string Currency_KZT_Name {
+			get {
+				return ResourceManager.GetString("Currency.KZT.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Laotian Kip 的本地化字符串。
+		/// </summary>
+		internal static string Currency_LAK_Name {
+			get {
+				return ResourceManager.GetString("Currency.LAK.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Lebanese Pound 的本地化字符串。
+		/// </summary>
+		internal static string Currency_LBP_Name {
+			get {
+				return ResourceManager.GetString("Currency.LBP.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Sri Lankan Rupee 的本地化字符串。
+		/// </summary>
+		internal static string Currency_LKR_Name {
+			get {
+				return ResourceManager.GetString("Currency.LKR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Liberian Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_LRD_Name {
+			get {
+				return ResourceManager.GetString("Currency.LRD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Lesotho Loti 的本地化字符串。
+		/// </summary>
+		internal static string Currency_LSL_Name {
+			get {
+				return ResourceManager.GetString("Currency.LSL.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Libyan Dinar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_LYD_Name {
+			get {
+				return ResourceManager.GetString("Currency.LYD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 د.ل. 的本地化字符串。
+		/// </summary>
+		internal static string Currency_LYD_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.LYD.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Moroccan Dirham 的本地化字符串。
+		/// </summary>
+		internal static string Currency_MAD_Name {
+			get {
+				return ResourceManager.GetString("Currency.MAD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 د.م. 的本地化字符串。
+		/// </summary>
+		internal static string Currency_MAD_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.MAD.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Moldovan Leu 的本地化字符串。
+		/// </summary>
+		internal static string Currency_MDL_Name {
+			get {
+				return ResourceManager.GetString("Currency.MDL.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Malagasy Ariary 的本地化字符串。
+		/// </summary>
+		internal static string Currency_MGA_Name {
+			get {
+				return ResourceManager.GetString("Currency.MGA.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Macedonian Denar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_MKD_Name {
+			get {
+				return ResourceManager.GetString("Currency.MKD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 ден. 的本地化字符串。
+		/// </summary>
+		internal static string Currency_MKD_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.MKD.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Myanmar Kyat 的本地化字符串。
+		/// </summary>
+		internal static string Currency_MMK_Name {
+			get {
+				return ResourceManager.GetString("Currency.MMK.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Mongolian Tugrik 的本地化字符串。
+		/// </summary>
+		internal static string Currency_MNT_Name {
+			get {
+				return ResourceManager.GetString("Currency.MNT.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Macanese Pataca 的本地化字符串。
+		/// </summary>
+		internal static string Currency_MOP_Name {
+			get {
+				return ResourceManager.GetString("Currency.MOP.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Mauritanian Ouguiya 的本地化字符串。
+		/// </summary>
+		internal static string Currency_MRU_Name {
+			get {
+				return ResourceManager.GetString("Currency.MRU.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 أ.م. 的本地化字符串。
+		/// </summary>
+		internal static string Currency_MRU_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.MRU.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Mauritian Rupee 的本地化字符串。
+		/// </summary>
+		internal static string Currency_MUR_Name {
+			get {
+				return ResourceManager.GetString("Currency.MUR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Maldivian Rufiyaa 的本地化字符串。
+		/// </summary>
+		internal static string Currency_MVR_Name {
+			get {
+				return ResourceManager.GetString("Currency.MVR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Malawian Kwacha 的本地化字符串。
+		/// </summary>
+		internal static string Currency_MWK_Name {
+			get {
+				return ResourceManager.GetString("Currency.MWK.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Mexican Peso 的本地化字符串。
+		/// </summary>
+		internal static string Currency_MXN_Name {
+			get {
+				return ResourceManager.GetString("Currency.MXN.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Malaysian Ringgit 的本地化字符串。
+		/// </summary>
+		internal static string Currency_MYR_Name {
+			get {
+				return ResourceManager.GetString("Currency.MYR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Mozambican Metical 的本地化字符串。
+		/// </summary>
+		internal static string Currency_MZN_Name {
+			get {
+				return ResourceManager.GetString("Currency.MZN.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Namibian Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_NAD_Name {
+			get {
+				return ResourceManager.GetString("Currency.NAD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Nigerian Naira 的本地化字符串。
+		/// </summary>
+		internal static string Currency_NGN_Name {
+			get {
+				return ResourceManager.GetString("Currency.NGN.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Nicaraguan Córdoba 的本地化字符串。
+		/// </summary>
+		internal static string Currency_NIO_Name {
+			get {
+				return ResourceManager.GetString("Currency.NIO.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Norwegian Krone 的本地化字符串。
+		/// </summary>
+		internal static string Currency_NOK_Name {
+			get {
+				return ResourceManager.GetString("Currency.NOK.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Nepalese Rupee 的本地化字符串。
+		/// </summary>
+		internal static string Currency_NPR_Name {
+			get {
+				return ResourceManager.GetString("Currency.NPR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 New Zealand Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_NZD_Name {
+			get {
+				return ResourceManager.GetString("Currency.NZD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Omani Rial 的本地化字符串。
+		/// </summary>
+		internal static string Currency_OMR_Name {
+			get {
+				return ResourceManager.GetString("Currency.OMR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 ر.ع. 的本地化字符串。
+		/// </summary>
+		internal static string Currency_OMR_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.OMR.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Panamanian Balboa 的本地化字符串。
+		/// </summary>
+		internal static string Currency_PAB_Name {
+			get {
+				return ResourceManager.GetString("Currency.PAB.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Peruvian Sol 的本地化字符串。
+		/// </summary>
+		internal static string Currency_PEN_Name {
+			get {
+				return ResourceManager.GetString("Currency.PEN.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Papua New Guinean Kina 的本地化字符串。
+		/// </summary>
+		internal static string Currency_PGK_Name {
+			get {
+				return ResourceManager.GetString("Currency.PGK.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Philippine Peso 的本地化字符串。
+		/// </summary>
+		internal static string Currency_PHP_Name {
+			get {
+				return ResourceManager.GetString("Currency.PHP.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Pakistani Rupee 的本地化字符串。
+		/// </summary>
+		internal static string Currency_PKR_Name {
+			get {
+				return ResourceManager.GetString("Currency.PKR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Polish Zloty 的本地化字符串。
+		/// </summary>
+		internal static string Currency_PLN_Name {
+			get {
+				return ResourceManager.GetString("Currency.PLN.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 zł 的本地化字符串。
+		/// </summary>
+		internal static string Currency_PLN_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.PLN.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Paraguayan Guarani 的本地化字符串。
+		/// </summary>
+		internal static string Currency_PYG_Name {
+			get {
+				return ResourceManager.GetString("Currency.PYG.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Qatari Riyal 的本地化字符串。
+		/// </summary>
+		internal static string Currency_QAR_Name {
+			get {
+				return ResourceManager.GetString("Currency.QAR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 ر.ق. 的本地化字符串。
+		/// </summary>
+		internal static string Currency_QAR_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.QAR.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Romanian Leu 的本地化字符串。
+		/// </summary>
+		internal static string Currency_RON_Name {
+			get {
+				return ResourceManager.GetString("Currency.RON.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Serbian Dinar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_RSD_Name {
+			get {
+				return ResourceManager.GetString("Currency.RSD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Russian Ruble 的本地化字符串。
+		/// </summary>
+		internal static string Currency_RUB_Name {
+			get {
+				return ResourceManager.GetString("Currency.RUB.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Rwandan Franc 的本地化字符串。
+		/// </summary>
+		internal static string Currency_RWF_Name {
+			get {
+				return ResourceManager.GetString("Currency.RWF.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Saudi Riyal 的本地化字符串。
+		/// </summary>
+		internal static string Currency_SAR_Name {
+			get {
+				return ResourceManager.GetString("Currency.SAR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Solomon Islands Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_SBD_Name {
+			get {
+				return ResourceManager.GetString("Currency.SBD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Seychellois Rupee 的本地化字符串。
+		/// </summary>
+		internal static string Currency_SCR_Name {
+			get {
+				return ResourceManager.GetString("Currency.SCR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Sudanese Pound 的本地化字符串。
+		/// </summary>
+		internal static string Currency_SDG_Name {
+			get {
+				return ResourceManager.GetString("Currency.SDG.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 ج.س. 的本地化字符串。
+		/// </summary>
+		internal static string Currency_SDG_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.SDG.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Swedish Krona 的本地化字符串。
+		/// </summary>
+		internal static string Currency_SEK_Name {
+			get {
+				return ResourceManager.GetString("Currency.SEK.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Singapore Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_SGD_Name {
+			get {
+				return ResourceManager.GetString("Currency.SGD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 St. Helena Pound 的本地化字符串。
+		/// </summary>
+		internal static string Currency_SHP_Name {
+			get {
+				return ResourceManager.GetString("Currency.SHP.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Sierra Leonean Leone 的本地化字符串。
+		/// </summary>
+		internal static string Currency_SLE_Name {
+			get {
+				return ResourceManager.GetString("Currency.SLE.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Somali Shilling 的本地化字符串。
+		/// </summary>
+		internal static string Currency_SOS_Name {
+			get {
+				return ResourceManager.GetString("Currency.SOS.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Surinamese Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_SRD_Name {
+			get {
+				return ResourceManager.GetString("Currency.SRD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 South Sudanese Pound 的本地化字符串。
+		/// </summary>
+		internal static string Currency_SSP_Name {
+			get {
+				return ResourceManager.GetString("Currency.SSP.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 São Tomé &amp; Príncipe Dobra 的本地化字符串。
+		/// </summary>
+		internal static string Currency_STN_Name {
+			get {
+				return ResourceManager.GetString("Currency.STN.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Salvadoran Colón 的本地化字符串。
+		/// </summary>
+		internal static string Currency_SVC_Name {
+			get {
+				return ResourceManager.GetString("Currency.SVC.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Syrian Pound 的本地化字符串。
+		/// </summary>
+		internal static string Currency_SYP_Name {
+			get {
+				return ResourceManager.GetString("Currency.SYP.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Swazi Lilangeni 的本地化字符串。
+		/// </summary>
+		internal static string Currency_SZL_Name {
+			get {
+				return ResourceManager.GetString("Currency.SZL.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Thai Baht 的本地化字符串。
+		/// </summary>
+		internal static string Currency_THB_Name {
+			get {
+				return ResourceManager.GetString("Currency.THB.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Tajikistani Somoni 的本地化字符串。
+		/// </summary>
+		internal static string Currency_TJS_Name {
+			get {
+				return ResourceManager.GetString("Currency.TJS.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 сом. 的本地化字符串。
+		/// </summary>
+		internal static string Currency_TJS_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.TJS.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Turkmenistani Manat 的本地化字符串。
+		/// </summary>
+		internal static string Currency_TMT_Name {
+			get {
+				return ResourceManager.GetString("Currency.TMT.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Tunisian Dinar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_TND_Name {
+			get {
+				return ResourceManager.GetString("Currency.TND.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 د.ت. 的本地化字符串。
+		/// </summary>
+		internal static string Currency_TND_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.TND.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Tongan Paʻanga 的本地化字符串。
+		/// </summary>
+		internal static string Currency_TOP_Name {
+			get {
+				return ResourceManager.GetString("Currency.TOP.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Turkish Lira 的本地化字符串。
+		/// </summary>
+		internal static string Currency_TRY_Name {
+			get {
+				return ResourceManager.GetString("Currency.TRY.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Trinidad &amp; Tobago Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_TTD_Name {
+			get {
+				return ResourceManager.GetString("Currency.TTD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 New Taiwan Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_TWD_Name {
+			get {
+				return ResourceManager.GetString("Currency.TWD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Tanzanian Shilling 的本地化字符串。
+		/// </summary>
+		internal static string Currency_TZS_Name {
+			get {
+				return ResourceManager.GetString("Currency.TZS.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Ukrainian Hryvnia 的本地化字符串。
+		/// </summary>
+		internal static string Currency_UAH_Name {
+			get {
+				return ResourceManager.GetString("Currency.UAH.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Ugandan Shilling 的本地化字符串。
+		/// </summary>
+		internal static string Currency_UGX_Name {
+			get {
+				return ResourceManager.GetString("Currency.UGX.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 US Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_USD_Name {
+			get {
+				return ResourceManager.GetString("Currency.USD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Uruguayan Peso 的本地化字符串。
+		/// </summary>
+		internal static string Currency_UYU_Name {
+			get {
+				return ResourceManager.GetString("Currency.UYU.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Uzbekistani Som 的本地化字符串。
+		/// </summary>
+		internal static string Currency_UZS_Name {
+			get {
+				return ResourceManager.GetString("Currency.UZS.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 soʻm 的本地化字符串。
+		/// </summary>
+		internal static string Currency_UZS_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.UZS.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Venezuelan Bolívar (2021 valuation) 的本地化字符串。
+		/// </summary>
+		internal static string Currency_VED_Name {
+			get {
+				return ResourceManager.GetString("Currency.VED.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Venezuelan Bolívar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_VES_Name {
+			get {
+				return ResourceManager.GetString("Currency.VES.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Vietnamese Dong 的本地化字符串。
+		/// </summary>
+		internal static string Currency_VND_Name {
+			get {
+				return ResourceManager.GetString("Currency.VND.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Vanuatu Vatu 的本地化字符串。
+		/// </summary>
+		internal static string Currency_VUV_Name {
+			get {
+				return ResourceManager.GetString("Currency.VUV.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Samoan Tala 的本地化字符串。
+		/// </summary>
+		internal static string Currency_WST_Name {
+			get {
+				return ResourceManager.GetString("Currency.WST.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Central African CFA Franc 的本地化字符串。
+		/// </summary>
+		internal static string Currency_XAF_Name {
+			get {
+				return ResourceManager.GetString("Currency.XAF.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 East Caribbean Dollar 的本地化字符串。
+		/// </summary>
+		internal static string Currency_XCD_Name {
+			get {
+				return ResourceManager.GetString("Currency.XCD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Caribbean guilder 的本地化字符串。
+		/// </summary>
+		internal static string Currency_XCG_Name {
+			get {
+				return ResourceManager.GetString("Currency.XCG.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 West African CFA Franc 的本地化字符串。
+		/// </summary>
+		internal static string Currency_XOF_Name {
+			get {
+				return ResourceManager.GetString("Currency.XOF.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 CFP Franc 的本地化字符串。
+		/// </summary>
+		internal static string Currency_XPF_Name {
+			get {
+				return ResourceManager.GetString("Currency.XPF.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Yemeni Rial 的本地化字符串。
+		/// </summary>
+		internal static string Currency_YER_Name {
+			get {
+				return ResourceManager.GetString("Currency.YER.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 ر.ي. 的本地化字符串。
+		/// </summary>
+		internal static string Currency_YER_Symbol {
+			get {
+				return ResourceManager.GetString("Currency.YER.Symbol", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 South African Rand 的本地化字符串。
+		/// </summary>
+		internal static string Currency_ZAR_Name {
+			get {
+				return ResourceManager.GetString("Currency.ZAR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Zambian Kwacha 的本地化字符串。
+		/// </summary>
+		internal static string Currency_ZMW_Name {
+			get {
+				return ResourceManager.GetString("Currency.ZMW.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Zimbabwean Gold 的本地化字符串。
+		/// </summary>
+		internal static string Currency_ZWG_Name {
+			get {
+				return ResourceManager.GetString("Currency.ZWG.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Absorbed dose 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_AbsorbedDose {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.AbsorbedDose", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Acceleration 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Acceleration {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Acceleration", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Amount of substance 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_AmountOfSubstance {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.AmountOfSubstance", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Plane angle 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Angle {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Angle", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Area 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Area {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Area", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Capacitance 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Capacitance {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Capacitance", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Catalytic activity 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_CatalyticActivity {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.CatalyticActivity", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Charge 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Charge {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Charge", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Conductance 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Conductance {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Conductance", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Density 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Density {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Density", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Electric current 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_ElectricCurrent {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.ElectricCurrent", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Energy 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Energy {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Energy", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Equivalent dose 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_EquivalentDose {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.EquivalentDose", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Force 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Force {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Force", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Frequency 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Frequency {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Frequency", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Illuminance 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Illuminance {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Illuminance", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Inductance 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Inductance {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Inductance", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Length 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Length {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Length", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Luminous flux 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_LuminousFlux {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.LuminousFlux", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Luminous intensity 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_LuminousIntensity {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.LuminousIntensity", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Magnetic flux 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_MagneticFlux {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.MagneticFlux", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Magnetic flux density 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_MagneticFluxDensity {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.MagneticFluxDensity", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Unspecified 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_None {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.None", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Power 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Power {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Power", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Pressure 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Pressure {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Pressure", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Radioactivity 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Radioactivity {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Radioactivity", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Resistance 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Resistance {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Resistance", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Solid angle 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_SolidAngle {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.SolidAngle", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Speed 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Speed {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Speed", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Thermodynamic temperature 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Temperature {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Temperature", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Time 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Time {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Time", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Voltage 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Voltage {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Voltage", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Volume 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Volume {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Volume", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Mass 的本地化字符串。
+		/// </summary>
+		internal static string MeasurementUnitKind_Weight {
+			get {
+				return ResourceManager.GetString("MeasurementUnitKind.Weight", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 gram per cubic centimetre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_23_Name {
+			get {
+				return ResourceManager.GetString("Unit.23.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 millivolt 的本地化字符串。
+		/// </summary>
+		internal static string Unit_2Z_Name {
+			get {
+				return ResourceManager.GetString("Unit.2Z.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 megajoule 的本地化字符串。
+		/// </summary>
+		internal static string Unit_3B_Name {
+			get {
+				return ResourceManager.GetString("Unit.3B.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 micrometre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_4H_Name {
+			get {
+				return ResourceManager.GetString("Unit.4H.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 milliampere 的本地化字符串。
+		/// </summary>
+		internal static string Unit_4K_Name {
+			get {
+				return ResourceManager.GetString("Unit.4K.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 henry 的本地化字符串。
+		/// </summary>
+		internal static string Unit_81_Name {
+			get {
+				return ResourceManager.GetString("Unit.81.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 gigahertz 的本地化字符串。
+		/// </summary>
+		internal static string Unit_A86_Name {
+			get {
+				return ResourceManager.GetString("Unit.A86.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 gray 的本地化字符串。
+		/// </summary>
+		internal static string Unit_A95_Name {
+			get {
+				return ResourceManager.GetString("Unit.A95.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 hectopascal 的本地化字符串。
+		/// </summary>
+		internal static string Unit_A97_Name {
+			get {
+				return ResourceManager.GetString("Unit.A97.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 ampere 的本地化字符串。
+		/// </summary>
+		internal static string Unit_AMP_Name {
+			get {
+				return ResourceManager.GetString("Unit.AMP.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 kilonewton 的本地化字符串。
+		/// </summary>
+		internal static string Unit_B47_Name {
+			get {
+				return ResourceManager.GetString("Unit.B47.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 microsecond 的本地化字符串。
+		/// </summary>
+		internal static string Unit_B98_Name {
+			get {
+				return ResourceManager.GetString("Unit.B98.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 bar 的本地化字符串。
+		/// </summary>
+		internal static string Unit_BAR_Name {
+			get {
+				return ResourceManager.GetString("Unit.BAR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 becquerel 的本地化字符串。
+		/// </summary>
+		internal static string Unit_BQL_Name {
+			get {
+				return ResourceManager.GetString("Unit.BQL.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 millisecond 的本地化字符串。
+		/// </summary>
+		internal static string Unit_C26_Name {
+			get {
+				return ResourceManager.GetString("Unit.C26.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 mole 的本地化字符串。
+		/// </summary>
+		internal static string Unit_C34_Name {
+			get {
+				return ResourceManager.GetString("Unit.C34.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 nanometre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_C45_Name {
+			get {
+				return ResourceManager.GetString("Unit.C45.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 nanosecond 的本地化字符串。
+		/// </summary>
+		internal static string Unit_C47_Name {
+			get {
+				return ResourceManager.GetString("Unit.C47.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 radian 的本地化字符串。
+		/// </summary>
+		internal static string Unit_C81_Name {
+			get {
+				return ResourceManager.GetString("Unit.C81.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 candela 的本地化字符串。
+		/// </summary>
+		internal static string Unit_CDL_Name {
+			get {
+				return ResourceManager.GetString("Unit.CDL.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 degree Celsius 的本地化字符串。
+		/// </summary>
+		internal static string Unit_CEL_Name {
+			get {
+				return ResourceManager.GetString("Unit.CEL.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 centigram 的本地化字符串。
+		/// </summary>
+		internal static string Unit_CGM_Name {
+			get {
+				return ResourceManager.GetString("Unit.CGM.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 centilitre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_CLT_Name {
+			get {
+				return ResourceManager.GetString("Unit.CLT.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 square centimetre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_CMK_Name {
+			get {
+				return ResourceManager.GetString("Unit.CMK.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 cubic centimetre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_CMQ_Name {
+			get {
+				return ResourceManager.GetString("Unit.CMQ.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 centimetre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_CMT_Name {
+			get {
+				return ResourceManager.GetString("Unit.CMT.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 Chinese jin 的本地化字符串。
+		/// </summary>
+		internal static string Unit_CN_JIN_Name {
+			get {
+				return ResourceManager.GetString("Unit.CN-JIN.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 coulomb 的本地化字符串。
+		/// </summary>
+		internal static string Unit_COU_Name {
+			get {
+				return ResourceManager.GetString("Unit.COU.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 sievert 的本地化字符串。
+		/// </summary>
+		internal static string Unit_D13_Name {
+			get {
+				return ResourceManager.GetString("Unit.D13.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 steradian 的本地化字符串。
+		/// </summary>
+		internal static string Unit_D27_Name {
+			get {
+				return ResourceManager.GetString("Unit.D27.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 tesla 的本地化字符串。
+		/// </summary>
+		internal static string Unit_D33_Name {
+			get {
+				return ResourceManager.GetString("Unit.D33.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 arcminute 的本地化字符串。
+		/// </summary>
+		internal static string Unit_D61_Name {
+			get {
+				return ResourceManager.GetString("Unit.D61.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 arcsecond 的本地化字符串。
+		/// </summary>
+		internal static string Unit_D62_Name {
+			get {
+				return ResourceManager.GetString("Unit.D62.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 day 的本地化字符串。
+		/// </summary>
+		internal static string Unit_DAY_Name {
+			get {
+				return ResourceManager.GetString("Unit.DAY.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 degree 的本地化字符串。
+		/// </summary>
+		internal static string Unit_DD_Name {
+			get {
+				return ResourceManager.GetString("Unit.DD.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 decilitre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_DLT_Name {
+			get {
+				return ResourceManager.GetString("Unit.DLT.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 square decimetre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_DMK_Name {
+			get {
+				return ResourceManager.GetString("Unit.DMK.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 cubic decimetre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_DMQ_Name {
+			get {
+				return ResourceManager.GetString("Unit.DMQ.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 decimetre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_DMT_Name {
+			get {
+				return ResourceManager.GetString("Unit.DMT.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 degree Fahrenheit 的本地化字符串。
+		/// </summary>
+		internal static string Unit_FAH_Name {
+			get {
+				return ResourceManager.GetString("Unit.FAH.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 farad 的本地化字符串。
+		/// </summary>
+		internal static string Unit_FAR_Name {
+			get {
+				return ResourceManager.GetString("Unit.FAR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 foot 的本地化字符串。
+		/// </summary>
+		internal static string Unit_FOT_Name {
+			get {
+				return ResourceManager.GetString("Unit.FOT.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 gram 的本地化字符串。
+		/// </summary>
+		internal static string Unit_GRM_Name {
+			get {
+				return ResourceManager.GetString("Unit.GRM.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 hectare 的本地化字符串。
+		/// </summary>
+		internal static string Unit_HAR_Name {
+			get {
+				return ResourceManager.GetString("Unit.HAR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 hertz 的本地化字符串。
+		/// </summary>
+		internal static string Unit_HTZ_Name {
+			get {
+				return ResourceManager.GetString("Unit.HTZ.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 hour 的本地化字符串。
+		/// </summary>
+		internal static string Unit_HUR_Name {
+			get {
+				return ResourceManager.GetString("Unit.HUR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 inch 的本地化字符串。
+		/// </summary>
+		internal static string Unit_INH_Name {
+			get {
+				return ResourceManager.GetString("Unit.INH.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 joule 的本地化字符串。
+		/// </summary>
+		internal static string Unit_JOU_Name {
+			get {
+				return ResourceManager.GetString("Unit.JOU.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 katal 的本地化字符串。
+		/// </summary>
+		internal static string Unit_KAT_Name {
+			get {
+				return ResourceManager.GetString("Unit.KAT.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 kelvin 的本地化字符串。
+		/// </summary>
+		internal static string Unit_KEL_Name {
+			get {
+				return ResourceManager.GetString("Unit.KEL.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 kilogram 的本地化字符串。
+		/// </summary>
+		internal static string Unit_KGM_Name {
+			get {
+				return ResourceManager.GetString("Unit.KGM.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 kilohertz 的本地化字符串。
+		/// </summary>
+		internal static string Unit_KHZ_Name {
+			get {
+				return ResourceManager.GetString("Unit.KHZ.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 kilojoule 的本地化字符串。
+		/// </summary>
+		internal static string Unit_KJO_Name {
+			get {
+				return ResourceManager.GetString("Unit.KJO.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 kilometre per hour 的本地化字符串。
+		/// </summary>
+		internal static string Unit_KMH_Name {
+			get {
+				return ResourceManager.GetString("Unit.KMH.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 square kilometre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_KMK_Name {
+			get {
+				return ResourceManager.GetString("Unit.KMK.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 kilogram per cubic metre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_KMQ_Name {
+			get {
+				return ResourceManager.GetString("Unit.KMQ.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 kilometre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_KMT_Name {
+			get {
+				return ResourceManager.GetString("Unit.KMT.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 kilopascal 的本地化字符串。
+		/// </summary>
+		internal static string Unit_KPA_Name {
+			get {
+				return ResourceManager.GetString("Unit.KPA.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 kilovolt 的本地化字符串。
+		/// </summary>
+		internal static string Unit_KVT_Name {
+			get {
+				return ResourceManager.GetString("Unit.KVT.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 kilowatt hour 的本地化字符串。
+		/// </summary>
+		internal static string Unit_KWH_Name {
+			get {
+				return ResourceManager.GetString("Unit.KWH.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 kilowatt 的本地化字符串。
+		/// </summary>
+		internal static string Unit_KWT_Name {
+			get {
+				return ResourceManager.GetString("Unit.KWT.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 pound 的本地化字符串。
+		/// </summary>
+		internal static string Unit_LBR_Name {
+			get {
+				return ResourceManager.GetString("Unit.LBR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 litre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_LTR_Name {
+			get {
+				return ResourceManager.GetString("Unit.LTR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 lumen 的本地化字符串。
+		/// </summary>
+		internal static string Unit_LUM_Name {
+			get {
+				return ResourceManager.GetString("Unit.LUM.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 lux 的本地化字符串。
+		/// </summary>
+		internal static string Unit_LUX_Name {
+			get {
+				return ResourceManager.GetString("Unit.LUX.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 megawatt 的本地化字符串。
+		/// </summary>
+		internal static string Unit_MAW_Name {
+			get {
+				return ResourceManager.GetString("Unit.MAW.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 microgram 的本地化字符串。
+		/// </summary>
+		internal static string Unit_MC_Name {
+			get {
+				return ResourceManager.GetString("Unit.MC.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 milligram 的本地化字符串。
+		/// </summary>
+		internal static string Unit_MGM_Name {
+			get {
+				return ResourceManager.GetString("Unit.MGM.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 megahertz 的本地化字符串。
+		/// </summary>
+		internal static string Unit_MHZ_Name {
+			get {
+				return ResourceManager.GetString("Unit.MHZ.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 minute 的本地化字符串。
+		/// </summary>
+		internal static string Unit_MIN_Name {
+			get {
+				return ResourceManager.GetString("Unit.MIN.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 millilitre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_MLT_Name {
+			get {
+				return ResourceManager.GetString("Unit.MLT.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 square millimetre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_MMK_Name {
+			get {
+				return ResourceManager.GetString("Unit.MMK.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 cubic millimetre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_MMQ_Name {
+			get {
+				return ResourceManager.GetString("Unit.MMQ.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 millimetre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_MMT_Name {
+			get {
+				return ResourceManager.GetString("Unit.MMT.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 megapascal 的本地化字符串。
+		/// </summary>
+		internal static string Unit_MPA_Name {
+			get {
+				return ResourceManager.GetString("Unit.MPA.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 metre per second squared 的本地化字符串。
+		/// </summary>
+		internal static string Unit_MSK_Name {
+			get {
+				return ResourceManager.GetString("Unit.MSK.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 square metre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_MTK_Name {
+			get {
+				return ResourceManager.GetString("Unit.MTK.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 cubic metre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_MTQ_Name {
+			get {
+				return ResourceManager.GetString("Unit.MTQ.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 metre 的本地化字符串。
+		/// </summary>
+		internal static string Unit_MTR_Name {
+			get {
+				return ResourceManager.GetString("Unit.MTR.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 metre per second 的本地化字符串。
+		/// </summary>
+		internal static string Unit_MTS_Name {
+			get {
+				return ResourceManager.GetString("Unit.MTS.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 newton 的本地化字符串。
+		/// </summary>
+		internal static string Unit_NEW_Name {
+			get {
+				return ResourceManager.GetString("Unit.NEW.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 ohm 的本地化字符串。
+		/// </summary>
+		internal static string Unit_OHM_Name {
+			get {
+				return ResourceManager.GetString("Unit.OHM.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 avoirdupois ounce 的本地化字符串。
+		/// </summary>
+		internal static string Unit_ONZ_Name {
+			get {
+				return ResourceManager.GetString("Unit.ONZ.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 pascal 的本地化字符串。
+		/// </summary>
+		internal static string Unit_PAL_Name {
+			get {
+				return ResourceManager.GetString("Unit.PAL.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 second 的本地化字符串。
+		/// </summary>
+		internal static string Unit_SEC_Name {
+			get {
+				return ResourceManager.GetString("Unit.SEC.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 siemens 的本地化字符串。
+		/// </summary>
+		internal static string Unit_SIE_Name {
+			get {
+				return ResourceManager.GetString("Unit.SIE.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 mile 的本地化字符串。
+		/// </summary>
+		internal static string Unit_SMI_Name {
+			get {
+				return ResourceManager.GetString("Unit.SMI.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 tonne 的本地化字符串。
+		/// </summary>
+		internal static string Unit_TNE_Name {
+			get {
+				return ResourceManager.GetString("Unit.TNE.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 volt 的本地化字符串。
+		/// </summary>
+		internal static string Unit_VLT_Name {
+			get {
+				return ResourceManager.GetString("Unit.VLT.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 weber 的本地化字符串。
+		/// </summary>
+		internal static string Unit_WEB_Name {
+			get {
+				return ResourceManager.GetString("Unit.WEB.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 week 的本地化字符串。
+		/// </summary>
+		internal static string Unit_WEE_Name {
+			get {
+				return ResourceManager.GetString("Unit.WEE.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 watt 的本地化字符串。
+		/// </summary>
+		internal static string Unit_WTT_Name {
+			get {
+				return ResourceManager.GetString("Unit.WTT.Name", resourceCulture);
+			}
+		}
+
+		/// <summary>
+		///   查找类似 yard 的本地化字符串。
+		/// </summary>
+		internal static string Unit_YRD_Name {
+			get {
+				return ResourceManager.GetString("Unit.YRD.Name", resourceCulture);
+			}
+		}
     }
 }

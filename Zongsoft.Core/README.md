@@ -27,6 +27,7 @@ The package is intentionally broad: it is the common layer that higher-level _**
 
 - **Common utilities** _(`Zongsoft.Common`)_
   > Conversion helpers, random generation, sequences, predicates, timers, bit vectors, string/type/URI extensions, timestamps, locking helpers, and validation contracts. Variable sources include the [`IVariables` contract](docs/variables.md#variable-contract), the case-insensitive in-memory `Variables` dictionary, [live dictionary views through `Variables.Wrap()` / `ToVariables()`](docs/variables.md#dictionary-variable-views), and [live environment variables through `Variables.Environments()`](docs/variables.md#environment-variable-views).
+  > [Measurement units and currencies](docs/units.md) covers unit codes, conversions, currency lookup and regional amount formatting.
 - **Collections** _(`Zongsoft.Collections`)_
   > Hierarchical nodes, category trees, parameter bags, synchronized collections, queues, object pools, and collection/dictionary extensions.
 - **Components** _(`Zongsoft.Components`)_
