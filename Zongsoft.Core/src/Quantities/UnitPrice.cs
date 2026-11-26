@@ -24,21 +24,21 @@ using System.Collections.Generic;
 namespace Zongsoft.Quantities;
 
 /// <summary>给定数量对应的金额，例如每 500 千克的人民币报价。</summary>
-public readonly struct UnitPrice : IEquatable<UnitPrice>, IEqualityOperators<UnitPrice, UnitPrice, bool>
+public readonly struct UnitPrice : IEquatable<UnitPrice>, IEqualityOperators<UnitPrice, UnitPrice, bool>, ISpanParsable<UnitPrice>
 {
 	#region 构造函数
 	/// <summary>以金额及正数计价基数创建单价。</summary>
 	/// <param name="amount">该数量对应的金额。</param>
-	/// <param name="per">计价基数，数值按十进制保存。</param>
-	public UnitPrice(Amount amount, Quantity per)
+	/// <param name="basis">计价基数，数值按十进制保存。</param>
+	public UnitPrice(Amount amount, Quantity basis)
 	{
 		ArgumentNullException.ThrowIfNull(amount.Currency);
 
-		if(per.Unit is null || !TryGetDecimal(per.Value, out var size) || size <= 0)
-			throw new ArgumentOutOfRangeException(nameof(per));
+		if(basis.Unit is null || !TryGetDecimal(basis.Value, out var size) || size <= 0)
+			throw new ArgumentOutOfRangeException(nameof(basis));
 
 		this.Amount = amount;
-		this.Per = Quantity.Create(size, per.Unit);
+		this.Basis = Quantity.Create(size, basis.Unit);
 	}
 	#endregion
 
@@ -46,10 +46,53 @@ public readonly struct UnitPrice : IEquatable<UnitPrice>, IEqualityOperators<Uni
 	/// <summary>获取计价基数对应的金额。</summary>
 	public Amount Amount { get; }
 	/// <summary>获取计价基数及其单位。</summary>
-	public Quantity Per { get; }
+	public Quantity Basis { get; }
 	#endregion
 
 	#region 公共方法
+	/// <summary>解析完整单价。</summary>
+	/// <param name="text">含金额和正计价数量的单价文本。</param>
+	/// <param name="provider">用于识别单位名称的区域或来源币种格式。</param>
+	/// <returns>解析得到的单价。</returns>
+	public static UnitPrice Parse(string text, IFormatProvider provider = null) =>
+		Parse(text.AsSpan(), provider);
+
+	/// <summary>尝试解析完整单价。</summary>
+	/// <param name="text">含金额和正计价数量的单价文本。</param>
+	/// <param name="provider">用于识别单位名称的区域或来源币种格式。</param>
+	/// <param name="price">解析得到的单价。</param>
+	/// <returns>成功时返回真。</returns>
+	public static bool TryParse(string text, IFormatProvider provider, out UnitPrice price) =>
+		TryParse(text.AsSpan(), provider, out price);
+
+	/// <summary>解析完整单价。</summary>
+	/// <param name="text">含金额和正计价数量的单价文本。</param>
+	/// <param name="provider">用于识别单位名称的区域或来源币种格式。</param>
+	/// <returns>解析得到的单价。</returns>
+	public static UnitPrice Parse(ReadOnlySpan<char> text, IFormatProvider provider = null) =>
+		TryParse(text, provider, out var price) ? price : throw new FormatException(Properties.Resources.InvalidFormat_Message);
+
+	/// <summary>尝试解析完整单价。</summary>
+	/// <param name="text">含金额和正计价数量的单价文本。</param>
+	/// <param name="provider">用于识别单位名称的区域或来源币种格式。</param>
+	/// <param name="price">解析得到的单价。</param>
+	/// <returns>成功时返回真。</returns>
+	public static bool TryParse(ReadOnlySpan<char> text, IFormatProvider provider, out UnitPrice price) =>
+		TryParse(text, null, provider as CultureInfo, provider?.GetFormat(typeof(CurrencyFormat)) as CurrencyFormat, out price);
+
+	/// <summary>尝试按内置目录解析完整单价。</summary>
+	/// <param name="text">单价文本。</param>
+	/// <param name="price">解析得到的单价。</param>
+	/// <returns>成功时返回真。</returns>
+	public static bool TryParse(ReadOnlySpan<char> text, out UnitPrice price) => TryParse(text, null, out price);
+
+	/// <summary>尝试按内置目录读取报价基准。</summary>
+	/// <param name="text">仅包含币种和计价数量的文本。</param>
+	/// <param name="currency">报价币种。</param>
+	/// <param name="basis">正计价数量。</param>
+	/// <returns>成功时返回真。</returns>
+	public static bool TryParse(ReadOnlySpan<char> text, out Currency currency, out Quantity basis) => TryParse(text, null, null, null, out currency, out basis);
+
 	/// <summary>解析金额与计价基数之间以斜杠分隔的单价。分母可为一个单位或带单位的正数。</summary>
 	/// <param name="text">单价文本。</param>
 	/// <param name="units">已取得的单位目录，为空时使用内置单位。</param>
@@ -63,10 +106,10 @@ public readonly struct UnitPrice : IEquatable<UnitPrice>, IEqualityOperators<Uni
 		var slash = text.IndexOf('/');
 
 		if(slash < 1 || !Amount.TryParse(text[..slash], currencies, out var amount) ||
-		   !TryParseDenominator(text[(slash + 1)..], units, culture, out var per))
+		   !TryParseDenominator(text[(slash + 1)..], units, culture, out var basis))
 			return false;
 
-		price = new(amount, per);
+		price = new(amount, basis);
 		return true;
 	}
 
@@ -76,16 +119,16 @@ public readonly struct UnitPrice : IEquatable<UnitPrice>, IEqualityOperators<Uni
 	/// <param name="culture">用于识别单位名称的语言。</param>
 	/// <param name="currencies">来源使用的币种简称。</param>
 	/// <param name="currency">成功时返回计价币种。</param>
-	/// <param name="per">成功时返回计价基数及单位。</param>
+	/// <param name="basis">成功时返回计价基数及单位。</param>
 	/// <returns>币种与计价基数均可识别时返回真。</returns>
-	public static bool TryParseBasis(ReadOnlySpan<char> text, IReadOnlyDictionary<string, IUnit> units, CultureInfo culture, CurrencyFormat currencies, out Currency currency, out Quantity per)
+	public static bool TryParse(ReadOnlySpan<char> text, IReadOnlyDictionary<string, IUnit> units, CultureInfo culture, CurrencyFormat currencies, out Currency currency, out Quantity basis)
 	{
 		currency = null;
-		per = default;
+		basis = default;
 		var slash = text.IndexOf('/');
 
 		if(slash < 1 || !Currency.TryResolve(text[..slash], currencies, out var resolved) ||
-		   !TryParseDenominator(text[(slash + 1)..], units, culture, out per))
+		   !TryParseDenominator(text[(slash + 1)..], units, culture, out basis))
 			return false;
 
 		currency = resolved;
@@ -100,19 +143,19 @@ public readonly struct UnitPrice : IEquatable<UnitPrice>, IEqualityOperators<Uni
 	{
 		cancellation.ThrowIfCancellationRequested();
 
-		if(this.Per.Unit is null)
+		if(this.Basis.Unit is null)
 			throw new InvalidOperationException();
 		if(quantity.Unit is null || !TryGetDecimal(quantity.Value, out var value))
 			throw new ArgumentOutOfRangeException(nameof(quantity));
 
-		var converted = await Unit.ConvertAsync(Quantity.Create(value, quantity.Unit), this.Per.Unit, cancellation);
+		var converted = await Unit.ConvertAsync(Quantity.Create(value, quantity.Unit), this.Basis.Unit, cancellation);
 		if(converted is null)
 			return null;
 
 		if(!TryGetDecimal(converted.Value.Value, out var count))
 			throw new OverflowException();
 
-		return new Amount(Calculate(this.Amount.Value, count, (decimal)this.Per.Value), this.Amount.Currency);
+		return new Amount(Calculate(this.Amount.Value, count, (decimal)this.Basis.Value), this.Amount.Currency);
 	}
 	#endregion
 
@@ -167,21 +210,21 @@ public readonly struct UnitPrice : IEquatable<UnitPrice>, IEqualityOperators<Uni
 		}
 	}
 
-	private static bool TryParseDenominator(ReadOnlySpan<char> text, IReadOnlyDictionary<string, IUnit> units, CultureInfo culture, out Quantity per)
+	private static bool TryParseDenominator(ReadOnlySpan<char> text, IReadOnlyDictionary<string, IUnit> units, CultureInfo culture, out Quantity basis)
 	{
 		if(Unit.TryResolve(text, units, culture, out var unit))
 		{
-			per = Quantity.Create(1m, unit);
+			basis = Quantity.Create(1m, unit);
 			return true;
 		}
 
 		if(Quantity.TryParse(text, units, culture, out var quantity, preferDecimal: true) && TryGetDecimal(quantity.Value, out var value) && value > 0)
 		{
-			per = Quantity.Create(value, quantity.Unit);
+			basis = Quantity.Create(value, quantity.Unit);
 			return true;
 		}
 
-		per = default;
+		basis = default;
 		return false;
 	}
 
@@ -205,11 +248,11 @@ public readonly struct UnitPrice : IEquatable<UnitPrice>, IEqualityOperators<Uni
 	#endregion
 
 	#region 重写方法
-	public bool Equals(UnitPrice other) => this.Amount == other.Amount && this.Per == other.Per;
+	public bool Equals(UnitPrice other) => this.Amount == other.Amount && this.Basis == other.Basis;
 	public override bool Equals(object obj) => obj is UnitPrice other && this.Equals(other);
-	public override int GetHashCode() => HashCode.Combine(this.Amount, this.Per);
+	public override int GetHashCode() => HashCode.Combine(this.Amount, this.Basis);
 	public static bool operator ==(UnitPrice left, UnitPrice right) => left.Equals(right);
 	public static bool operator !=(UnitPrice left, UnitPrice right) => !left.Equals(right);
-	public override string ToString() => $"{this.Amount}/{this.Per}";
+	public override string ToString() => $"{this.Amount}/{this.Basis}";
 	#endregion
 }

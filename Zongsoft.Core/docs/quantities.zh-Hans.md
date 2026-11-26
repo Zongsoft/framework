@@ -72,7 +72,7 @@ Unit.TryConvert(0, "degC", "K", out var temperature); // 273.15
 | AbsorbedDose | 戈瑞 (`Gy`) |
 | EquivalentDose | 希沃特 (`Sv`) |
 | CatalyticActivity | 卡塔尔 (`kat`) |
-| Density | 千克每立方米 (`kg-per-m3`)、克每立方厘米 (`g-per-cm3`) |
+| Density | 千克每立方米 (`kg-basis-m3`)、克每立方厘米 (`g-basis-cm3`) |
 
 ## 货币
 
@@ -170,7 +170,9 @@ amount.ToString(market); // 1.00元
 
 ## 按数量计价
 
-`Zongsoft.Quantities.UnitPrice` 由金额 `Amount` 和正的计价基数 `Per` 组成。鸡蛋的 `元/500公斤` 说明如何报价，`3200元/500公斤` 给出具体价格。两者都先识别分母的完整单位，省略数量取 1，带数量的分母交给 `Quantity` 解析。可传入包含扩展单位的同一份目录。
+`UnitPrice.Parse("1 USD/500 kg")` 通过 `ISpanParsable<UnitPrice>` 读取完整单价。只包含币种和计价数量时，使用 `TryParse(text, out currency, out basis)`。泛型解析使用内置单位，业务扩展单位通过带目录参数的重载解析。
+
+`Zongsoft.Quantities.UnitPrice` 由金额 `Amount` 和正的计价基数 `Basis` 组成。鸡蛋的 `元/500公斤` 说明如何报价，`3200元/500公斤` 给出具体价格。两者都先识别分母的完整单位，省略数量取 1，带数量的分母交给 `Quantity` 解析。可传入包含扩展单位的同一份目录。
 
 ~~~csharp
 using System.Globalization;
@@ -179,7 +181,7 @@ using Zongsoft.Quantities;
 var market = new CurrencyFormat((Currency.Yuan.CN, "元"));
 var culture = CultureInfo.GetCultureInfo("zh-CN");
 var units = await Unit.GetAsync();
-UnitPrice.TryParseBasis("元/500公斤", units, culture, market, out var currency, out var per);
+UnitPrice.TryParse("元/500公斤", units, culture, market, out var currency, out var basis);
 if(UnitPrice.TryParse("3200元/500公斤", units, culture, market, out var price))
 {
 	var total = await price.GetAmountAsync(Quantity.Create(5, Unit.Weight.Tonne));

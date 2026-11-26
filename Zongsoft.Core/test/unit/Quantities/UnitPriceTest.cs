@@ -40,7 +40,7 @@ public class UnitPriceTest
 	public async Task UsesCompoundAndExtensionUnits()
 	{
 		Assert.True(UnitPrice.TryParse("2 USD/m/s", null, null, null, out var speed));
-		Assert.Equal(Unit.Speed.MeterPerSecond, speed.Per.Unit);
+		Assert.Equal(Unit.Speed.MeterPerSecond, speed.Basis.Unit);
 		var unit = new Package();
 		var snapshot = new Dictionary<string, IUnit> { [unit.Code] = unit };
 		Assert.True(UnitPrice.TryParse("3 USD/2包", snapshot, _culture, _format, out var price));
@@ -50,22 +50,41 @@ public class UnitPriceTest
 	}
 
 	[Fact]
+	public void ParsesWholePricesThroughStringAndSpanContracts()
+	{
+		var price = UnitPrice.Parse("1 USD/500 kg");
+		Assert.Equal(Quantity.Create(500m, Unit.Weight.Kilogram), price.Basis);
+		Assert.Equal(price, Read<UnitPrice>("[" + price + "]"));
+		Assert.Equal(price, ReadText<UnitPrice>(price.ToString()));
+		Assert.True(UnitPrice.TryParse("1元/kg", _format, out var local));
+		Assert.Equal(Currency.Yuan.CN, local.Amount.Currency);
+		Assert.True(UnitPrice.TryParse("USD/500 kg", out var currency, out var basis));
+		Assert.Equal((price.Amount.Currency, price.Basis), (currency, basis));
+		Assert.False(UnitPrice.TryParse("USD/500 kg", out _));
+		Assert.False(UnitPrice.TryParse((string)null, null, out _));
+		Assert.Throws<FormatException>(() => UnitPrice.Parse("USD/500 kg"));
+
+		static T Read<T>(string input) where T : ISpanParsable<T> => T.Parse(input.AsSpan(1, input.Length - 2), null);
+		static T ReadText<T>(string input) where T : IParsable<T> => T.Parse(input, null);
+	}
+
+	[Fact]
 	public void BasisHasCurrencyAndQuantity()
 	{
-		Assert.True(UnitPrice.TryParseBasis("元/500公斤", null, _culture, _format, out var currency, out var per));
+		Assert.True(UnitPrice.TryParse("元/500公斤", null, _culture, _format, out var currency, out var basis));
 		Assert.Equal(Currency.Yuan.CN, currency);
-		Assert.Equal(Quantity.Create(500m, Unit.Weight.Kilogram), per);
-		Assert.True(UnitPrice.TryParseBasis("元/m/s", null, _culture, _format, out _, out per));
-		Assert.Equal(Quantity.Create(1m, Unit.Speed.MeterPerSecond), per);
+		Assert.Equal(Quantity.Create(500m, Unit.Weight.Kilogram), basis);
+		Assert.True(UnitPrice.TryParse("元/m/s", null, _culture, _format, out _, out basis));
+		Assert.Equal(Quantity.Create(1m, Unit.Speed.MeterPerSecond), basis);
 
 		var unit = new Package();
 		var snapshot = new Dictionary<string, IUnit> { [unit.Code] = unit };
-		Assert.True(UnitPrice.TryParseBasis("USD/2测试包", snapshot, _culture, null, out currency, out per));
+		Assert.True(UnitPrice.TryParse("USD/2测试包", snapshot, _culture, null, out currency, out basis));
 		Assert.Equal(Currency.Dollar.US, currency);
-		Assert.Equal(Quantity.Create(2m, unit), per);
-		Assert.False(UnitPrice.TryParseBasis("3200元/500公斤", null, _culture, _format, out currency, out per));
+		Assert.Equal(Quantity.Create(2m, unit), basis);
+		Assert.False(UnitPrice.TryParse("3200元/500公斤", null, _culture, _format, out currency, out basis));
 		Assert.Null(currency);
-		Assert.Equal(default, per);
+		Assert.Equal(default, basis);
 	}
 
 	[Theory]

@@ -151,7 +151,9 @@ The canonical representation uses an invariant decimal point. Type conversion, J
 
 ## Unit prices
 
-`Zongsoft.Quantities.UnitPrice` pairs an `Amount` with a positive pricing quantity (`Per`). For example, `CNY/500 kg` specifies the currency and quantity for a quote. A quoted price of `3200 CNY/500 kg` also supplies the amount. Both parsers try the complete denominator as a unit first, then as a quantity. An explicit unit catalog can include application units.
+`UnitPrice.Parse("1 USD/500 kg")` reads a complete price through `ISpanParsable<UnitPrice>`. Use `TryParse(text, out currency, out basis)` for a pricing basis without an amount. Generic parsing uses built-in units. Pass an explicit unit snapshot to parse application units.
+
+`Zongsoft.Quantities.UnitPrice` pairs an `Amount` with a positive pricing quantity (`Basis`). For example, `CNY/500 kg` specifies the currency and quantity for a quote. A quoted price of `3200 CNY/500 kg` also supplies the amount. Both parsers try the complete denominator as a unit first, then as a quantity. An explicit unit catalog can include application units.
 
 ~~~csharp
 using Zongsoft.Quantities;
@@ -164,4 +166,4 @@ if(UnitPrice.TryParse("3200 CNY/500 kg", units, null, null, out var price))
 }
 ~~~
 
-`TryParseBasis` returns the currency and pricing quantity. `GetAmountAsync` converts the requested quantity and returns the total in the original currency, or null when the units cannot be converted. The final amount uses decimal precision and rounds ties to even when necessary.
+`TryParse` returns the currency and pricing quantity. `GetAmountAsync` converts the requested quantity and returns the total in the original currency, or null when the units cannot be converted. The final amount uses decimal precision and rounds ties to even when necessary.
