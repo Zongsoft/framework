@@ -89,7 +89,7 @@ public class DictionaryConverterFactory(TextSerializationOptions options) : Json
 
 			foreach(DictionaryEntry entry in dictionary)
 			{
-				if(entry.Key is Common.Currency or Common.MeasurementUnit)
+				if(entry.Key is Quantities.Currency or Quantities.Unit)
 					writer.WritePropertyName(entry.Key.ToString());
 				else
 					writer.WritePropertyName(entry.Key.ToString(), options);
@@ -117,8 +117,8 @@ public class DictionaryConverterFactory(TextSerializationOptions options) : Json
 	{
 		private readonly TextSerializationOptions _options = options;
 
-		private static readonly bool _hasCodeKey = typeof(TKey) == typeof(Common.Currency) || typeof(TKey) == typeof(Common.MeasurementUnit);
-		private static readonly bool _hasCodeValue = typeof(TValue) == typeof(Common.Currency) || typeof(TValue) == typeof(Common.MeasurementUnit);
+		private static readonly bool _hasCodeKey = typeof(TKey) == typeof(Quantities.Currency) || typeof(TKey) == typeof(Quantities.Unit);
+		private static readonly bool _usesJsonValueConverter = typeof(TValue) == typeof(Quantities.Currency) || typeof(TValue) == typeof(Quantities.Unit) || typeof(TValue) == typeof(Quantities.Quantity);
 
 		private delegate TValue Reader(ref Utf8JsonReader reader, JsonSerializerOptions options);
 
@@ -154,7 +154,7 @@ public class DictionaryConverterFactory(TextSerializationOptions options) : Json
 						key = keyConverter == null ? Common.Convert.ConvertValue(reader.GetString(), default(TKey)) :
 							keyConverter.ReadAsPropertyName(ref reader, typeof(TKey), options);
 
-						if(_hasCodeValue)
+						if(_usesJsonValueConverter)
 						{
 							if(!reader.Read())
 								throw new JsonException();
@@ -201,7 +201,7 @@ public class DictionaryConverterFactory(TextSerializationOptions options) : Json
 			{
 				if(keyConverter != null)
 					keyConverter.WriteAsPropertyName(writer, entry.Key, options);
-				else if(entry.Key is Common.Currency or Common.MeasurementUnit)
+				else if(entry.Key is Quantities.Currency or Quantities.Unit)
 					writer.WritePropertyName(entry.Key.ToString());
 				else
 					writer.WritePropertyName(entry.Key.ToString(), options);

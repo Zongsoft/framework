@@ -15,17 +15,18 @@
  */
 
 using System;
+using System.Numerics;
 using System.Globalization;
 using System.Collections.Generic;
 
-namespace Zongsoft.Common;
+namespace Zongsoft.Quantities;
 
 /// <summary>由三字母代码标识的币种，提供本地化名称及紧凑显示符号。</summary>
 /// <remarks>
 /// <para>内置币种的代码采用 <see href="https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml">ISO 4217 维护机构 SIX 的现行清单</see>（2026-09-17），收录范围见 <see cref="All"/>。<see cref="TryParse(string, out Currency)"/> 也接受其他符合三字母格式的代码。</para>
 /// <para><see cref="Symbol"/> 用于已知币种的紧凑显示。多种币种可共用同一符号，参见 <see href="https://www.unicode.org/reports/tr35/tr35-numbers.html#Currencies">Unicode CLDR 货币格式</see>。</para>
 /// </remarks>
-public sealed partial class Currency : IEquatable<Currency>, ISpanParsable<Currency>
+public sealed partial class Currency : IEquatable<Currency>, IEqualityOperators<Currency, Currency, bool>, ISpanParsable<Currency>
 {
 	#region 构造函数
 	private Currency(string code, string symbol = null)
@@ -113,6 +114,17 @@ public sealed partial class Currency : IEquatable<Currency>, ISpanParsable<Curre
 		}
 
 		return true;
+	}
+
+	/// <summary>识别三字母代码或给定来源明确声明的币种简称。</summary>
+	/// <param name="text">来源文本。</param>
+	/// <param name="provider">包含币种简称的格式提供程序。</param>
+	/// <param name="currency">识别成功时返回币种。</param>
+	/// <returns>币种可以确定时返回真。</returns>
+	public static bool TryResolve(ReadOnlySpan<char> text, IFormatProvider provider, out Currency currency)
+	{
+		text = text.Trim();
+		return TryParse(text, out currency) || provider?.GetFormat(typeof(CurrencyFormat)) is CurrencyFormat format && format.TryResolve(text, out currency);
 	}
 
 	static Currency IParsable<Currency>.Parse(string text, IFormatProvider provider) => Parse(text);

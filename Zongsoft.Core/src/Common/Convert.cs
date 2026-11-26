@@ -10,9 +10,6 @@
  *   钟峰(Popeye Zhong) <zongsoft@qq.com>
  *
  * Copyright (c) Zongsoft Studio. All rights reserved.
- * The above copyright notice and this permission notice shall be included in all copies or
- * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
- *
  *
  * Licensed under the MIT License (see LICENSE).
  */
@@ -21,6 +18,7 @@ using System;
 using System.Net;
 using System.Text;
 using System.Reflection;
+using System.Globalization;
 using System.ComponentModel;
 using System.Collections.Generic;
 
@@ -38,6 +36,38 @@ public static class Convert
 		TypeDescriptor.AddAttributes(typeof(Encoding), [new TypeConverterAttribute(typeof(Components.Converters.EncodingConverter))]);
 		TypeDescriptor.AddAttributes(typeof(EndPoint), [new TypeConverterAttribute(typeof(Components.Converters.EndpointConverter))]);
 		TypeDescriptor.AddAttributes(typeof(System.Runtime.InteropServices.Architecture), [new TypeConverterAttribute(typeof(Components.Converters.ArchitectureConverter))]);
+	}
+	#endregion
+
+	#region 数值解析
+	/// <summary>按固定区域格式读取十进制数，拒绝需要舍弃有效数字的输入。支持科学计数法。</summary>
+	/// <param name="text">采用固定区域格式的数值文本。</param>
+	/// <param name="value">解析得到的十进制数。</param>
+	/// <returns>文本可以精确表示为十进制数时返回真。</returns>
+	public static bool TryParseDecimalExact(ReadOnlySpan<char> text, out decimal value)
+	{
+		text = text.Trim();
+		if(!decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+			return false;
+
+		var exponent = text.IndexOfAny('e', 'E');
+		var digits = exponent < 0 ? text : text[..exponent];
+		var last = digits.LastIndexOfAnyInRange('1', '9');
+
+		if(last < 0)
+			return true;
+
+		var power = 0;
+		if(exponent >= 0 && !int.TryParse(text[(exponent + 1)..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out power))
+			return false;
+
+		var point = digits.IndexOf('.');
+		if(point < 0)
+			point = digits.Length;
+
+		// 从最后一个非零数字推导最低小数位数，检查 decimal.TryParse 是否舍弃了有效数字。
+		var scale = last < point ? last - point + 1 : last - point;
+		return (long)scale - power <= value.Scale;
 	}
 	#endregion
 

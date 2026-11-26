@@ -3,8 +3,10 @@ using System.Linq;
 using System.Reflection;
 using System.Globalization;
 using System.Collections.Generic;
+using System.Text.Json;
+using System.ComponentModel;
 
-namespace Zongsoft.Common.Tests;
+namespace Zongsoft.Quantities.Tests;
 
 public class CurrencyTest
 {
@@ -134,5 +136,63 @@ public class CurrencyTest
 	{
 		Assert.False(Currency.TryParse(text, out _));
 		Assert.Throws<FormatException>(() => Currency.Parse(text));
+	}
+
+	[Fact]
+	public void CurrencyAliasesBelongToTheirSource()
+	{
+		var yuan = Currency.Yuan.CN;
+		var market = new CurrencyFormat((yuan, "元"), (yuan, "¥"), (Currency.Dollar.US, "$"));
+		Assert.True(Currency.TryResolve("元", market, out var currency));
+		Assert.Same(yuan, currency);
+		Assert.True(Currency.TryResolve("xqz", market, out currency));
+		Assert.Equal("XQZ", currency.Code);
+		Assert.False(Currency.TryParse("元", out _));
+		Assert.False(Currency.TryResolve("¥", CultureInfo.GetCultureInfo("zh-CN"), out _));
+		Assert.False(Amount.TryParse("1$", out _));
+		Assert.Equal(Currency.Dollar.US, Amount.Parse("1$", market).Currency);
+		Assert.Throws<ArgumentException>(() => new CurrencyFormat((yuan, "usd")));
+		Assert.Throws<ArgumentException>(() => new CurrencyFormat((Currency.Dollar.CA, "$"), (Currency.Dollar.US, "$")));
+		Assert.Equal("JPY", market.GetLabel(Currency.Yen.JP));
+	}
+
+	[Theory]
+	[InlineData("1.00元")]
+	[InlineData("1.00 cny")]
+	[InlineData("1.00(CNY)")]
+	public void TextPreservesDecimalScale(string text)
+	{
+		var format = new CurrencyFormat((Currency.Yuan.CN, "元"));
+		var amount = Amount.Parse(text.AsSpan(), format);
+		Assert.Equal("1.00(CNY)", amount.ToString());
+		Assert.Equal("1.00元", amount.ToString(format));
+		Assert.Equal(new Amount(1m, Currency.Yuan.CN), amount);
+	}
+
+	[Theory]
+	[InlineData("元")]
+	[InlineData("1.00")]
+	[InlineData("1,00(CNY)")]
+	[InlineData("1(CNY")]
+	[InlineData("1e-2 USD")]
+	[InlineData("0.00000000000000000000000000001 USD")]
+	[InlineData("79228162514264337593543950335.1 CNY")]
+	public void RejectsAmbiguousOrInexactAmounts(string text) => Assert.False(Amount.TryParse(text, out _));
+
+	[Fact]
+	public void SerializationAndOperatorsRetainCurrency()
+	{
+		var amount = Amount.Parse("0.0000000000000000000000000001(XQZ)");
+		var converter = TypeDescriptor.GetConverter(typeof(Amount));
+		Assert.Equal(amount, converter.ConvertFromInvariantString(converter.ConvertToInvariantString(amount)));
+		Assert.Equal(amount, JsonSerializer.Deserialize<Amount>(JsonSerializer.Serialize(amount)));
+		var map = new Dictionary<Amount, int> { [amount] = 4 };
+		Assert.Equal(4, JsonSerializer.Deserialize<Dictionary<Amount, int>>(JsonSerializer.Serialize(map))[amount]);
+		Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Amount>("17"));
+		Assert.Throws<JsonException>(() => JsonSerializer.Serialize(default(Amount)));
+		Assert.Equal(amount, amount + amount - amount);
+		Assert.NotEqual(default, amount - amount);
+		Assert.Throws<InvalidOperationException>(() => amount + new Amount(0m, Currency.Euro));
+		Assert.Throws<InvalidOperationException>(() => default(Amount) - default(Amount));
 	}
 }

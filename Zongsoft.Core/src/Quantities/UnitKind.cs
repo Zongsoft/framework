@@ -14,10 +14,10 @@
  * Licensed under the MIT License (see LICENSE).
  */
 
-namespace Zongsoft.Common;
+namespace Zongsoft.Quantities;
 
 /// <summary>计量单位所属的物理量类别。既有类别保留其持久化编号。</summary>
-public enum MeasurementUnitKind : byte
+public enum UnitKind : byte
 {
 	/// <summary>未指定类别。</summary>
 	None = 0,

@@ -20,13 +20,13 @@ using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Zongsoft.Common;
+namespace Zongsoft.Quantities;
 
-[TypeConverter(typeof(MeasurementUnitTypeConverter))]
-[JsonConverter(typeof(MeasurementUnitJsonConverter))]
-partial class MeasurementUnit
+[TypeConverter(typeof(UnitTypeConverter))]
+[JsonConverter(typeof(UnitJsonConverter))]
+partial class Unit
 {
-	private sealed class MeasurementUnitTypeConverter : TypeConverter
+	private sealed class UnitTypeConverter : TypeConverter
 	{
 		public override bool CanConvertFrom(ITypeDescriptorContext context, Type sourceType) =>
 			sourceType == typeof(string) || base.CanConvertFrom(context, sourceType);
@@ -36,12 +36,12 @@ partial class MeasurementUnit
 		public override object ConvertFrom(ITypeDescriptorContext context, CultureInfo culture, object value) =>
 			value is string text ? Parse(text) : base.ConvertFrom(context, culture, value);
 		public override object ConvertTo(ITypeDescriptorContext context, CultureInfo culture, object value, Type destinationType) =>
-			destinationType == typeof(string) && value is MeasurementUnit unit ? unit.Code : base.ConvertTo(context, culture, value, destinationType);
+			destinationType == typeof(string) && value is Unit unit ? unit.Code : base.ConvertTo(context, culture, value, destinationType);
 	}
 
-	private sealed class MeasurementUnitJsonConverter : JsonConverter<MeasurementUnit>
+	private sealed class UnitJsonConverter : JsonConverter<Unit>
 	{
-		public override MeasurementUnit Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		public override Unit Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
 		{
 			if(reader.TokenType is JsonTokenType.String or JsonTokenType.PropertyName && TryParse(reader.GetString(), out var unit))
 				return unit;
@@ -49,8 +49,8 @@ partial class MeasurementUnit
 			throw new JsonException(Properties.Resources.InvalidFormat_Message);
 		}
 
-		public override void Write(Utf8JsonWriter writer, MeasurementUnit value, JsonSerializerOptions options) => writer.WriteStringValue(value.Code);
-		public override MeasurementUnit ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => this.Read(ref reader, typeToConvert, options);
-		public override void WriteAsPropertyName(Utf8JsonWriter writer, MeasurementUnit value, JsonSerializerOptions options) => writer.WritePropertyName(value.Code);
+		public override void Write(Utf8JsonWriter writer, Unit value, JsonSerializerOptions options) => writer.WriteStringValue(value.Code);
+		public override Unit ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => this.Read(ref reader, typeToConvert, options);
+		public override void WriteAsPropertyName(Utf8JsonWriter writer, Unit value, JsonSerializerOptions options) => writer.WritePropertyName(value.Code);
 	}
 }

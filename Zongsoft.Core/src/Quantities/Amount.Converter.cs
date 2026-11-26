@@ -20,13 +20,13 @@ using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Zongsoft.Common;
+namespace Zongsoft.Quantities;
 
-[TypeConverter(typeof(CurrencyTypeConverter))]
-[JsonConverter(typeof(CurrencyJsonConverter))]
-partial class Currency
+[TypeConverter(typeof(AmountTypeConverter))]
+[JsonConverter(typeof(AmountJsonConverter))]
+readonly partial struct Amount
 {
-	private sealed class CurrencyTypeConverter : TypeConverter
+	private sealed class AmountTypeConverter : TypeConverter
 	{
 		public override bool CanConvertFrom(ITypeDescriptorContext context, Type sourceType) =>
 			sourceType == typeof(string) || base.CanConvertFrom(context, sourceType);
@@ -36,21 +36,23 @@ partial class Currency
 		public override object ConvertFrom(ITypeDescriptorContext context, CultureInfo culture, object value) =>
 			value is string text ? Parse(text) : base.ConvertFrom(context, culture, value);
 		public override object ConvertTo(ITypeDescriptorContext context, CultureInfo culture, object value, Type destinationType) =>
-			destinationType == typeof(string) && value is Currency currency ? currency.Code : base.ConvertTo(context, culture, value, destinationType);
+			destinationType == typeof(string) && value is Amount amount ? amount.ToString() : base.ConvertTo(context, culture, value, destinationType);
 	}
 
-	private sealed class CurrencyJsonConverter : JsonConverter<Currency>
+	private sealed class AmountJsonConverter : JsonConverter<Amount>
 	{
-		public override Currency Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		public override Amount Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
 		{
-			if(reader.TokenType is JsonTokenType.String or JsonTokenType.PropertyName && TryParse(reader.GetString(), out var currency))
-				return currency;
+			if(reader.TokenType is JsonTokenType.String or JsonTokenType.PropertyName && TryParse(reader.GetString(), null, out var amount))
+				return amount;
 
 			throw new JsonException(Properties.Resources.InvalidFormat_Message);
 		}
 
-		public override void Write(Utf8JsonWriter writer, Currency value, JsonSerializerOptions options) => writer.WriteStringValue(value.Code);
-		public override Currency ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => this.Read(ref reader, typeToConvert, options);
-		public override void WriteAsPropertyName(Utf8JsonWriter writer, Currency value, JsonSerializerOptions options) => writer.WritePropertyName(value.Code);
+		private static string Format(Amount value) => value.Currency is null ? throw new JsonException(Properties.Resources.InvalidFormat_Message) : value.ToString();
+
+		public override void Write(Utf8JsonWriter writer, Amount value, JsonSerializerOptions options) => writer.WriteStringValue(Format(value));
+		public override Amount ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => this.Read(ref reader, typeToConvert, options);
+		public override void WriteAsPropertyName(Utf8JsonWriter writer, Amount value, JsonSerializerOptions options) => writer.WritePropertyName(Format(value));
 	}
 }

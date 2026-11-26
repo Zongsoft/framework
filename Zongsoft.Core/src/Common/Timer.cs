@@ -10,9 +10,6 @@
  *   钟峰(Popeye Zhong) <zongsoft@qq.com>
  *
  * Copyright (c) Zongsoft Studio. All rights reserved.
- * The above copyright notice and this permission notice shall be included in all copies or
- * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
- *
  *
  * Licensed under the MIT License (see LICENSE).
  */
