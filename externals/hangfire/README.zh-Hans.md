@@ -14,10 +14,12 @@
 
 `Zongsoft.Externals.Hangfire` 将 [Hangfire](https://www.hangfire.io/) 适配到 Zongsoft 调度抽象，主要提供：
 
-- 基于 Cron 表达式的周期作业调度器 `IScheduler<TriggerOptions.Cron>`；
-- 指定延迟后执行一次的作业调度器 `IScheduler<TriggerOptions.Latency>`；
+- 基于 Cron 表达式的周期作业调度器 `IScheduler<SchedulerOptions.Cron>`；
+- 指定延迟后执行一次的作业调度器 `IScheduler<SchedulerOptions.Latency>`；
 - 将作业分派给 Zongsoft `IHandler` 实例的后台 `Server` 工作者；
 - 可选的 Redis 存储和 ASP.NET Core Dashboard 集成。
+
+加载插件后，`Zongsoft.Scheduling.Scheduler.GetScheduler(options)` 可根据这两种选项取得相应的 Hangfire 调度器。
 
 本库支持 .NET 10 和 .NET 11。调度器或服务器启动前必须先配置 Hangfire 存储。
 
@@ -91,21 +93,21 @@ using Zongsoft.Services;
 using Zongsoft.Scheduling;
 
 var services = ApplicationContext.Current.Services;
-var cron = services.ResolveRequired<IScheduler<TriggerOptions.Cron>>();
-var latency = services.ResolveRequired<IScheduler<TriggerOptions.Latency>>();
+var cron = services.ResolveRequired<IScheduler<SchedulerOptions.Cron>>();
+var latency = services.ResolveRequired<IScheduler<SchedulerOptions.Latency>>();
 
-var recurringId = await cron.ScheduleAsync(
+var recurring = await cron.ScheduleAsync(
 	"MyHandler", "Zongsoft.Externals.Hangfire.Samples",
-	new TriggerOptions.Cron("hangfire-samples", "0 2 * * *", TimeZoneInfo.Utc),
+	new SchedulerOptions.Cron("hangfire-samples", "0 2 * * *", TimeZoneInfo.Utc),
 	CancellationToken.None);
 
-var delayedId = await latency.ScheduleAsync(
+var delayed = await latency.ScheduleAsync(
 	"MyHandler", "Zongsoft.Externals.Hangfire.Samples",
-	new TriggerOptions.Latency(TimeSpan.FromMinutes(5)),
+	new SchedulerOptions.Latency(TimeSpan.FromMinutes(5)),
 	CancellationToken.None);
 ```
 
-两种触发模式可按需选择，不必同时创建。返回值为作业标识，请保留以便 `RescheduleAsync` 或 `UnscheduleAsync`，测试后的周期作业需显式清理。框架真实的 [ScheduleCommand](../../Zongsoft.Commands/src/Scheduling/ScheduleCommand.cs)同样将处理器名、管道值和触发选项传给 `IScheduler.ScheduleAsync`，不需要另造 ReportScheduler 包装类。
+通过 `recurring.GetJobAsync()` 读取周期注册，使用 `recurring.Identifier` 触发或撤销它。`cron.Jobs` 列出本适配器的周期注册，`latency.Jobs` 列出原生监视索引中可见的一次性作业。各轮周期执行由 Hangfire 管理。`Jobs.GetAsync(JobStatus.Pending, page)` 合并延时和排队作业后再分页，延时重试也属于 `Pending`。等待前置作业的 `Awaiting` 按编号查询时也映射为 `Pending`。Hangfire 的 `Succeeded` 映射为 `Succeed`。周期作业有任意一轮正在执行时显示为 `Running`。分页基于读取时可见的状态，索引变动可能影响跨页结果，匹配总数未知。适配器提供周期作业当前可见的运行数，累计触发和最终失败次数留空。测试完成后撤销周期注册。[调度命令](../../Zongsoft.Commands/src/Scheduling/ScheduleCommand.cs) 输出作业编号。
 
 ## 命令集成
 

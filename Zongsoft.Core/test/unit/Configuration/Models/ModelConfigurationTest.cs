@@ -3,6 +3,9 @@ using System.Linq;
 using System.Collections.Generic;
 
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Primitives;
+
+using Zongsoft.Configuration.Models;
 
 namespace Zongsoft.Configuration.Tests;
 
@@ -14,7 +17,7 @@ public class ModelConfigurationTest
 	private const string MODULE = "*";
 	#endregion
 
-	public static IConfigurationRoot GetConfiguration(Action<ConfigurationEntity> persistent = null)
+	internal static IConfigurationRoot GetConfiguration()
 	{
 		//初始化数据（模拟数据库中的配置表中的记录）
 		var dictionary = new Dictionary<string, string>
@@ -51,15 +54,7 @@ public class ModelConfigurationTest
 		};
 		var models = GetModels(dictionary);
 
-		return new ConfigurationBuilder()
-			.AddModels(models, source =>
-			{
-				source.OnChange(model => System.Diagnostics.Debug.WriteLine(model.GetInfo()));
-
-				if(persistent != null)
-					source.OnChange(persistent);
-			})
-			.Build();
+		return new ConfigurationBuilder().AddModels(models).Build();
 
 		//获取配置数据（模拟数据库访问操作）
 		IEnumerable<ConfigurationEntity> GetModels(IDictionary<string, string> data)
@@ -116,45 +111,49 @@ public class ModelConfigurationTest
 	}
 
 	[Fact]
-	public void TestChange()
+	public void ReplacePublishesChangesAndRestoresDefaults()
 	{
-		var configuration = GetConfiguration(OnChanged);
+		var configuration = new ConfigurationBuilder()
+			.AddInMemoryCollection(new Dictionary<string, string> { ["Scheduling:Example:Enabled"] = "true" })
+			.AddModels(Array.Empty<ConfigurationEntity>())
+			.Build();
+		using var root = (IDisposable)configuration;
+		var provider = Assert.IsType<ModelConfigurationProvider<ConfigurationEntity>>(configuration.Providers.Last());
+		var notifications = 0;
+		using var subscription = ChangeToken.OnChange(configuration.GetReloadToken, () => notifications++);
 
-		Assert.NotEmpty(configuration.Providers);
+		var model = Create("Scheduling/Example/Enabled", "false");
+		provider.Replace([model]);
+		Assert.Equal("false", configuration.GetSection("Scheduling:Example")["Enabled"]);
+		Assert.Equal(1, notifications);
 
-		configuration.GetSection("general:name").Value = "abc";
-		configuration.GetSection("general:intranet").Value = "false";
-		configuration.GetSection("general:certificates:default").Value = "test";
-		configuration.GetSection("general:newkey").Value = "new-value";
+		model.Value = "true";
+		Assert.Equal("false", configuration["Scheduling:Example:Enabled"]);
+		provider.Replace([Create("scheduling:example:enabled", "false")]);
+		Assert.Equal(1, notifications);
 
-		static void OnChanged(ConfigurationEntity entity)
-		{
-			switch(entity.Key)
-			{
-				case "general:name":
-					Assert.Equal("abc", entity.Value);
-					break;
-				case "general:intranet":
-					Assert.Equal("false", entity.Value);
-					break;
-				case "general:certificates:default":
-					Assert.Equal("test", entity.Value);
-					break;
-			}
+		Assert.Throws<ArgumentException>(() => provider.Replace([model, Create("scheduling:example:enabled", "false")]));
+		Assert.Equal("false", configuration["Scheduling:Example:Enabled"]);
+		Assert.Equal(1, notifications);
 
-			if(entity.TenantId != TENANT_ID)
-				entity.TenantId = TENANT_ID;
-			if(entity.BranchId != BRANCH_ID)
-				entity.BranchId = BRANCH_ID;
-			if(string.IsNullOrEmpty(entity.Module))
-				entity.Module = MODULE;
+		provider.Replace([]);
+		Assert.Equal("true", configuration["Scheduling:Example:Enabled"]);
+		Assert.Equal(2, notifications);
 
-			/*
-			 * 这里进行持久化操作，譬如调用数据层的Upsert方法：
-			 * this.DataAccess.Upsert(entity);
-			 */
-		}
+		provider.Set("Scheduling/Example/Enabled", null);
+		Assert.Null(configuration["Scheduling:Example:Enabled"]);
+		Assert.Equal(3, notifications);
+
+		provider.Replace([]);
+		Assert.Equal("true", configuration["Scheduling:Example:Enabled"]);
+		Assert.Equal(4, notifications);
 	}
+
+	private static ConfigurationEntity Create(string key, string value) => Data.Model.Build<ConfigurationEntity>(model =>
+	{
+		model.Key = key;
+		model.Value = value;
+	});
 }
 
 public abstract class ConfigurationEntity
@@ -164,15 +163,4 @@ public abstract class ConfigurationEntity
 	public abstract string Module { get; set; }
 	public abstract string Key { get; set; }
 	public abstract string Value { get; set; }
-}
-
-public static class ConfigurationEntityExtension
-{
-	public static string GetInfo(this ConfigurationEntity entity)
-	{
-		if(entity == null)
-			return string.Empty;
-
-		return $"[{entity.TenantId}-{entity.BranchId}:{entity.Module}]" + Environment.NewLine + $"{entity.Key}={entity.Value}";
-	}
 }

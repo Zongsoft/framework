@@ -2,6 +2,10 @@
 
 [English](settings.md) | [简体中文](settings.zh-Hans.md)
 
+## Model configuration
+
+Use `AddModels(...)` to expose a set of models through `IConfiguration`. `Map(...)` selects the model's key and value members. For a database-backed source, query the records asynchronously in the application, then call `ModelConfigurationProvider<TModel>.Replace(models)` with the complete set of records. Keys are normalized to configuration paths. Removing a key from the replacement lets lower-priority providers supply its value. A changed snapshot publishes a reload token. Assigning through `IConfiguration` updates in-memory values. Use the application service to persist changes.
+
 ## Dictionary contract
 
 `ISettings` inherits `IDictionary<string, string>` and `IEquatable<ISettings>`. Its own members are `Name`, `Value`, `IsEmpty` and `HasValue`; dictionary members are inherited without redeclaration. `Settings` also implements `IReadOnlyDictionary<string, string>`.

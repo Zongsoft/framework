@@ -23,25 +23,16 @@ namespace Zongsoft.Configuration.Models;
 
 public class ModelConfigurationSource<TModel> : IConfigurationSource
 {
-	#region 成员字段
-	private readonly HashSet<Action<TModel>> _persistents;
-	#endregion
-
 	#region 构造函数
 	public ModelConfigurationSource()
 	{
 		this.Mapping = new ModelConfigurationMapping();
-		_persistents = new HashSet<Action<TModel>>();
 	}
 	#endregion
 
 	#region 公共属性
 	public IEnumerable<TModel> Models { get; set; }
 	public ModelConfigurationMapping Mapping { get; }
-	#endregion
-
-	#region 内部属性
-	internal ICollection<Action<TModel>> Persistents => _persistents;
 	#endregion
 
 	#region 公共方法
@@ -54,15 +45,6 @@ public class ModelConfigurationSource<TModel> : IConfigurationSource
 		if(!string.IsNullOrWhiteSpace(value))
 			this.Mapping.Value = value.Trim();
 
-		return this;
-	}
-
-	public ModelConfigurationSource<TModel> OnChange(Action<TModel> persistent)
-	{
-		if(persistent == null)
-			throw new ArgumentNullException(nameof(persistent));
-
-		_persistents.Add(persistent);
 		return this;
 	}
 	#endregion

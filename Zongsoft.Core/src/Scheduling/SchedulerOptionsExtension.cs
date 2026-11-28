@@ -18,32 +18,32 @@ using System;
 
 namespace Zongsoft.Scheduling;
 
-public static class TriggerOptionsExtension
+public static class SchedulerOptionsExtension
 {
-	public static ITriggerOptions Identifier(this ITriggerOptions options, string id)
+	public static ISchedulerOptions Identifier(this ISchedulerOptions options, string id)
 	{
 		if(options == null)
-			return string.IsNullOrEmpty(id) ? null : new TriggerOptions(id);
+			return string.IsNullOrEmpty(id) ? null : new SchedulerOptions(id);
 
 		options.Identifier = id;
 		return options;
 	}
 
-	public static TriggerOptions.Cron Cron(this ITriggerOptions options, string expression, TimeZoneInfo timezone = null)
+	public static SchedulerOptions.Cron Cron(this ISchedulerOptions options, string expression, TimeZoneInfo timezone = null)
 	{
-		if(options is TriggerOptions.Cron cron)
+		if(options is SchedulerOptions.Cron cron)
 		{
 			cron.Expression = expression;
 			cron.Timezone = timezone;
 			return cron;
 		}
 
-		return options is null ? new(expression) : new(options.Identifier, expression);
+		return options is null ? new(expression, timezone) : new(options.Identifier, expression, timezone);
 	}
 
-	public static TriggerOptions.Latency Delay(this ITriggerOptions options, TimeSpan duration)
+	public static SchedulerOptions.Latency Delay(this ISchedulerOptions options, TimeSpan duration)
 	{
-		if(options is TriggerOptions.Latency latency)
+		if(options is SchedulerOptions.Latency latency)
 		{
 			latency.Duration = duration;
 			return latency;

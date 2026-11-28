@@ -113,6 +113,16 @@ User password services expose `Passworder.SetAsync` to set or clear a password a
 
 A null or empty stored password accepts only null or empty-string input for sign-in and old-password verification. Nonempty input, including whitespace-only strings, fails. Users can supply an empty old password to set a new one. Missing or disabled accounts and malformed stored passwords still fail verification. Use `Zongsoft.Common.Randomizer.GenerateSecret` for random plaintext secrets.
 
+## Scheduling
+
+Plugins mount `ISchedulable` instances at `/Workbench/Scheduler/Schedulables`. `Scheduler` owns this collection, whose type is `Scheduler.SchedulableCollection`. Once the workbench is built, use `Scheduler.Schedulables` to enumerate tasks or look them up by stable name, ignoring case. Each task exposes its scheduling settings through `ISchedulable.Settings`.
+
+`Scheduler.GetScheduler(options)` resolves the single registered `IScheduler<TOptions>` instance that accepts the supplied options, including contracts registered for a base class or interface. It throws `InvalidOperationException` if no scheduler matches or distinct instances match. Use the returned scheduler to submit the job.
+
+`ScheduleAsync` returns an `IJobTicket` for an accepted job. `ticket.Identifier` identifies the job within the issuing scheduler. `ticket.GetJobAsync()` reads its current snapshot and returns `null` after cleanup. A recurring ticket continues to identify the registration across individual executions. Use `scheduler.Jobs.GetAsync(identifier)` for a lookup or `scheduler.Jobs.GetAsync(status, page)` to filter and page through jobs. Pass `page` by name to page through jobs without a status filter. For a one-off job, `GetNextOccurrence()` returns `null`. `JobResult.Failure` exposes failure details as `Zongsoft.Diagnostics.Failure`. A missing result or metric means the provider has no value to report.
+
+The six values of `JobStatus` are `Unknown`, `Pending`, `Running`, `Succeed`, `Failed`, and `Deleted`. `Pending` covers waiting for a trigger, a worker, or a retry. `Deleted` applies while the provider retains the deleted job record.
+
 ## Service Registration
 
 Use `ServiceCollectionExtension.Register` to register services from an assembly. Public types annotated with `[Service]` participate in automatic registration; implement `IServiceRegistration` when an application needs custom registrations. Registration failures propagate to the caller.

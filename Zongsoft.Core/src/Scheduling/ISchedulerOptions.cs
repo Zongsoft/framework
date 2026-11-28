@@ -18,7 +18,9 @@ using System;
 
 namespace Zongsoft.Scheduling;
 
-public interface ITriggerOptions
+/// <summary>表示作业的调度选项。</summary>
+public interface ISchedulerOptions
 {
+	/// <summary>获取或设置调度标识。</summary>
 	string Identifier { get; set; }
 }

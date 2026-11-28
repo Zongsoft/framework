@@ -1,4 +1,4 @@
-﻿/*
+/*
  *   _____                                ______
  *  /_   /  ____  ____  ____  _________  / __/ /_
  *    / /  / __ \/ __ \/ __ \/ ___/ __ \/ /_/ __/
@@ -14,11 +14,19 @@
  * Licensed under the MIT License (see LICENSE).
  */
 
-using System;
+using Zongsoft.Configuration;
 
 namespace Zongsoft.Scheduling;
 
-public interface ITriggerBuilder
+/// <summary>表示由插件公开的可调度任务。</summary>
+public interface ISchedulable
 {
-	ITrigger Build<TOptions>(TOptions options);
+	/// <summary>获取任务的稳定名称。</summary>
+	string Name { get; }
+	/// <summary>获取任务的显示标题。</summary>
+	string Title { get; }
+	/// <summary>获取任务的调度设置。</summary>
+	ISettings Settings { get; }
+	/// <summary>获取任务的说明。</summary>
+	string Description { get; }
 }

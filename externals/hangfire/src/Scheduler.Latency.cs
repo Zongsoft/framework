@@ -15,9 +15,9 @@
  */
 
 using System;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Runtime.CompilerServices;
 
 using Hangfire;
 using Hangfire.Common;
@@ -31,58 +31,37 @@ namespace Zongsoft.Externals.Hangfire;
 
 partial class Scheduler
 {
-	private sealed class LatencyScheduler : IScheduler<TriggerOptions.Latency>, IMatchable, IMatchable<string>
+	private sealed class LatencyScheduler : IScheduler<SchedulerOptions.Latency>, IMatchable, IMatchable<string>
 	{
 		#region 常量定义
 		private const string NAME = "Latency";
 		#endregion
 
 		#region 成员字段
-		private BackgroundJobClient _scheduler;
+		private readonly ConditionalWeakTable<JobStorage, LatencyClient> _clients = new();
 		#endregion
 
 		#region 公共属性
-		internal BackgroundJobClient Client
-		{
-			get
-			{
-				if(_scheduler != null)
-					return _scheduler;
-
-				lock(this)
-				{
-					_scheduler ??= new(Scheduler.Storage);
-				}
-
-				return _scheduler;
-			}
-		}
+		public IJobManager Jobs => this.Client.Jobs;
+		private LatencyClient Client => _clients.GetValue(Scheduler.Storage, static storage => new(storage));
 		#endregion
 
 		#region 公共方法
-		public ValueTask<string> ScheduleAsync(string name, TriggerOptions.Latency options, CancellationToken cancellation = default)
+		public ValueTask<IJobTicket> ScheduleAsync(string name, SchedulerOptions.Latency options, CancellationToken cancellation = default) =>
+			this.Schedule(name, null, options, HandlerFactory.GetJob(name, cancellation), cancellation);
+
+		public ValueTask<IJobTicket> ScheduleAsync<TArgument>(string name, TArgument argument, SchedulerOptions.Latency options, CancellationToken cancellation = default) =>
+			this.Schedule(name, argument, options, HandlerFactory.GetJob(name, argument, cancellation), cancellation);
+
+		private ValueTask<IJobTicket> Schedule(string name, object argument, SchedulerOptions.Latency options, Job job, CancellationToken cancellation)
 		{
-			if(options == null)
-				throw new ArgumentNullException(nameof(options));
-			if(string.IsNullOrEmpty(options.Identifier))
-				options.Identifier = $"X{Common.Randomizer.GenerateString()}";
-
-			var job = HandlerFactory.GetJob(name, cancellation);
-			options.Identifier = this.Client.Create(job, new ScheduledState(options.Duration));
-
-			return ValueTask.FromResult(options.Identifier);
-		}
-
-		public ValueTask<string> ScheduleAsync<TArgument>(string name, TArgument argument, TriggerOptions.Latency options, CancellationToken cancellation = default)
-		{
-			if(options == null)
-				throw new ArgumentNullException(nameof(options));
-			if(string.IsNullOrEmpty(options.Identifier))
-				options.Identifier = $"X{Common.Randomizer.GenerateString()}";
-
-			var job = HandlerFactory.GetJob(name, argument, cancellation);
-			options.Identifier = this.Client.Create(job, new ScheduledState(options.Duration));
-			return ValueTask.FromResult(options.Identifier);
+			ArgumentNullException.ThrowIfNull(options);
+			cancellation.ThrowIfCancellationRequested();
+			var duration = options.Duration;
+			var client = this.Client;
+			var identifier = client.Create(job, new ScheduledState(duration));
+			return ValueTask.FromResult<IJobTicket>(string.IsNullOrEmpty(identifier) ? null :
+				new JobTicket(client.Jobs, identifier, name, argument, new SchedulerOptions.Latency(identifier, duration), false));
 		}
 
 		public ValueTask<bool> RescheduleAsync(string identifier, CancellationToken cancellation = default)
@@ -111,13 +90,20 @@ partial class Scheduler
 		#endregion
 
 		#region 显式实现
-		ValueTask<string> IScheduler.ScheduleAsync(string name, ITriggerOptions options, CancellationToken cancellation) => this.ScheduleAsync(name, options as TriggerOptions.Latency, cancellation);
-		ValueTask<string> IScheduler.ScheduleAsync<TArgument>(string name, TArgument argument, ITriggerOptions options, CancellationToken cancellation) => this.ScheduleAsync(name, argument, options as TriggerOptions.Latency, cancellation);
+		ValueTask<IJobTicket> IScheduler.ScheduleAsync(string name, ISchedulerOptions options, CancellationToken cancellation) => this.ScheduleAsync(name, options as SchedulerOptions.Latency, cancellation);
+		ValueTask<IJobTicket> IScheduler.ScheduleAsync<TArgument>(string name, TArgument argument, ISchedulerOptions options, CancellationToken cancellation) => this.ScheduleAsync(name, argument, options as SchedulerOptions.Latency, cancellation);
 		#endregion
 
 		#region 服务匹配
 		bool IMatchable.Match(object argument) => argument is string name && string.Equals(name, NAME, StringComparison.OrdinalIgnoreCase);
 		bool IMatchable<string>.Match(string argument) => string.Equals(argument, NAME, StringComparison.OrdinalIgnoreCase);
+		#endregion
+
+		#region 嵌套子类
+		private sealed class LatencyClient(JobStorage storage) : BackgroundJobClient(storage)
+		{
+			public IJobManager Jobs { get; } = new JobManager(storage, false);
+		}
 		#endregion
 	}
 }

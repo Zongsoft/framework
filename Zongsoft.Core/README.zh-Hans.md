@@ -113,6 +113,16 @@ var sorting = Zongsoft.Data.Sorting.Parse("-CreatedTime".AsSpan());
 
 用户密码为 `null` 或空数据时，密码登录和旧密码校验仅接受 `null` 或空字符串，非空输入（包括纯空白字符串）验证失败。用户可以提交空旧密码设置新密码；账号不存在、已禁用或存储密码格式损坏时仍拒绝验证。随机明文口令使用 `Zongsoft.Common.Randomizer.GenerateSecret`。
 
+## 任务调度
+
+插件在工作台的 `/Workbench/Scheduler/Schedulables` 扩展点挂入 `ISchedulable` 实例。`Scheduler` 持有这个集合，集合类型为 `Scheduler.SchedulableCollection`。工作台装配完成后，可通过 `Scheduler.Schedulables` 枚举任务，或按稳定名称忽略大小写查找。调度设置由 `ISchedulable.Settings` 提供。
+
+`Scheduler.GetScheduler(options)` 从宿主注册的 `IScheduler<TOptions>` 契约选择可以接受该选项的唯一实例，支持选项基类与接口。无匹配或多个不同实例匹配时抛出 `InvalidOperationException`。调用方使用返回的调度器提交作业。
+
+`ScheduleAsync` 受理作业后返回 `IJobTicket`。`ticket.Identifier` 是作业在原调度器内的编号。`ticket.GetJobAsync()` 读取当前快照，作业已清理时返回空。周期票据在多轮执行期间始终指向同一个周期注册。按编号查询使用 `scheduler.Jobs.GetAsync(identifier)`，按状态筛选、分页列举使用 `scheduler.Jobs.GetAsync(status, page)`。无需筛选状态时，可用具名参数 `page` 直接指定分页。一次性作业的 `GetNextOccurrence()` 返回空。`JobResult.Failure` 使用 `Zongsoft.Diagnostics.Failure` 表示失败详情。结果或统计指标为空表示提供方没有可报告的值。
+
+`JobStatus` 包含 `Unknown`、`Pending`、`Running`、`Succeed`、`Failed` 和 `Deleted`。`Pending` 涵盖等待触发、排队和等待重试。提供方仍保留已删除的作业记录时，可查询到 `Deleted`。
+
 ## 服务注册
 
 使用 `ServiceCollectionExtension.Register` 注册程序集中的服务。标注 `[Service]` 的公开类型参与自动注册；需要自定义注册时实现 `IServiceRegistration`。注册失败会向调用方传播。

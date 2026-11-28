@@ -1,4 +1,4 @@
-﻿/*
+/*
  *   _____                                ______
  *  /_   /  ____  ____  ____  _________  / __/ /_
  *    / /  / __ \/ __ \/ __ \/ ___/ __ \/ /_/ __/
@@ -14,11 +14,15 @@
  * Licensed under the MIT License (see LICENSE).
  */
 
-using System;
-
 namespace Zongsoft.Scheduling;
 
-public class Trigger
+/// <summary>表示作业级统计。各项为空表示提供方无法给出该指标。</summary>
+public sealed class JobStatistics
 {
-	public static ITriggerOptions Options => null;
+	/// <summary>获取此作业已触发的总次数。</summary>
+	public long? ScheduledCount { get; init; }
+	/// <summary>获取最终执行失败的次数。</summary>
+	public long? FailedCount { get; init; }
+	/// <summary>获取当前正在执行的数量。</summary>
+	public int? RunningCount { get; init; }
 }

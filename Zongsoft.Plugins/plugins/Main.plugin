@@ -59,6 +59,11 @@
 		</object>
 	</extension>
 
+	<!-- 挂载当前宿主的可调度任务集合 -->
+	<extension path="/Workbench/Scheduler">
+		<expose name="Schedulables" value="{static:Zongsoft.Scheduling.Scheduler.Schedulables, Zongsoft.Core}" />
+	</extension>
+
 	<!-- 挂载单位目录的扩展集合 -->
 	<extension path="/Workbench/Unit">
 		<expose name="Providers" value="{static:Zongsoft.Quantities.Unit.Providers, Zongsoft.Core}" />

@@ -28,8 +28,8 @@ using Zongsoft.Scheduling;
 
 namespace Zongsoft.Externals.Hangfire;
 
-[Service<IScheduler, IScheduler<TriggerOptions.Cron>>(Members = $"{nameof(Cron)}")]
-[Service<IScheduler, IScheduler<TriggerOptions.Latency>>(Members = $"{nameof(Latency)}")]
+[Service<IScheduler, IScheduler<SchedulerOptions.Cron>>(Members = $"{nameof(Cron)}")]
+[Service<IScheduler, IScheduler<SchedulerOptions.Latency>>(Members = $"{nameof(Latency)}")]
 public partial class Scheduler
 {
 	private static readonly Lazy<CronScheduler> _cron = new(() => new CronScheduler(), LazyThreadSafetyMode.PublicationOnly);
@@ -39,12 +39,12 @@ public partial class Scheduler
 	private static JobStorage _storage;
 	public static JobStorage Storage
 	{
-		get => _storage ??= _storageFactory.Value;
-		set => _storage = value ?? throw new ArgumentNullException(nameof(value));
+		get => Volatile.Read(ref _storage) ?? _storageFactory.Value;
+		set => Volatile.Write(ref _storage, value ?? throw new ArgumentNullException(nameof(value)));
 	}
 
-	public static IScheduler<TriggerOptions.Cron> Cron => _cron.Value;
-	public static IScheduler<TriggerOptions.Latency> Latency => _latency.Value;
+	public static IScheduler<SchedulerOptions.Cron> Cron => _cron.Value;
+	public static IScheduler<SchedulerOptions.Latency> Latency => _latency.Value;
 
 	#region 嵌套子类
 	internal static class HandlerFactory

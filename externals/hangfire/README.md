@@ -14,10 +14,12 @@
 
 `Zongsoft.Externals.Hangfire` adapts [Hangfire](https://www.hangfire.io/) to the Zongsoft scheduling abstractions. It provides:
 
-- `IScheduler<TriggerOptions.Cron>` for recurring jobs driven by Cron expressions.
-- `IScheduler<TriggerOptions.Latency>` for one-off jobs executed after a delay.
+- `IScheduler<SchedulerOptions.Cron>` for recurring jobs driven by Cron expressions.
+- `IScheduler<SchedulerOptions.Latency>` for one-off jobs executed after a delay.
 - A background `Server` worker that dispatches jobs to Zongsoft `IHandler` instances.
 - Optional Redis storage and ASP.NET Core Dashboard integration.
+
+With the plugin loaded, `Zongsoft.Scheduling.Scheduler.GetScheduler(options)` resolves the Hangfire scheduler for either option type.
 
 The library targets .NET 10 and .NET 11. Hangfire storage must be configured before the scheduler or server starts.
 
@@ -91,21 +93,21 @@ using Zongsoft.Services;
 using Zongsoft.Scheduling;
 
 var services = ApplicationContext.Current.Services;
-var cron = services.ResolveRequired<IScheduler<TriggerOptions.Cron>>();
-var latency = services.ResolveRequired<IScheduler<TriggerOptions.Latency>>();
+var cron = services.ResolveRequired<IScheduler<SchedulerOptions.Cron>>();
+var latency = services.ResolveRequired<IScheduler<SchedulerOptions.Latency>>();
 
-var recurringId = await cron.ScheduleAsync(
+var recurring = await cron.ScheduleAsync(
 	"MyHandler", "Zongsoft.Externals.Hangfire.Samples",
-	new TriggerOptions.Cron("hangfire-samples", "0 2 * * *", TimeZoneInfo.Utc),
+	new SchedulerOptions.Cron("hangfire-samples", "0 2 * * *", TimeZoneInfo.Utc),
 	CancellationToken.None);
 
-var delayedId = await latency.ScheduleAsync(
+var delayed = await latency.ScheduleAsync(
 	"MyHandler", "Zongsoft.Externals.Hangfire.Samples",
-	new TriggerOptions.Latency(TimeSpan.FromMinutes(5)),
+	new SchedulerOptions.Latency(TimeSpan.FromMinutes(5)),
 	CancellationToken.None);
 ```
 
-These are alternative trigger modes; schedule only the one needed. The result is a job identifier: retain it for `RescheduleAsync` or `UnscheduleAsync`. Clean up recurring test jobs explicitly. The framework's real [ScheduleCommand](../../Zongsoft.Commands/src/Scheduling/ScheduleCommand.cs) also passes handler names, pipeline values and trigger options to `IScheduler.ScheduleAsync`; it does not require a ReportScheduler wrapper.
+Read the recurring registration with `recurring.GetJobAsync()` and use `recurring.Identifier` to trigger or remove it. `cron.Jobs` lists recurring registrations owned by this adapter. `latency.Jobs` lists its one-off jobs visible in the native monitoring indexes. Hangfire manages individual recurring executions. `Jobs.GetAsync(JobStatus.Pending, page)` combines delayed and enqueued jobs before paging. Delayed retries also count as `Pending`. By ID, a job waiting for a continuation prerequisite (`Awaiting`) also reads as `Pending`. Hangfire's `Succeeded` maps to `Succeed`. A recurring job stays `Running` while any of its executions are active. Pagination reflects the states visible at query time, so index changes can affect results across pages and the matching total is unknown. The adapter reports the observed running count for recurring jobs. Lifetime trigger and failure counts are unavailable. Remove recurring test registrations after use. The [scheduling command](../../Zongsoft.Commands/src/Scheduling/ScheduleCommand.cs) outputs job identifiers.
 
 ## Command integration
 

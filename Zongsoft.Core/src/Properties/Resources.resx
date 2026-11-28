@@ -1475,4 +1475,6 @@
 	<data name="Unit.Duplicate.Message" xml:space="preserve"><value>Unit code '{0}' is defined by both {1} and {2}.</value></data>
 	<data name="Unit.AmbiguousConversion.Message" xml:space="preserve"><value>Multiple conversion rules apply from {0} to {1}.</value></data>
 	<data name="Unit.UnexpectedConversionUnit.Message" xml:space="preserve"><value>Unit converter {0} returned unit code '{1}' when '{2}' was requested.</value></data>
+	<data name="Scheduler.UnsupportedOptions.Message" xml:space="preserve"><value>No scheduler is registered for options '{0}'.</value></data>
+	<data name="Scheduler.AmbiguousOptions.Message" xml:space="preserve"><value>Options '{0}' match both schedulers '{1}' and '{2}'.</value></data>
 </root>

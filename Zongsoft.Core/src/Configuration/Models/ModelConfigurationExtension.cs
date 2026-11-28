@@ -23,13 +23,13 @@ namespace Zongsoft.Configuration;
 
 public static class ModelConfigurationExtension
 {
-	public static IConfigurationBuilder AddModels<TModel>(this IConfigurationBuilder builder, IEnumerable<TModel> models, Action<Models.ModelConfigurationSource<TModel>> configureSource = null)
+	public static IConfigurationBuilder AddModels<TModel>(this IConfigurationBuilder builder, IEnumerable<TModel> models, Action<Models.ModelConfigurationSource<TModel>> configure = null)
 	{
 		if(builder == null)
 			throw new ArgumentNullException(nameof(builder));
 
 		var source = new Models.ModelConfigurationSource<TModel>() { Models = models };
-		configureSource?.Invoke(source);
+		configure?.Invoke(source);
 		return builder.Add(source);
 	}
 }

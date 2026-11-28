@@ -38,18 +38,19 @@ public class ScheduleCommand : CommandBase<CommandContext>
 
 		var scheduler = context.Find<SchedulerCommand>(true)?.Scheduler ?? throw new CommandException(Properties.Resources.Scheduler_Required_Message);
 
-		var options = string.IsNullOrEmpty(context.Options.GetValue<string>("id")) ?
-			Trigger.Options.Identifier(Timestamp.Millennium.Now.ToString()) :
-			Trigger.Options.Identifier(context.Options.GetValue<string>("id"));
+		var identifier = context.Options.GetValue<string>("id");
+		if(string.IsNullOrEmpty(identifier))
+			identifier = Timestamp.Millennium.Now.ToString();
 
-		string[] identifiers;
-
+		ISchedulerOptions options;
 		if(context.Options.TryGetValue<string>("cron", out var cron) && !string.IsNullOrEmpty(cron))
-			identifiers = await ScheduleAsync(scheduler, context.Arguments, context.Value, options.Cron(cron), cancellation);
+			options = new SchedulerOptions.Cron(identifier, cron);
 		else if(context.Options.TryGetValue<TimeSpan>("delay", out var duration) && duration > TimeSpan.Zero)
-			identifiers = await ScheduleAsync(scheduler, context.Arguments, context.Value, options.Delay(duration), cancellation);
+			options = new SchedulerOptions.Latency(identifier, duration);
 		else
-			identifiers = await ScheduleAsync(scheduler, context.Arguments, context.Value, options, cancellation);
+			options = new SchedulerOptions(identifier);
+
+		var identifiers = await ScheduleAsync(scheduler, context.Arguments, context.Value, options, cancellation);
 
 		context.Output.WriteLine(CommandOutletColor.DarkMagenta, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}]");
 
@@ -62,13 +63,14 @@ public class ScheduleCommand : CommandBase<CommandContext>
 		return identifiers;
 	}
 
-	private static async ValueTask<string[]> ScheduleAsync(IScheduler scheduler, string[] names, object argument, ITriggerOptions options, CancellationToken cancellation)
+	private static async ValueTask<string[]> ScheduleAsync(IScheduler scheduler, string[] names, object argument, ISchedulerOptions options, CancellationToken cancellation)
 	{
 		var result = new string[names.Length];
 
 		for(int i = 0; i < names.Length; i++)
 		{
-			result[i] = await scheduler.ScheduleAsync(names[i], argument, options, cancellation);
+			var ticket = await scheduler.ScheduleAsync(names[i], argument, options, cancellation);
+			result[i] = ticket?.Identifier;
 		}
 
 		return result;

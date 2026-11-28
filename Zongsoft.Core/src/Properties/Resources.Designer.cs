@@ -6134,5 +6134,7 @@ namespace Zongsoft.Properties {
 				return ResourceManager.GetString("Unit.UnexpectedConversionUnit.Message", resourceCulture);
 			}
 		}
+		internal static string Scheduler_UnsupportedOptions_Message => ResourceManager.GetString("Scheduler.UnsupportedOptions.Message", resourceCulture);
+		internal static string Scheduler_AmbiguousOptions_Message => ResourceManager.GetString("Scheduler.AmbiguousOptions.Message", resourceCulture);
     }
 }

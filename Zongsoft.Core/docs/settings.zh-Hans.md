@@ -2,6 +2,10 @@
 
 [English](settings.md) | [简体中文](settings.zh-Hans.md)
 
+## 模型配置
+
+使用 `AddModels(...)` 将模型记录接入 `IConfiguration`，通过 `Map(...)` 指定键和值的成员。使用数据库作为来源时，由应用异步读取记录，再通过 `ModelConfigurationProvider<TModel>.Replace(models)` 一次提交完整快照。键会转换为配置路径。替换时省略一个已有键可恢复低优先级来源的值。快照变化后激发重载通知。通过 `IConfiguration` 赋值更新内存配置，持久化写入由应用服务完成。
+
 ## 字典契约
 
 `ISettings` 继承 `IDictionary<string, string>` 和 `IEquatable<ISettings>`。自身只声明 `Name`、`Value`、`IsEmpty` 和 `HasValue`，不重复声明继承的字典成员。`Settings` 类同时实现 `IReadOnlyDictionary<string, string>`。

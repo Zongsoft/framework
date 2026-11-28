@@ -18,10 +18,11 @@ using System;
 
 namespace Zongsoft.Scheduling;
 
-public class TriggerOptions : ITriggerOptions
+/// <summary>提供作业的调度选项。</summary>
+public class SchedulerOptions : ISchedulerOptions
 {
 	#region 构造函数
-	public TriggerOptions(string id = null) => this.Identifier = id;
+	public SchedulerOptions(string id = null) => this.Identifier = id;
 	#endregion
 
 	#region 公共属性
@@ -29,7 +30,7 @@ public class TriggerOptions : ITriggerOptions
 	#endregion
 
 	#region 嵌套子类
-	public class Cron : TriggerOptions
+	public class Cron : SchedulerOptions
 	{
 		private TimeZoneInfo _timezone;
 
@@ -51,7 +52,7 @@ public class TriggerOptions : ITriggerOptions
 		}
 	}
 
-	public class Latency : TriggerOptions
+	public class Latency : SchedulerOptions
 	{
 		public Latency(TimeSpan duration) => this.Duration = duration;
 		public Latency(string id, TimeSpan duration) : base(id) => this.Duration = duration;

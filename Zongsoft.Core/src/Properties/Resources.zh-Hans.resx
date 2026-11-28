@@ -1468,4 +1468,6 @@
 	<data name="Unit.Duplicate.Message" xml:space="preserve"><value>单位代号“{0}”同时由 {1} 和 {2} 定义。</value></data>
 	<data name="Unit.AmbiguousConversion.Message" xml:space="preserve"><value>从 {0} 到 {1} 有多个适用的换算规则。</value></data>
 	<data name="Unit.UnexpectedConversionUnit.Message" xml:space="preserve"><value>单位换算器 {0} 返回的单位代号是“{1}”，请求的单位代号是“{2}”。</value></data>
+	<data name="Scheduler.UnsupportedOptions.Message" xml:space="preserve"><value>没有为调度选项“{0}”注册调度器。</value></data>
+	<data name="Scheduler.AmbiguousOptions.Message" xml:space="preserve"><value>调度选项“{0}”同时匹配调度器“{1}”与“{2}”。</value></data>
 </root>
