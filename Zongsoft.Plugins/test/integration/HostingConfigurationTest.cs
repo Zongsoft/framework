@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 using System.Collections;
 using System.Collections.Generic;
 
@@ -10,11 +11,53 @@ using Xunit;
 using Microsoft.Extensions.Primitives;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Zongsoft.Plugins.IntegrationTests;
 
 public class HostingConfigurationTest
 {
+	[Fact]
+	public async Task InitializationBuildsEnvironmentExtensionsAndRegistrationDefersServiceCreation()
+	{
+		using var scope = new HostTestDirectory();
+		scope.WritePlugin($"""
+			<extension path="/Bootstrap">
+				<object name="Group" type="System.Collections.ArrayList" />
+			</extension>
+			<extension path="/Bootstrap/Group/Context">
+				<object name="Ready" type="System.Object" />
+			</extension>
+			<extension path="/Workspace/Services">
+				<object name="Fixture" type="{typeof(HostApplicationLifecycleTest.ProbeService).AssemblyQualifiedName}" />
+			</extension>
+			<extension path="/Workspace/Environment">
+				<object name="Outside" type="System.Object" />
+			</extension>
+			""");
+		var builder = new EnvironmentBuilder(scope.DirectoryPath);
+		using var configuration = builder.Configuration;
+		var options = new PluginOptions(configuration, scope.DirectoryPath, "Development");
+		options.Properties["Mountion:Environment"] = "/Bootstrap/";
+		options.Properties["Mountion:ApplicationContext"] = "/Bootstrap/Group/Context";
+		await using var tree = PluginTree.Get(options).Load();
+		var context = tree.Find("/Bootstrap/Group/Context");
+		var ready = context.Children["Ready"];
+		var service = tree.Find("/Workspace/Services/Fixture");
+
+		Assert.Null(ready.UnwrapValue(ObtainMode.Never));
+		builder.Initialize(options);
+
+		var group = Assert.IsType<ArrayList>(tree.Find("/Bootstrap/Group").UnwrapValue(ObtainMode.Never));
+		Assert.Same(Assert.Single(group), ready.UnwrapValue(ObtainMode.Never));
+		Assert.Null(context.UnwrapValue(ObtainMode.Never));
+		Assert.Null(tree.Find("/Workspace/Environment/Outside").UnwrapValue(ObtainMode.Never));
+		builder.Register(options);
+		Assert.Null(service.UnwrapValue(ObtainMode.Never));
+		await using var provider = builder.Services.BuildServiceProvider();
+		Assert.Same(provider.GetRequiredService<HostApplicationLifecycleTest.ProbeService>(), service.UnwrapValue(ObtainMode.Never));
+	}
+
 	[Theory]
 	[InlineData("", false)]
 	[InlineData("nested", false)]
@@ -124,6 +167,12 @@ public class HostingConfigurationTest
 	}
 
 	private static string Options(string value) => $"<options><option path=\"Fixture\"><settings value=\"{value}\" /></option></options>";
+
+	private sealed class EnvironmentBuilder(string directory) : Hosting.ApplicationBuilder(typeof(HostingConfigurationTest).Assembly.GetName().Name, [$"--contentRoot={directory}"])
+	{
+		public void Initialize(PluginOptions options) => this.InitializeEnvironment(options);
+		public void Register(PluginOptions options) => this.RegisterServices(this.Services, options);
+	}
 
 	private sealed class MemoryFileProvider(params MemoryFile[] files) : IFileProvider, IDirectoryContents
 	{

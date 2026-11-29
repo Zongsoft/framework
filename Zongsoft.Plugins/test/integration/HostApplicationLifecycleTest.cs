@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using Xunit;
 
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Memory;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Zongsoft.Plugins.IntegrationTests;
@@ -57,7 +58,7 @@ public class HostApplicationLifecycleTest
 	internal static async Task RunScenarioAsync(string scenario, string[] expected)
 	{
 		using var scope = new HostTestDirectory();
-		scope.WritePlugin($"<extension path=\"/Workspace/Environment/Services\"><object name=\"FixtureService\" type=\"{typeof(ProbeService).AssemblyQualifiedName}\" /></extension>");
+		scope.WritePlugin($"<extension path=\"/Workspace/Services\"><object name=\"FixtureService\" type=\"{typeof(ProbeService).AssemblyQualifiedName}\" /></extension>");
 
 		if(scenario.StartsWith("terminal-loop-", StringComparison.Ordinal))
 			scope.WritePlugin($"<extension path=\"/Workbench\"><object name=\"Executor\" type=\"{typeof(TerminalLifecycleTest.ControlledExecutor).AssemblyQualifiedName}\"><object.property name=\"Executor\" target=\"{{path:..}}\" value=\"{{path:.}}\" /></object></extension>");
@@ -71,7 +72,18 @@ public class HostApplicationLifecycleTest
 		if(scenario == "registration")
 		{
 			var assembly = typeof(RegistrationProbe).Assembly.GetName().Name;
-			scope.WriteFile("Feature.plugin", $"<plugin name=\"Feature\"><manifest><assemblies><assembly name=\"{assembly}\" /></assemblies></manifest></plugin>");
+			scope.WriteFile("Main.plugin", File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Main.plugin")));
+			scope.WriteFile("Feature.plugin", $"""
+				<plugin name="Feature">
+					<manifest>
+						<assemblies><assembly name="{assembly}" /></assemblies>
+						<dependencies><dependency name="Main" /></dependencies>
+					</manifest>
+					<extension path="/Workspace/Environment/Configuration/Sources">
+						<object name="FixtureConfiguration" type="{typeof(ConfigurationSourceProbe).AssemblyQualifiedName}" />
+					</extension>
+				</plugin>
+				""");
 			scope.WriteFile("nested/Child.plugin", $"<plugin name=\"Child\"><manifest><assemblies><assembly name=\"{assembly}\" /></assemblies></manifest></plugin>");
 			scope.WriteFile("nested/Child.option", "<options><option path=\"Kestrel/Endpoints\"><telemetry url=\"http://*:4317/opentelemetry\" protocols=\"grpc+http2\" /></option></options>");
 		}
@@ -118,6 +130,14 @@ public class HostApplicationLifecycleTest
 	}
 
 	public sealed class ProbeService;
+
+	public sealed class ConfigurationSourceProbe : MemoryConfigurationSource
+	{
+		public ConfigurationSourceProbe()
+		{
+			this.InitialData = [new("Kestrel:Endpoints:telemetry:Url", "http://*:4317/fixture-source")];
+		}
+	}
 
 	public sealed class RegistrationProbe : Services.IServiceRegistration
 	{

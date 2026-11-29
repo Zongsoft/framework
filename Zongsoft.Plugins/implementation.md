@@ -76,7 +76,7 @@ The XML nesting, logical path, and object ownership should therefore be examined
 
 ## 3. Overall loading and startup flow
 
-The standard host integration installs the plugin configuration source before service registration loads the tree. Individual `PluginLoaded` notifications make option files available while loading proceeds. Assembly service registration runs after the entire tree has loaded.
+Generic and Web hosts call `InitializeEnvironment(options)` from `BuildAsync()` after the host configuration callback. It adds the plugin configuration source and loads the tree. Individual `PluginLoaded` notifications make option files available while loading proceeds. After the tree has loaded, the host builds environment extensions and applies `Configurator.Sources` in order before registering services.
 
 ```mermaid
 sequenceDiagram
@@ -93,6 +93,8 @@ sequenceDiagram
 	L-->>C: PluginLoaded for each loaded plugin
 	C->>C: Select and load its option entry
 	L-->>H: Complete tree loading
+	H->>T: Build environment extensions
+	H->>H: Apply Configurator.Sources in order
 	H->>H: Scan assemblies and register services
 	H->>H: Build host and service provider
 	H->>A: Initialize()
@@ -112,13 +114,15 @@ These are distinct stages: loading declarations does not generally construct the
 
 `PluginOptions` contains configuration, environment name, application directory, plugin directory and an extension-property dictionary. The normal plugin directory is `<ContentRoot>/plugins`. The explicit-directory constructor requires an existing rooted application directory; a blank directory uses `AppContext.BaseDirectory`.
 
-`PluginTree.Get(options)` uses a process-wide concurrent cache. `PluginOptions` equality and hashing use only `PluginsPath`, with ordinary string equality. Different configuration objects or environment names do not create separate trees when that path string is equal. The cache has no public tree-disposal operation.
+`PluginTree.Get(options)` uses a process-wide concurrent cache. `PluginOptions` equality and hashing use only `PluginsPath`, with ordinary string equality. Different configuration objects or environment names do not create separate trees when that path string is equal. Disposing the tree through `DisposeAsync()` removes its cache entry.
 
 Default mount points are:
 
 | Purpose | Default path | Override |
 | --- | --- | --- |
-| Application context | `/Workspace/Environment/ApplicationContext` | `Options.Properties["Mountion:ApplicationContext"]` |
+| Environment | `/Workspace/Environment` | `Options.Properties["Mountion:Environment"]` |
+| Service registrations | `/Workspace/Services` | Fixed path |
+| Application context | `<environment path>/ApplicationContext` | `Options.Properties["Mountion:ApplicationContext"]` |
 | Workbench | `/Workbench` | `Options.Properties["Mountion:Workbench"]` |
 | Startup | `<workbench path>/Startup` | Derived from the workbench path |
 
@@ -439,7 +443,7 @@ A command expression creates a delegate that calls `CommandExecutor.Default.Exec
 
 The host registration pass uses one assembly set for loaded entry references, the entry assembly and loaded plugin manifest assemblies. Each assembly is registered once per pass through Core's service-registration infrastructure. Registration code can read configuration from loaded descendant plugins.
 
-Direct children of `/Workspace/Environment/Services` are registered as singleton service factories using each node's inferred value type and `UnwrapValue(Auto)`. Type inference can therefore occur before a service factory executes.
+Direct children of `/Workspace/Services` are registered as singleton service factories using each node's inferred value type and `UnwrapValue(Auto)`. Type inference can therefore occur before a service factory executes.
 
 There are two distinct context-selection mechanisms:
 

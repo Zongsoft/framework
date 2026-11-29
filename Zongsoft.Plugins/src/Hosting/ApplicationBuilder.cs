@@ -64,18 +64,46 @@ public abstract class ApplicationBuilderBase<TApplication> : Services.IApplicati
 	public abstract ValueTask<TApplication> BuildAsync();
 	#endregion
 
+	#region 保护方法
+	/// <summary>加载插件及其选项，构建环境节点并按登记顺序应用配置源。</summary>
+	/// <param name="options">当前宿主的插件加载选项。</param>
+	protected void InitializeEnvironment(PluginOptions options)
+	{
+		this.Configuration.Sources.Add(new PluginConfigurationSource(options));
+
+		var tree = PluginTree.Get(options).Load();
+		BuildEnvironment(tree.Find(options.GetEnvironmentMountion().TrimEnd('/')));
+
+		foreach(var source in Configurator.Sources)
+			this.Configuration.Sources.Add(source);
+
+		static void BuildEnvironment(PluginTreeNode node)
+		{
+			if(node == null)
+				return;
+
+			if(node.NodeType == PluginTreeNodeType.Builtin)
+				node.UnwrapValue(ObtainMode.Auto);
+			else
+			{
+				foreach(var child in node.Children)
+					BuildEnvironment(child);
+			}
+		}
+	}
+	#endregion
+
 	#region 虚拟方法
 	/// <summary>根据当前宿主环境创建插件加载选项。</summary>
 	/// <param name="configuration">插件选项使用的配置。</param>
 	/// <returns>包含宿主环境信息的插件加载选项。</returns>
 	protected virtual PluginOptions CreateOptions(IConfiguration configuration) => new(configuration, this.Environment);
-	/// <summary>加载完整插件配置，并按程序集去重注册宿主和插件服务。</summary>
+	/// <summary>使用已初始化的插件环境，按程序集去重注册宿主和插件服务。</summary>
 	/// <param name="services">承载宿主和插件服务的集合。</param>
 	/// <param name="options">插件加载选项。</param>
 	protected virtual void RegisterServices(IServiceCollection services, PluginOptions options)
 	{
-		//获取插件树并加载它
-		var tree = PluginTree.Get(options).Load();
+		var tree = PluginTree.Get(options);
 
 		//定义已注册完成的程序集
 		var registry = new HashSet<Assembly>();
@@ -105,13 +133,12 @@ public abstract class ApplicationBuilderBase<TApplication> : Services.IApplicati
 			RegisterPlugin(plugin, services, this.Configuration, registry);
 		}
 
-		//定位到待注册的服务节点
-		var node = tree.Find("/Workspace/Environment/Services");
-
-		if(node != null)
+		var serviceNode = tree.Find("/Workspace/Services");
+		if(serviceNode != null)
 		{
 			//依次注册服务节点下的所有服务
-			foreach(var child in node.Children)
+			foreach(var child in serviceNode.Children)
+			{
 				services.AddSingleton(child.ValueType, provider =>
 				{
 					var result = child.UnwrapValue(ObtainMode.Auto);
@@ -120,6 +147,7 @@ public abstract class ApplicationBuilderBase<TApplication> : Services.IApplicati
 
 					return result;
 				});
+			}
 		}
 	}
 	#endregion
@@ -255,11 +283,8 @@ public class ApplicationBuilder : ApplicationBuilderBase<IHost>
 	{
 		_configure?.Invoke(_builder);
 
-		//创建默认的插件环境配置
-		var options = this.CreateOptions(_builder.Configuration);
-
-		//添加插件配置文件源到配置管理器中
-		((IConfigurationBuilder)_builder.Configuration).Add(new PluginConfigurationSource(options));
+		var options = this.CreateOptions(this.Configuration);
+		this.InitializeEnvironment(options);
 
 		//注册插件服务
 		this.RegisterServices(_builder.Services, options);
@@ -308,32 +333,29 @@ public class ApplicationBuilder : ApplicationBuilderBase<IHost>
 	{
 		_configure?.Invoke(_builder);
 
+		PluginOptions options = null;
 		_builder.ConfigureAppConfiguration((ctx, configurator) =>
 		{
 			ctx.HostingEnvironment.ApplicationName = this.Environment.ApplicationName;
 			ctx.HostingEnvironment.EnvironmentName = this.Environment.EnvironmentName;
 
-			//将当前配置管理添加到应用配置器中
-			configurator.AddConfiguration(this.Configuration);
-
-			//将插件配置文件源添加到应用配置器中
-			configurator.Add(new Zongsoft.Configuration.PluginConfigurationSource(this.CreateOptions(ctx.Configuration)));
-
-			//再将应用配置器中的配置源全部加入到干净的当前配置管理中
+			//先将宿主配置源加入当前配置管理器，供插件环境初始化使用。
 			foreach(var source in configurator.Sources)
 			{
 				//确保不会将配置管理加入到自己以免递归栈溢出
 				if(source is ChainedConfigurationSource chained && chained.Configuration == this.Configuration)
 					continue;
 
-				//注意：以下Add(...)方法会触发source参数的IConfigurationSource.Build()方法
-				//以及其返回的IConfigurationProvider的Load()方法
-				((IConfigurationBuilder)this.Configuration).Add(source);
+				this.Configuration.Sources.Add(source);
 			}
+
+			options = this.CreateOptions(this.Configuration);
+			this.InitializeEnvironment(options);
+			configurator.AddConfiguration(this.Configuration, shouldDisposeConfiguration: true);
 		});
 
 		//注册插件服务
-		_builder.ConfigureServices(services => this.RegisterServices(services, this.CreateOptions(this.Configuration)));
+		_builder.ConfigureServices(services => this.RegisterServices(services, options));
 
 		var services = this.Services;
 		if(services != null)
@@ -371,6 +393,7 @@ public class ApplicationBuilder : ApplicationBuilderBase<IHost>
 		#region 显式实现
 		string Services.IApplicationEnvironment.Name => this.EnvironmentName;
 		#endregion
+
 		#region 公共属性
 		public IDictionary<object, object> Properties { get; }
 		#endregion

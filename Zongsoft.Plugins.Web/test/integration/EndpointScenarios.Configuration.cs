@@ -22,7 +22,7 @@ internal static partial class EndpointScenarios
 	private static async Task WebHostConstructionInitializesPluginServices(EndpointTestScope scope)
 	{
 		scope.Plugin("Feature", EndpointTestScope.Endpoint("api", "http://127.0.0.1:18081/"));
-		scope.Write("plugins/Feature.plugin", $"<plugin name=\"Feature\"><manifest><dependencies><dependency name=\"Main\" /></dependencies></manifest><extension path=\"/Workspace/Environment/Services\"><object name=\"FixtureService\" type=\"{typeof(WebHostLifecycleTest.ProbeService).AssemblyQualifiedName}\" /></extension></plugin>");
+		scope.Write("plugins/Feature.plugin", $"<plugin name=\"Feature\"><manifest><dependencies><dependency name=\"Main\" /></dependencies></manifest><extension path=\"/Workspace/Services\"><object name=\"FixtureService\" type=\"{typeof(WebHostLifecycleTest.ProbeService).AssemblyQualifiedName}\" /></extension></plugin>");
 		await using var application = await ApplicationAsync(scope, endpoints: false);
 		var context = application.Services.GetRequiredService<Zongsoft.Web.WebApplicationContext>();
 
@@ -32,18 +32,27 @@ internal static partial class EndpointScenarios
 		Assert.False(context.Initialize());
 		Assert.Equal(WorkbenchStatus.None, context.Workbench.Status);
 		Assert.IsType<Zongsoft.Web.ControllerActivator>(application.Services.GetRequiredService<Microsoft.AspNetCore.Mvc.Controllers.IControllerActivator>());
-		Assert.Same(application.Services.GetRequiredService<WebHostLifecycleTest.ProbeService>(), context.PluginTree.Find("/Workspace/Environment/Services/FixtureService").UnwrapValue(ObtainMode.Never));
+		Assert.Same(application.Services.GetRequiredService<WebHostLifecycleTest.ProbeService>(), context.PluginTree.Find("/Workspace/Services/FixtureService").UnwrapValue(ObtainMode.Never));
 	}
 
 	private static async Task PluginRegistrationPrecedesEndpointSnapshot(EndpointTestScope scope)
 	{
 		scope.Plugin("Feature", EndpointTestScope.Endpoint("api", "http://127.0.0.1:18081/api", "custom") + "<?import path='Feature-registration.option'?>");
 		scope.Write("plugins/Feature-registration.option", "<options><option path=\"Fixture\"><registration enabled=\"true\" /></option></options>");
-		await using var application = await Builder(scope, endpoints: false).BuildAsync();
+		await using var application = await new RegistrationBuilder(scope).BuildAsync();
 		var endpoint = Assert.Single(application.Services.GetRequiredService<WebEndpointCollection>());
 		Assert.Equal("api", endpoint.Name);
 		Assert.Equal("custom+http1", Assert.Single(endpoint.Protocols).ToString());
 		Assert.Equal("custom", application.Configuration["Kestrel:Endpoints:api:Protocols"]);
+	}
+
+	private sealed class RegistrationBuilder(EndpointTestScope scope) : Zongsoft.Web.WebApplicationBuilder(typeof(TestProgram).Assembly.GetName().Name, Arguments(scope), Configure)
+	{
+		protected override void RegisterServices(IServiceCollection services, PluginOptions options)
+		{
+			Assert.Equal("true", this.Configuration["Fixture:registration:enabled"]);
+			base.RegisterServices(services, options);
+		}
 	}
 
 	private static async Task PluginImportsProduceOneEffectiveEndpoint(EndpointTestScope scope)

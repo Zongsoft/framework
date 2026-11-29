@@ -512,10 +512,11 @@ public static class PluginUtility
 		if(module != null && module.Services != null)
 			return module.Services;
 
-		if(node != null && node.Parent != null && ApplicationContext.Current.Modules.TryGetValue(node.Parent.Name, out module))
+		var application = ApplicationContext.Current;
+		if(application != null && node?.Parent != null && application.Modules.TryGetValue(node.Parent.Name, out module))
 			return module.Services;
 
-		return ApplicationContext.Current.Services;
+		return application?.Services;
 	}
 
 	internal static PluginTreeNode GetNode(this PluginElement element) => element switch
@@ -680,7 +681,7 @@ public static class PluginUtility
 
 	private static void InjectProperties(object target, PluginElement element)
 	{
-		if(target == null || element == null)
+		if(target == null || element == null || !target.GetType().IsInjectable())
 			return;
 
 		//使用服务注入器进行注入处理

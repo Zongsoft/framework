@@ -152,7 +152,13 @@ nuget:Zongsoft.Discussions.Web
 
 首次加载和显式 `Load()` 均包含所有已加载的子插件。加载、卸载、整体重载及已关联文件的重载会通知宿主配置，并为下一次变更提供新令牌；替换、卸载或释放提供程序会解除旧文件订阅。整体重载失败会清理已建立的提供程序，调用方应处理异常后重试。整体重载、插件树加载/卸载与释放应串行调用；通知不代表多个文件的原子更新，不自动新增监听或热替换程序集。
 
-服务扫描发生在整棵插件树和选项加载完成之后。已加载的入口引用、入口程序集与插件清单共用去重集合，每个程序集在一次宿主构建中只注册一次；`IServiceRegistration.Register` 可以读取子插件配置。这让协议扩展能够先注册，再由宿主建立网络端点快照。
+代码可以向 `Configurator.Sources` 登记 `IConfigurationSource`，插件可以在依赖 `Main` 的清单中向 `/Workspace/Environment/Configuration/Sources` 贡献配置源。`BuildAsync()` 在宿主配置回调结束后加载插件 `.option`、构建环境扩展，并按 `Configurator.Sources` 的集合顺序应用配置源。派生类进入 `RegisterServices()` 时即可读取生效的配置。自行实现 `BuildAsync()` 的构建器应在 `RegisterServices()` 前调用 `InitializeEnvironment(options)`。同名键以后加入的来源为准。
+
+环境挂载点默认为 `/Workspace/Environment`。宿主可在构建器的 `CreateOptions` 方法中设置 `PluginOptions.Properties["Mountion:Environment"]`，并在配套清单中使用对应的绝对路径。宿主初始化时将应用上下文挂载到环境下的 `ApplicationContext`，也可通过 `Mountion:ApplicationContext` 单独指定其路径。环境下声明的构件在上下文挂载和服务容器就绪前构建，包括声明在上下文路径下的子构件。
+
+插件在 `/Workspace/Services` 下声明供 DI 解析的服务。宿主将其直接子节点注册为单例，首次解析时创建实例。自定义环境挂载点时，应将服务目录放在提前构建的子树之外。
+
+服务扫描发生在整棵插件树和配置源加载完成之后。已加载的入口引用、入口程序集与插件清单共用去重集合，每个程序集在一次宿主构建中只注册一次；`IServiceRegistration.Register` 可以读取子插件配置。这让协议扩展能够先注册，再由宿主建立网络端点快照。
 
 部署变量和运行时选项不同。传给部署器的 `--site:daemon` 可以选中 `*-daemon.plugin` 产物；传给宿主的 `site=daemon` 保留为应用上下文配置，不参与选项文件筛选。一些插件依赖附加清单启动工作器，仅安装主 DLL 不会启用这些工作器。
 

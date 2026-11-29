@@ -84,11 +84,8 @@ public class WebApplicationBuilder : ApplicationBuilderBase<WebApplication>
 		{
 			_configure?.Invoke(_builder);
 
-			//创建默认的插件环境配置
-			var options = this.CreateOptions(_builder.Configuration);
-
-			//添加插件配置文件源到配置管理器中
-			((IConfigurationBuilder)_builder.Configuration).Add(new Zongsoft.Configuration.PluginConfigurationSource(options));
+			var options = this.CreateOptions(this.Configuration);
+			this.InitializeEnvironment(options);
 
 			//注册插件与 Web 服务
 			this.RegisterServices(_builder.Services, options);

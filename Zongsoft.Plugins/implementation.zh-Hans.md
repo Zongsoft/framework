@@ -76,7 +76,7 @@ flowchart LR
 
 ## 3. 加载与启动总流程
 
-标准宿主集成先安装插件配置源，再由服务注册阶段加载插件树。加载过程中，各插件的 `PluginLoaded` 通知使对应选项文件可用；整棵树加载完成后，才执行程序集服务注册。
+通用宿主和 Web 宿主在 `BuildAsync()` 的配置回调结束后调用 `InitializeEnvironment(options)`，添加插件配置源并加载插件树。加载过程中，各插件的 `PluginLoaded` 通知使对应选项文件可用；整棵树加载完成后，宿主构建环境扩展，按顺序应用 `Configurator.Sources`，再注册程序集服务。
 
 ```mermaid
 sequenceDiagram
@@ -93,6 +93,8 @@ sequenceDiagram
 	L-->>C: 每个插件加载后发出 PluginLoaded
 	C->>C: 选择并加载该插件的选项入口
 	L-->>H: 整棵树加载完成
+	H->>T: 构建环境扩展
+	H->>H: 按顺序应用 Configurator.Sources
 	H->>H: 扫描程序集并注册服务
 	H->>H: 构建宿主与服务容器
 	H->>A: Initialize()
@@ -112,13 +114,15 @@ sequenceDiagram
 
 `PluginOptions` 保存配置、环境名、应用目录、插件目录和扩展属性字典。默认插件目录为 `<ContentRoot>/plugins`。显式目录构造函数要求应用目录是已存在的绝对路径；空目录参数使用 `AppContext.BaseDirectory`。
 
-`PluginTree.Get(options)` 使用进程级并发缓存。`PluginOptions` 的相等比较和哈希只使用 `PluginsPath`，采用普通字符串相等比较。因此，该路径字符串相同时，即使配置对象或环境名不同，也会取得同一棵树。缓存没有公开的插件树释放入口。
+`PluginTree.Get(options)` 使用进程级并发缓存。`PluginOptions` 的相等比较和哈希只使用 `PluginsPath`，采用普通字符串相等比较。因此，该路径字符串相同时，即使配置对象或环境名不同，也会取得同一棵树。调用插件树的 `DisposeAsync()` 会移除对应的缓存项。
 
 默认挂载点如下：
 
 | 用途 | 默认路径 | 覆盖方式 |
 | --- | --- | --- |
-| 应用上下文 | `/Workspace/Environment/ApplicationContext` | `Options.Properties["Mountion:ApplicationContext"]` |
+| 环境 | `/Workspace/Environment` | `Options.Properties["Mountion:Environment"]` |
+| 服务注册 | `/Workspace/Services` | 固定路径 |
+| 应用上下文 | `<环境路径>/ApplicationContext` | `Options.Properties["Mountion:ApplicationContext"]` |
 | 工作台 | `/Workbench` | `Options.Properties["Mountion:Workbench"]` |
 | 启动区 | `<工作台路径>/Startup` | 根据工作台路径派生 |
 
@@ -439,7 +443,7 @@ flowchart LR
 
 宿主注册阶段对已加载的入口引用、入口程序集和已加载插件的清单程序集共用一个去重集合，每个程序集在一次注册过程中只经过一次 Core 服务注册流程。注册代码可以读取已经加载的子插件配置。
 
-`/Workspace/Environment/Services` 的直接子节点以推断出的值类型注册为单例服务工厂，工厂调用 `UnwrapValue(Auto)`。因此，服务工厂执行之前也可能发生类型推断。
+`/Workspace/Services` 的直接子节点以推断出的值类型注册为单例服务工厂，工厂调用 `UnwrapValue(Auto)`。因此，服务工厂执行之前也可能发生类型推断。
 
 服务上下文有两种不同的选择机制：
 

@@ -92,12 +92,20 @@ public class PluginOptions : IEquatable<PluginOptions>
 	#endregion
 
 	#region 内部方法
+	internal string GetEnvironmentMountion()
+	{
+		if(this.Properties.TryGetValue("Mountion:Environment", out var value) && value is string text && !string.IsNullOrWhiteSpace(text))
+			return text;
+
+		return "/Workspace/Environment";
+	}
+
 	internal string GetApplicationContextMountion()
 	{
 		if(this.Properties.TryGetValue("Mountion:ApplicationContext", out var value) && value is string text && !string.IsNullOrWhiteSpace(text))
 			return text;
 
-		return "/Workspace/Environment/ApplicationContext";
+		return PluginPath.Combine(this.GetEnvironmentMountion(), "ApplicationContext");
 	}
 
 	internal string GetWorkbenchMountion()

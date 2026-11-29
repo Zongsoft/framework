@@ -8,6 +8,7 @@ using Xunit;
 
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Memory;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Zongsoft.Plugins.IntegrationTests;
@@ -71,17 +72,20 @@ internal static class TestProgram
 			if(args[1] == "registration")
 			{
 				var environment = new FeatureProvider();
-				var host = await Hosting.Application.DaemonAsync(typeof(TestProgram).Assembly.GetName().Name, [$"--contentRoot={directory}"], builder =>
+				var builder = new RegistrationBuilder(directory, host =>
 				{
-					builder.Environment.EnvironmentName = "Development";
-					builder.Configuration["Fixture:registration:enabled"] = "true";
-					builder.Services.AddSingleton<Components.IFeatureProvider>(environment);
-					builder.Services.AddSingleton<Components.IFeatureProvider>(Components.FeatureProvider.Default);
+					Configuration.Configurator.Sources.Add(new MemoryConfigurationSource
+					{
+						InitialData = [new("Fixture:registration:enabled", "true"), new("Kestrel:Endpoints:telemetry:Url", "http://*:4317/code-source")],
+					});
+					host.Services.AddSingleton<Components.IFeatureProvider>(environment);
+					host.Services.AddSingleton<Components.IFeatureProvider>(Components.FeatureProvider.Default);
 				});
+				var host = await builder.BuildAsync();
 				await using var hostDisposal = (IAsyncDisposable)host;
 				var snapshot = Assert.Single(host.Services.GetServices<HostApplicationLifecycleTest.RegistrationSnapshot>());
 
-				Assert.Equal("http://*:4317/opentelemetry", snapshot.Url);
+				Assert.Equal("http://*:4317/fixture-source", snapshot.Url);
 				Assert.Equal("grpc+http2", snapshot.Protocols);
 				Assert.Collection(host.Services.GetServices<Components.IFeatureProvider>(),
 					provider => Assert.Same(environment, provider),
@@ -107,7 +111,7 @@ internal static class TestProgram
 				Assert.Equal("Terminal", context.ApplicationType);
 				Assert.Same(context, host.Services.GetRequiredService<Services.IApplicationContext>());
 				Assert.Equal(WorkbenchStatus.None, context.Workbench.Status);
-				Assert.Same(host.Services.GetRequiredService<HostApplicationLifecycleTest.ProbeService>(), context.PluginTree.Find("/Workspace/Environment/Services/FixtureService").UnwrapValue(ObtainMode.Never));
+				Assert.Same(host.Services.GetRequiredService<HostApplicationLifecycleTest.ProbeService>(), context.PluginTree.Find("/Workspace/Services/FixtureService").UnwrapValue(ObtainMode.Never));
 				File.AppendAllLines(trace, ["created"]);
 				return 0;
 			}
@@ -211,6 +215,17 @@ internal static class TestProgram
 		{
 			this.Reads++;
 			return [new Condition()];
+		}
+	}
+
+	private sealed class RegistrationBuilder(string directory, Action<HostApplicationBuilder> configure) :
+		Hosting.ApplicationBuilder(typeof(TestProgram).Assembly.GetName().Name, [$"--contentRoot={directory}", "--environment=Development"], configure)
+	{
+		protected override void RegisterServices(IServiceCollection services, PluginOptions options)
+		{
+			Assert.Equal("http://*:4317/fixture-source", this.Configuration["Kestrel:Endpoints:telemetry:Url"]);
+			services.AddSingleton<PluginApplicationContext>(provider => new ProbeApplicationContext(provider, options));
+			base.RegisterServices(services, options);
 		}
 	}
 

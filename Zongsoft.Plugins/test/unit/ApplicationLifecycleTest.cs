@@ -9,12 +9,15 @@ namespace Zongsoft.Plugins.Tests;
 
 public class ApplicationLifecycleTest
 {
-	[Fact]
-	public async Task InitializationIsIdempotentAndWorkbenchDefersStartupNodes()
+	[Theory]
+	[InlineData(null, "/Environment/ApplicationContext")]
+	[InlineData("/Runtime/Context", "/Runtime/Context")]
+	public async Task InitializationIsIdempotentAndWorkbenchDefersStartupNodes(string contextPath, string expectedPath)
 	{
 		var initializer = new TestInitializer();
 		await using var scope = new PluginTestScope(configure: services => services.AddSingleton<Services.IApplicationInitializer>(initializer));
-		scope.Options.Properties["Mountion:ApplicationContext"] = "/Environment/Context";
+		scope.Options.Properties["Mountion:Environment"] = "/Environment";
+		scope.Options.Properties["Mountion:ApplicationContext"] = contextPath;
 		scope.Options.Properties["Mountion:Workbench"] = "/Desktop";
 		scope.WritePlugin("<extension path=\"/Desktop\"><object name=\"Ready\" type=\"System.Object\" /></extension><extension path=\"/Desktop/Startup\"><object name=\"Deferred\" type=\"System.Object\" /></extension>");
 		var created = 0;
@@ -25,7 +28,7 @@ public class ApplicationLifecycleTest
 
 		Assert.Equal(1, initializer.Calls);
 		Assert.Same(scope.Application, initializer.Context);
-		Assert.Same(scope.Application, scope.Tree.Find("/Environment/Context").Value);
+		Assert.Same(scope.Application, scope.Tree.Find(expectedPath).Value);
 		Assert.False(scope.Builtin("/Desktop/Ready").IsBuilded);
 
 		var workbench = scope.Application.Workbench;

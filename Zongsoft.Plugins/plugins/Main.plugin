@@ -22,6 +22,10 @@
 		<parser name="resource" type="Zongsoft.Resources.ResourceParser, Zongsoft.Plugins" />
 	</parsers>
 
+	<extension path="/Workspace/Environment/Configuration">
+		<expose name="Sources" value="{static:Zongsoft.Configuration.Configurator.Sources, Zongsoft.Core}" />
+	</extension>
+
 	<!-- 挂载工作台下的必须的组件 -->
 	<extension path="/Workbench">
 		<!-- 挂载当前应用的模块集 -->
