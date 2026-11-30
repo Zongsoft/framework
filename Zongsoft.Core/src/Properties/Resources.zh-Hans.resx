@@ -787,6 +787,15 @@
   <data name="Configuration.CollectionEntryFailed.Message" xml:space="preserve">
 		<value>无法添加配置集合项“{0}={1}”。</value>
 	</data>
+  <data name="Configuration.Data.BootstrapRequired.Message" xml:space="preserve">
+		<value>在此构建器上使用数据库配置源时，请在构造配置源时提供启动配置。</value>
+	</data>
+  <data name="Configuration.Data.InvalidConnection.Message" xml:space="preserve">
+		<value>配置路径“{0}”的连接设置使用驱动“{1}”，无法生成数据库连接选项。</value>
+	</data>
+  <data name="Configuration.Data.UnsupportedFactory.Message" xml:space="preserve">
+		<value>驱动“{0}”的 ADO.NET 工厂必须提供数据库连接以及可引用 SQL 标识符的命令构建器。</value>
+	</data>
   <data name="Configuration.DefaultCollectionBindingFailed.Message" xml:space="preserve">
 		<value>无法绑定“{1}”类型的默认集合属性“{0}”。</value>
 	</data>

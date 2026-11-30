@@ -42,7 +42,7 @@ This switch is independent for metrics and traces. The Web plugin can still cont
 | `opentelemetry` | `ExporterLauncherSettings` | `ExporterLauncherSettingsDriver.Default` |
 | `opentelemetry.console` | `ExporterLauncherSettings.Console` | `ExporterLauncherSettingsDriver.Console` |
 
-Both settings types live in `Zongsoft.Diagnostics.Configuration` and independently inherit the connection-settings base; Console does not inherit OTLP properties. Private drivers expose instances through typed public interfaces. The `.plugin` explicitly registers both under `/Workbench/Configuration/ConnectionSettings/Drivers`, without relying on discovery of an `Instance` member. Direct API calls need no plugin host:
+Both settings types live in `Zongsoft.Diagnostics.Configuration` and independently inherit the connection-settings base; Console does not inherit OTLP properties. Private drivers expose instances through typed public interfaces. The `.plugin` explicitly registers both under `/Workspace/Environment/Configuration/ConnectionSettings/Drivers`, without relying on discovery of an `Instance` member. Direct API calls need no plugin host:
 
 ```csharp
 var settings = ExporterLauncherSettingsDriver.Default.GetSettings(

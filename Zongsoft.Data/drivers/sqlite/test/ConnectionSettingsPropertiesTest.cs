@@ -1,7 +1,20 @@
-﻿namespace Zongsoft.Data.SQLite.Tests;
+﻿using System.Data.Common;
+
+using Microsoft.Data.Sqlite;
+
+namespace Zongsoft.Data.SQLite.Tests;
 
 public class ConnectionSettingsPropertiesTest
 {
+	[Fact]
+	public void RegisteredFactoryCreatesProviderConnection()
+	{
+		var driver = Configuration.SQLiteConnectionSettingsDriver.Instance;
+		var factory = DbProviderFactories.GetFactory(driver.Name);
+		using var connection = factory.CreateConnection();
+		Assert.IsType<SqliteConnection>(connection);
+	}
+
 	[Fact]
 	public void UnknownPropertiesArePreserved()
 	{

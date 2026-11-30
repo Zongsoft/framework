@@ -15,18 +15,6 @@ public class ConfigurationTest
 	}
 
 	[Fact]
-	public void TestResolveModels()
-	{
-		var configuration = ModelConfigurationTest.GetConfiguration();
-
-		Assert.NotNull(configuration);
-		Assert.NotEmpty(configuration.Providers);
-
-		this.TestGeneral(configuration.GetOption<General>("/general"));
-		this.TestMobile(configuration.GetOption<Mobile>("mobile"));
-	}
-
-	[Fact]
 	public void TestResolveXml()
 	{
 		var configuration = XmlConfigurationTest.GetConfiguration1();

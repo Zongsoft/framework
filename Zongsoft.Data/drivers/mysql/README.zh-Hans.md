@@ -27,7 +27,7 @@
 dotnet add package Zongsoft.Data.MySql
 ```
 
-请将 `Zongsoft.Data.MySql.plugin` 与程序集一起部署。清单会在框架工作台中注册连接设置解析器和数据驱动；只有 NuGet 引用而缺少插件清单，不会在插件宿主中激活驱动。
+请将 `Zongsoft.Data.MySql.plugin` 与程序集一起部署。清单在宿主环境初始化时注册 MySQL 连接设置驱动，并在工作台注册数据驱动。应用插件可声明[数据库配置源](../../../Zongsoft.Core/docs/settings.zh-Hans.md#数据库配置)，在启动时读取配置表。
 
 ## 连接配置
 

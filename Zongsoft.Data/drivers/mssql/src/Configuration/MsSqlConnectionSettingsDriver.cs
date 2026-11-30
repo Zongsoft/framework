@@ -14,9 +14,10 @@
  * Licensed under the MIT License (see LICENSE).
  */
 
-using System;
+using System.Data.Common;
 
-using Zongsoft.Components;
+using Microsoft.Data.SqlClient;
+
 using Zongsoft.Configuration;
 
 namespace Zongsoft.Data.MsSql.Configuration;
@@ -28,6 +29,6 @@ public sealed class MsSqlConnectionSettingsDriver : ConnectionSettingsDriver<MsS
 	#endregion
 
 	#region 私有构造
-	private MsSqlConnectionSettingsDriver() : base(MsSqlDriver.NAME) { }
+	private MsSqlConnectionSettingsDriver() : base(MsSqlDriver.NAME) => DbProviderFactories.RegisterFactory(MsSqlDriver.NAME, SqlClientFactory.Instance);
 	#endregion
 }

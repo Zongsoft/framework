@@ -358,6 +358,33 @@ namespace Zongsoft.Properties {
         }
         
         /// <summary>
+        ///   查找类似 Supply the startup configuration when constructing the data configuration source for this builder. 的本地化字符串。
+        /// </summary>
+        internal static string Configuration_Data_BootstrapRequired_Message {
+            get {
+                return ResourceManager.GetString("Configuration.Data.BootstrapRequired.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 The connection setting at &apos;{0}&apos; with driver &apos;{1}&apos; cannot produce database connection options. 的本地化字符串。
+        /// </summary>
+        internal static string Configuration_Data_InvalidConnection_Message {
+            get {
+                return ResourceManager.GetString("Configuration.Data.InvalidConnection.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 The ADO.NET factory for driver &apos;{0}&apos; must provide a connection and a command builder for quoting SQL identifiers. 的本地化字符串。
+        /// </summary>
+        internal static string Configuration_Data_UnsupportedFactory_Message {
+            get {
+                return ResourceManager.GetString("Configuration.Data.UnsupportedFactory.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 The default collection property &apos;{0}&apos; of type &apos;{1}&apos; could not be bound. 的本地化字符串。
         /// </summary>
         internal static string Configuration_DefaultCollectionBindingFailed_Message {

@@ -49,7 +49,7 @@ dotnet add package Zongsoft.Externals.Garnet
 
 ## 类型化配置
 
-[配置对象](src/Configuration/GarnetConnectionSettings.cs) 与 [配置驱动](src/Configuration/GarnetConnectionSettingsDriver.cs) 沿用 `ConnectionSettingsBase<TDriver>` / `ConnectionSettingsDriver<TSettings>`。插件将 `Garnet` 驱动注册到 `/Workbench/Configuration/ConnectionSettings/Drivers`；服务器按名称取得普通设置后，由该驱动创建类型化配置。
+[配置对象](src/Configuration/GarnetConnectionSettings.cs) 与 [配置驱动](src/Configuration/GarnetConnectionSettingsDriver.cs) 沿用 `ConnectionSettingsBase<TDriver>` / `ConnectionSettingsDriver<TSettings>`。插件将 `Garnet` 驱动注册到 `/Workspace/Environment/Configuration/ConnectionSettings/Drivers`；服务器按名称取得普通设置后，由该驱动创建类型化配置。
 
 ```csharp
 var settings = GarnetConnectionSettingsDriver.Instance.GetSettings(

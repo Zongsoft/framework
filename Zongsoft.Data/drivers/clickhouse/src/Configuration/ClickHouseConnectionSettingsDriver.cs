@@ -14,9 +14,10 @@
  * Licensed under the MIT License (see LICENSE).
  */
 
-using System;
+using System.Data.Common;
 
-using Zongsoft.Components;
+using ClickHouse.Driver.ADO;
+
 using Zongsoft.Configuration;
 
 namespace Zongsoft.Data.ClickHouse.Configuration;
@@ -28,6 +29,6 @@ public sealed class ClickHouseConnectionSettingsDriver : ConnectionSettingsDrive
 	#endregion
 
 	#region 私有构造
-	private ClickHouseConnectionSettingsDriver() : base(ClickHouseDriver.NAME) { }
+	private ClickHouseConnectionSettingsDriver() : base(ClickHouseDriver.NAME) => DbProviderFactories.RegisterFactory(ClickHouseDriver.NAME, ClickHouseConnectionFactory.Instance);
 	#endregion
 }

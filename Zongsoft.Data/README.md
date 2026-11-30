@@ -324,6 +324,8 @@ Common mapping elements:
 
 Connection settings follow the [Core settings contract](../Zongsoft.Core/docs/settings.md). `Value` contains explicit driver parameters and extension properties such as `CircuitBreaker.Duration`. Database drivers create provider options through `GetOptions()`; pass those native options or their connection string to the provider, rather than the complete framework `Value`.
 
+Each database connection-settings driver registers its ADO.NET factory under its driver name during initialization. Use `DbProviderFactories.GetFactory(settings.Driver.Name)` to retrieve it. The factory exposes the operations supported by its provider. Reading a configuration table with `DatabaseConfigurationProvider` requires synchronous queries and a command builder that quotes identifiers.
+
 The connection name is resolved by [DataAccessProviderBase](../Zongsoft.Core/src/Data/DataAccessProviderBase.cs). Discussions requests its module name; configure that name explicitly instead of accidentally falling back to another module's default connection.
 
 Use the following configuration shape with deployment-supplied values. `REPLACE_WITH_*` marks required environment values, not a shipped account or database.

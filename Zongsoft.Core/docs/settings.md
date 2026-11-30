@@ -2,9 +2,24 @@
 
 [English](settings.md) | [简体中文](settings.zh-Hans.md)
 
-## Model configuration
+## Database configuration
 
-Use `AddModels(...)` to expose a set of models through `IConfiguration`. `Map(...)` selects the model's key and value members. For a database-backed source, query the records asynchronously in the application, then call `ModelConfigurationProvider<TModel>.Replace(models)` with the complete set of records. Keys are normalized to configuration paths. Removing a key from the replacement lets lower-priority providers supply its value. A changed snapshot publishes a reload token. Assigning through `IConfiguration` updates in-memory values. Use the application service to persist changes.
+With the MySQL driver plugin installed, add the following object to your plugin manifest to load the `Key` and `Value` columns of the `Configuration` table at startup.
+
+```xml
+<extension path="/Workspace/Environment/Configuration/Sources">
+	<object name="settings"
+	        type="Zongsoft.Configuration.Data.DatabaseConfigurationSource, Zongsoft.Core"
+	        mapping.table="Configuration"
+	        mapping.fields.key="Key"
+	        mapping.fields.value="Value"
+	        connectionSetting="Example" />
+</extension>
+```
+
+The defaults for `mapping.table`, `mapping.fields.key` and `mapping.fields.value` are `Configuration`, `Key` and `Value`, respectively. Each name denotes a single SQL identifier. By default, `connectionSetting` selects the connection named by `/Data/ConnectionSettings/Default`. A name such as `Example` selects `/Data/ConnectionSettings/Example`. A leading slash selects an absolute configuration section. Define the connection in an earlier source, such as a plugin's `.option` file.
+
+In code, add a `Zongsoft.Configuration.Data.DatabaseConfigurationSource` to `Configurator.Sources` or to a `ConfigurationManager`. With a plain `ConfigurationBuilder`, pass the startup `IConfiguration` to the source constructor. `Mapping.Table`, `Mapping.Fields.Key` and `Mapping.Fields.Value` use the corresponding keys in `Settings`. The provider opens the selected connection on each load. `IConfigurationRoot.Reload()` reads a new snapshot. Keys removed from the table fall back to earlier providers. Writes through `IConfiguration` affect in-memory values.
 
 ## Dictionary contract
 

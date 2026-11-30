@@ -793,6 +793,15 @@
   <data name="Configuration.CollectionEntryFailed.Message" xml:space="preserve">
 		<value>Failed to add the configuration collection entry '{0}={1}'.</value>
 	</data>
+  <data name="Configuration.Data.BootstrapRequired.Message" xml:space="preserve">
+		<value>Supply the startup configuration when constructing the data configuration source for this builder.</value>
+	</data>
+  <data name="Configuration.Data.InvalidConnection.Message" xml:space="preserve">
+		<value>The connection setting at '{0}' with driver '{1}' cannot produce database connection options.</value>
+	</data>
+  <data name="Configuration.Data.UnsupportedFactory.Message" xml:space="preserve">
+		<value>The ADO.NET factory for driver '{0}' must provide a connection and a command builder for quoting SQL identifiers.</value>
+	</data>
   <data name="Configuration.DefaultCollectionBindingFailed.Message" xml:space="preserve">
 		<value>The default collection property '{0}' of type '{1}' could not be bound.</value>
 	</data>

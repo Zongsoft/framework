@@ -14,7 +14,6 @@
  * Licensed under the MIT License (see LICENSE).
  */
 
-using System;
 using System.Collections.ObjectModel;
 
 using Microsoft.Extensions.Configuration;
@@ -28,17 +27,4 @@ public static class Configurator
 }
 
 /// <summary>按登记顺序保存配置源。</summary>
-public sealed class ConfigurationSourceCollection : Collection<IConfigurationSource>, Components.IDiscriminator
-{
-	object Components.IDiscriminator.Discriminate(object argument)
-	{
-		if(argument is not string name)
-			return null;
-
-		var type = Common.TypeAlias.Aliases[name];
-		if(type == null || type.IsAbstract || type.ContainsGenericParameters || !typeof(IConfigurationSource).IsAssignableFrom(type))
-			return null;
-
-		return type.AsType();
-	}
-}
+public sealed class ConfigurationSourceCollection : Collection<IConfigurationSource> { }

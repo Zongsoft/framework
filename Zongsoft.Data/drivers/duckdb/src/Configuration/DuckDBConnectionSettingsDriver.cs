@@ -14,7 +14,9 @@
  * Licensed under the MIT License (see LICENSE).
  */
 
-using System;
+using System.Data.Common;
+
+using DuckDB.NET.Data;
 
 using Zongsoft.Configuration;
 
@@ -27,6 +29,6 @@ public sealed class DuckDBConnectionSettingsDriver : ConnectionSettingsDriver<Du
 	#endregion
 
 	#region 私有构造
-	private DuckDBConnectionSettingsDriver() : base(DuckDBDriver.NAME) { }
+	private DuckDBConnectionSettingsDriver() : base(DuckDBDriver.NAME) => DbProviderFactories.RegisterFactory(DuckDBDriver.NAME, DuckDBClientFactory.Instance);
 	#endregion
 }

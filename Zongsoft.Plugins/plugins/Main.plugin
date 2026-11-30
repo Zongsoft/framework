@@ -22,8 +22,14 @@
 		<parser name="resource" type="Zongsoft.Resources.ResourceParser, Zongsoft.Plugins" />
 	</parsers>
 
+	<!-- 挂载配置源集合 -->
 	<extension path="/Workspace/Environment/Configuration">
 		<expose name="Sources" value="{static:Zongsoft.Configuration.Configurator.Sources, Zongsoft.Core}" />
+	</extension>
+
+	<!-- 挂载连接设置驱动器集合 -->
+	<extension path="/Workspace/Environment/Configuration/ConnectionSettings">
+		<expose name="Drivers" value="{static:Zongsoft.Configuration.ConnectionSettings.Drivers, Zongsoft.Core}" />
 	</extension>
 
 	<!-- 挂载工作台下的必须的组件 -->
@@ -72,11 +78,6 @@
 	<extension path="/Workbench/Unit">
 		<expose name="Providers" value="{static:Zongsoft.Quantities.Unit.Providers, Zongsoft.Core}" />
 		<expose name="Converters" value="{static:Zongsoft.Quantities.Unit.Converters, Zongsoft.Core}" />
-	</extension>
-
-	<!-- 挂载连接设置驱动器集合 -->
-	<extension path="/Workbench/Configuration/ConnectionSettings">
-		<object name="Drivers" value="{static:Zongsoft.Configuration.ConnectionSettings.Drivers, Zongsoft.Core}" />
 	</extension>
 
 	<!-- 挂载诊断日志记录器集合 -->

@@ -30,16 +30,16 @@ public class InfluxConnection : DbConnection
 	private ConnectionState _state;
 	private InfluxDBClient _client;
 	private ClientConfig _configuration;
-	private InfluxConnectionStringBuilder _builder;
+	private readonly InfluxConnectionStringBuilder _builder;
 
-	public InfluxConnection(string connectionString = null)
-	{
-		this.ConnectionString = connectionString;
-		_builder = new(connectionString);
-	}
+	public InfluxConnection(string connectionString = null) => _builder = new(connectionString);
 
 	#region 重写属性
-	public override string ConnectionString { get; set; }
+	public override string ConnectionString
+	{
+		get => _builder.ConnectionString;
+		set => _builder.ConnectionString = value;
+	}
 	public override string Database => _builder.Database;
 	public override string DataSource => _builder.Server;
 	public override string ServerVersion => string.Empty;
@@ -91,7 +91,7 @@ public class InfluxConnection : DbConnection
 		base.Dispose(disposing);
 	}
 
-	protected override DbCommand CreateDbCommand() => new InfluxCommand();
+	protected override DbCommand CreateDbCommand() => new InfluxCommand(this, string.Empty);
 	public override void ChangeDatabase(string database) => _builder.Database = database;
 	protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => throw new NotSupportedException();
 	#endregion

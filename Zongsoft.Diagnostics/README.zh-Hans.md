@@ -42,7 +42,7 @@
 | `opentelemetry` | `ExporterLauncherSettings` | `ExporterLauncherSettingsDriver.Default` |
 | `opentelemetry.console` | `ExporterLauncherSettings.Console` | `ExporterLauncherSettingsDriver.Console` |
 
-两个设置类型位于 `Zongsoft.Diagnostics.Configuration`，分别继承连接设置基类；Console 不继承 OTLP 属性。私有驱动通过公开的强类型接口提供实例，在 `.plugin` 的 `/Workbench/Configuration/ConnectionSettings/Drivers` 下显式注册，不依赖名为 `Instance` 的自动发现约定。直接使用下面的 API 不需要插件宿主：
+两个设置类型位于 `Zongsoft.Diagnostics.Configuration`，分别继承连接设置基类；Console 不继承 OTLP 属性。私有驱动通过公开的强类型接口提供实例，在 `.plugin` 的 `/Workspace/Environment/Configuration/ConnectionSettings/Drivers` 下显式注册，不依赖名为 `Instance` 的自动发现约定。直接使用下面的 API 不需要插件宿主：
 
 ```csharp
 var settings = ExporterLauncherSettingsDriver.Default.GetSettings(

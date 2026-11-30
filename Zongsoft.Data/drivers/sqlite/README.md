@@ -27,7 +27,7 @@ SQLite is embedded and file-oriented. Concurrent writes, locking, journal mode, 
 dotnet add package Zongsoft.Data.SQLite
 ```
 
-Deploy `Zongsoft.Data.SQLite.plugin` with the assembly. Its manifest registers the connection-settings parser and data driver under the framework workbench. A NuGet reference without the plugin manifest does not activate the driver in a plugin host.
+Deploy `Zongsoft.Data.SQLite.plugin` with the assembly. The manifest registers the connection-settings driver during environment initialization and the data driver under the workbench. A NuGet reference without the plugin manifest does not activate the driver in a plugin host.
 
 ## Connection Configuration
 

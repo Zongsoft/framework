@@ -1,7 +1,20 @@
-﻿namespace Zongsoft.Data.DuckDB.Tests;
+﻿using System.Data.Common;
+
+using DuckDB.NET.Data;
+
+namespace Zongsoft.Data.DuckDB.Tests;
 
 public class ConnectionSettingsPropertiesTest
 {
+	[Fact]
+	public void RegisteredFactoryCreatesProviderConnection()
+	{
+		var driver = Configuration.DuckDBConnectionSettingsDriver.Instance;
+		var factory = DbProviderFactories.GetFactory(driver.Name);
+		using var connection = factory.CreateConnection();
+		Assert.IsType<DuckDBConnection>(connection);
+	}
+
 	[Fact]
 	public void UnknownPropertiesArePreserved()
 	{

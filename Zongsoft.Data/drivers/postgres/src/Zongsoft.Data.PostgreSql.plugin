@@ -16,7 +16,7 @@
 		</dependencies>
 	</manifest>
 
-	<extension path="/Workbench/Configuration/ConnectionSettings/Drivers">
+	<extension path="/Workspace/Environment/Configuration/ConnectionSettings/Drivers">
 		<object name="PostgreSQL" value="{static:Zongsoft.Data.PostgreSql.Configuration.PostgreSqlConnectionSettingsDriver.Instance, Zongsoft.Data.PostgreSql}" />
 	</extension>
 

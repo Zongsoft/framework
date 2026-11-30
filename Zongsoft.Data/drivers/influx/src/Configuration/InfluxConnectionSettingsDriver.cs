@@ -14,9 +14,8 @@
  * Licensed under the MIT License (see LICENSE).
  */
 
-using System;
+using System.Data.Common;
 
-using Zongsoft.Components;
 using Zongsoft.Configuration;
 
 namespace Zongsoft.Data.Influx.Configuration;
@@ -28,6 +27,16 @@ public sealed class InfluxConnectionSettingsDriver : ConnectionSettingsDriver<In
 	#endregion
 
 	#region 私有构造
-	private InfluxConnectionSettingsDriver() : base(InfluxDriver.NAME) { }
+	private InfluxConnectionSettingsDriver() : base(InfluxDriver.NAME) => DbProviderFactories.RegisterFactory(InfluxDriver.NAME, new Factory());
+	#endregion
+
+	#region 嵌套子类
+	private sealed class Factory : DbProviderFactory
+	{
+		public override DbConnection CreateConnection() => new Common.InfluxConnection();
+		public override DbCommand CreateCommand() => new Common.InfluxCommand();
+		public override DbParameter CreateParameter() => new Common.InfluxParameter();
+		public override DbConnectionStringBuilder CreateConnectionStringBuilder() => new Common.InfluxConnectionStringBuilder();
+	}
 	#endregion
 }

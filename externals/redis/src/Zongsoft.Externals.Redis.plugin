@@ -23,7 +23,7 @@
 	</extension>
 
 	<!-- 挂载连接设置驱动器 -->
-	<extension path="/Workbench/Configuration/ConnectionSettings/Drivers">
+	<extension path="/Workspace/Environment/Configuration/ConnectionSettings/Drivers">
 		<object name="Redis" value="{static:Zongsoft.Externals.Redis.Configuration.RedisConnectionSettingsDriver.Instance, Zongsoft.Externals.Redis}" />
 	</extension>
 

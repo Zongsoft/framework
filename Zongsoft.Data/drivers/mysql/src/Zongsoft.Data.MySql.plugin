@@ -16,7 +16,7 @@
 		</dependencies>
 	</manifest>
 
-	<extension path="/Workbench/Configuration/ConnectionSettings/Drivers">
+	<extension path="/Workspace/Environment/Configuration/ConnectionSettings/Drivers">
 		<object name="MySql" value="{static:Zongsoft.Data.MySql.Configuration.MySqlConnectionSettingsDriver.Instance, Zongsoft.Data.MySql}" />
 	</extension>
 

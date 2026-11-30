@@ -16,7 +16,7 @@
 		</dependencies>
 	</manifest>
 
-	<extension path="/Workbench/Configuration/ConnectionSettings/Drivers">
+	<extension path="/Workspace/Environment/Configuration/ConnectionSettings/Drivers">
 		<object name="MsSql" value="{static:Zongsoft.Data.MsSql.Configuration.MsSqlConnectionSettingsDriver.Instance, Zongsoft.Data.MsSql}" />
 	</extension>
 

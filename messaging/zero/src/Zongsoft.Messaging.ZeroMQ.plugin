@@ -12,7 +12,7 @@
 		</assemblies>
 	</manifest>
 
-	<extension path="/Workbench/Configuration/ConnectionSettings/Drivers">
+	<extension path="/Workspace/Environment/Configuration/ConnectionSettings/Drivers">
 		<object name="ZeroMQ" value="{static:Zongsoft.Messaging.ZeroMQ.Configuration.ZeroConnectionSettingsDriver.Instance, Zongsoft.Messaging.ZeroMQ}" />
 	</extension>
 

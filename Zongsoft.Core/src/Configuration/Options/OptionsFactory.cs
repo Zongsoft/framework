@@ -82,7 +82,7 @@ public class OptionsFactory<TOptions> : IOptionsFactory<TOptions> where TOptions
 		var type = typeof(TOptions);
 
 		return type.IsAbstract ?
-			Data.Model.Build<TOptions>() :
+			Zongsoft.Data.Model.Build<TOptions>() :
 			Activator.CreateInstance<TOptions>();
 	}
 	#endregion

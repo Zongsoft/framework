@@ -27,7 +27,7 @@ The dialect owns MySQL quoting, generated-value retrieval, paging, parameters, a
 dotnet add package Zongsoft.Data.MySql
 ```
 
-Deploy `Zongsoft.Data.MySql.plugin` with the assembly. Its manifest registers the connection-settings parser and data driver under the framework workbench. A NuGet reference without the plugin manifest does not activate the driver in a plugin host.
+Deploy `Zongsoft.Data.MySql.plugin` with the assembly. Its manifest registers the MySQL connection-settings driver during host environment initialization and the data driver under the workbench. An application plugin can declare a [database configuration source](../../../Zongsoft.Core/docs/settings.md#database-configuration) to load a configuration table at startup.
 
 ## Connection Configuration
 

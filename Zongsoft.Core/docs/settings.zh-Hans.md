@@ -2,9 +2,24 @@
 
 [English](settings.md) | [简体中文](settings.zh-Hans.md)
 
-## 模型配置
+## 数据库配置
 
-使用 `AddModels(...)` 将模型记录接入 `IConfiguration`，通过 `Map(...)` 指定键和值的成员。使用数据库作为来源时，由应用异步读取记录，再通过 `ModelConfigurationProvider<TModel>.Replace(models)` 一次提交完整快照。键会转换为配置路径。替换时省略一个已有键可恢复低优先级来源的值。快照变化后激发重载通知。通过 `IConfiguration` 赋值更新内存配置，持久化写入由应用服务完成。
+安装 MySQL 驱动插件后，在应用插件清单中声明以下对象，宿主启动时即会读取 `Configuration` 表的 `Key` 和 `Value` 两列。
+
+```xml
+<extension path="/Workspace/Environment/Configuration/Sources">
+	<object name="settings"
+	        type="Zongsoft.Configuration.Data.DatabaseConfigurationSource, Zongsoft.Core"
+	        mapping.table="Configuration"
+	        mapping.fields.key="Key"
+	        mapping.fields.value="Value"
+	        connectionSetting="Example" />
+</extension>
+```
+
+`mapping.table`、`mapping.fields.key` 和 `mapping.fields.value` 的默认值分别为 `Configuration`、`Key` 和 `Value`。每个名称表示一个 SQL 标识符。`connectionSetting` 省略时选取 `/Data/ConnectionSettings/Default` 指定的连接名。填写 `Example` 时选取 `/Data/ConnectionSettings/Example`，以 `/` 开头时按完整配置节路径查找。连接定义应来自已加载的配置源，例如插件的 `.option` 文件。
+
+代码中可以将 `Zongsoft.Configuration.Data.DatabaseConfigurationSource` 加入 `Configurator.Sources` 或 `ConfigurationManager`。使用普通 `ConfigurationBuilder` 时，将启动配置 `IConfiguration` 传给配置源构造函数。`Mapping.Table`、`Mapping.Fields.Key` 和 `Mapping.Fields.Value` 对应 `Settings` 中的同名键。每次加载都会打开选定的连接。`IConfigurationRoot.Reload()` 重新读表，表中删除的键回落到较低优先级的来源。通过 `IConfiguration` 赋值仅修改内存配置。
 
 ## 字典契约
 

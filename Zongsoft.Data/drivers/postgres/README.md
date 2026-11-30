@@ -27,7 +27,7 @@ The dialect owns PostgreSQL identifiers, RETURNING clauses, paging, parameters, 
 dotnet add package Zongsoft.Data.PostgreSql
 ```
 
-Deploy `Zongsoft.Data.PostgreSql.plugin` with the assembly. Its manifest registers the connection-settings parser and data driver under the framework workbench. A NuGet reference without the plugin manifest does not activate the driver in a plugin host.
+Deploy `Zongsoft.Data.PostgreSql.plugin` with the assembly. The manifest registers the connection-settings driver during environment initialization and the data driver under the workbench. A NuGet reference without the plugin manifest does not activate the driver in a plugin host.
 
 ## Connection Configuration
 

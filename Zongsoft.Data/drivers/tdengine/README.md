@@ -27,7 +27,7 @@ This driver supports WebSocket only, using the taosAdapter port 6041 by default.
 dotnet add package Zongsoft.Data.TDengine
 ```
 
-Deploy `Zongsoft.Data.TDengine.plugin` with the assembly. Its manifest registers the connection-settings parser and data driver under the framework workbench. A NuGet reference without the plugin manifest does not activate the driver in a plugin host.
+Deploy `Zongsoft.Data.TDengine.plugin` with the assembly. The manifest registers the connection-settings driver during environment initialization and the data driver under the workbench. A NuGet reference without the plugin manifest does not activate the driver in a plugin host.
 
 ## Connection Configuration
 

@@ -27,7 +27,7 @@ SQL Server quoting, identity retrieval, paging, parameters, and bulk import are 
 dotnet add package Zongsoft.Data.MsSql
 ```
 
-Deploy `Zongsoft.Data.MsSql.plugin` with the assembly. Its manifest registers the connection-settings parser and data driver under the framework workbench. A NuGet reference without the plugin manifest does not activate the driver in a plugin host.
+Deploy `Zongsoft.Data.MsSql.plugin` with the assembly. The manifest registers the connection-settings driver during environment initialization and the data driver under the workbench. A NuGet reference without the plugin manifest does not activate the driver in a plugin host.
 
 ## Connection Configuration
 

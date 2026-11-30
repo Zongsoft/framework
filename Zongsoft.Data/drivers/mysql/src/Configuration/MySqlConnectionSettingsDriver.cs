@@ -14,9 +14,10 @@
  * Licensed under the MIT License (see LICENSE).
  */
 
-using System;
+using System.Data.Common;
 
-using Zongsoft.Components;
+using MySqlConnector;
+
 using Zongsoft.Configuration;
 
 namespace Zongsoft.Data.MySql.Configuration;
@@ -28,6 +29,6 @@ public sealed class MySqlConnectionSettingsDriver : ConnectionSettingsDriver<MyS
 	#endregion
 
 	#region 私有构造
-	private MySqlConnectionSettingsDriver() : base(MySqlDriver.NAME) { }
+	private MySqlConnectionSettingsDriver() : base(MySqlDriver.NAME) => DbProviderFactories.RegisterFactory(MySqlDriver.NAME, MySqlConnectorFactory.Instance);
 	#endregion
 }

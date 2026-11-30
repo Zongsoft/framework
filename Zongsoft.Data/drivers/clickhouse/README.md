@@ -27,7 +27,7 @@ ClickHouse is column-oriented and optimized for analytical workloads. Review mut
 dotnet add package Zongsoft.Data.ClickHouse
 ```
 
-Deploy `Zongsoft.Data.ClickHouse.plugin` with the assembly. Its manifest registers the connection-settings parser and data driver under the framework workbench. A NuGet reference without the plugin manifest does not activate the driver in a plugin host.
+Deploy `Zongsoft.Data.ClickHouse.plugin` with the assembly. The manifest registers the connection-settings driver during environment initialization and the data driver under the workbench. A NuGet reference without the plugin manifest does not activate the driver in a plugin host.
 
 ## Connection Configuration
 

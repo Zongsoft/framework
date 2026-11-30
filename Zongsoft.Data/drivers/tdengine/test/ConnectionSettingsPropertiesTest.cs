@@ -1,7 +1,20 @@
-﻿namespace Zongsoft.Data.TDengine.Tests;
+﻿using System.Data.Common;
+
+using TDengine.Data.Client;
+
+namespace Zongsoft.Data.TDengine.Tests;
 
 public class ConnectionSettingsPropertiesTest
 {
+	[Fact]
+	public void RegisteredFactoryCreatesProviderConnection()
+	{
+		var driver = Configuration.TDengineConnectionSettingsDriver.Instance;
+		var factory = DbProviderFactories.GetFactory(driver.Name);
+		using var connection = factory.CreateConnection();
+		Assert.IsType<TDengineConnection>(connection);
+	}
+
 	[Fact]
 	public void UnknownPropertiesArePreserved()
 	{

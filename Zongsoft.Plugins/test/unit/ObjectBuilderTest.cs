@@ -16,6 +16,37 @@ namespace Zongsoft.Plugins.Tests;
 public class ObjectBuilderTest
 {
 	[Fact]
+	public async Task DatabaseSourceBindsSettingsThroughTheManifest()
+	{
+		await using var scope = new PluginTestScope();
+		scope.WriteFile("Main.plugin", System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "Fixtures", "Main.plugin")));
+		scope.WritePlugin("""
+			<extension path="/Workspace/Environment/Configuration/Sources">
+				<object name="settings"
+				        type="Zongsoft.Configuration.Data.DatabaseConfigurationSource, Zongsoft.Core"
+				        mapping.table="Settings"
+				        mapping.fields.key="Name"
+				        mapping.fields.value="Content"
+				        connectionSetting="/Data/ConnectionSettings/Example" />
+			</extension>
+			""");
+		scope.Tree.Load();
+		var node = scope.Tree.Find("/Workspace/Environment/Configuration/Sources");
+		var sources = Assert.IsType<Configuration.ConfigurationSourceCollection>(node.UnwrapValue(ObtainMode.Auto));
+		var source = Assert.IsType<Configuration.Data.DatabaseConfigurationSource>(node.Children["settings"].UnwrapValue(ObtainMode.Never));
+
+		try
+		{
+			Assert.Contains(source, sources);
+			Assert.Equal("/Data/ConnectionSettings/Example", source.Settings["ConnectionSetting"]);
+			Assert.Equal("Settings", source.Mapping.Table);
+			Assert.Equal("Name", source.Mapping.Fields.Key);
+			Assert.Equal("Content", source.Mapping.Fields.Value);
+		}
+		finally { sources.Remove(source); }
+	}
+
+	[Fact]
 	public async Task ConstructorReceivesPluginContextAndRegisteredServices()
 	{
 		var service = new TestService();

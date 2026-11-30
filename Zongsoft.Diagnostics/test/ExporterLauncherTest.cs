@@ -26,7 +26,7 @@ public class ExporterLauncherTest
 
 		foreach(var extension in entries)
 		{
-			if((string)extension.Attribute("path") != "/Workbench/Configuration/ConnectionSettings/Drivers")
+			if((string)extension.Attribute("path") != "/Workspace/Environment/Configuration/ConnectionSettings/Drivers")
 				continue;
 
 			foreach(var entry in extension.Elements("object"))

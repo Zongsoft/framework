@@ -12,7 +12,7 @@
 		</assemblies>
 	</manifest>
 
-	<extension path="/Workbench/Configuration/ConnectionSettings/Drivers">
+	<extension path="/Workspace/Environment/Configuration/ConnectionSettings/Drivers">
 		<object name="opentelemetry" value="{static:Zongsoft.Diagnostics.Configuration.ExporterLauncherSettingsDriver.Default, Zongsoft.Diagnostics}" />
 		<object name="opentelemetry.console" value="{static:Zongsoft.Diagnostics.Configuration.ExporterLauncherSettingsDriver.Console, Zongsoft.Diagnostics}" />
 	</extension>

@@ -16,7 +16,7 @@
 		</dependencies>
 	</manifest>
 
-	<extension path="/Workbench/Configuration/ConnectionSettings/Drivers">
+	<extension path="/Workspace/Environment/Configuration/ConnectionSettings/Drivers">
 		<object name="TDengine" value="{static:Zongsoft.Data.TDengine.Configuration.TDengineConnectionSettingsDriver.Instance, Zongsoft.Data.TDengine}" />
 	</extension>
 

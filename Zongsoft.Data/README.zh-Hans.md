@@ -324,6 +324,8 @@ Department.Manager.FullName,
 
 连接设置（`ConnectionSettings`）遵循 [Core 设置契约](../Zongsoft.Core/docs/settings.zh-Hans.md)。`Value` 包含显式驱动参数和 `CircuitBreaker.Duration` 等扩展属性。数据库驱动通过 `GetOptions()` 生成提供程序选项；调用提供程序时传递原生选项或其连接字符串，完整框架设置文本（`Value`）用于保存和重建。
 
+数据库连接设置驱动初始化时，以驱动名注册 ADO.NET 工厂。代码可通过 `DbProviderFactories.GetFactory(settings.Driver.Name)` 取得工厂，具体可用操作取决于底层提供程序。使用 `DatabaseConfigurationProvider` 读取配置表还需要同步查询和可引用标识符的命令构建器。
+
 连接名称由 [DataAccessProviderBase](../Zongsoft.Core/src/Data/DataAccessProviderBase.cs) 解析。Discussions 请求自身模块名，应显式配置同名连接，避免意外回退到其他模块的默认连接。
 
 以下沿用真实模块的配置结构，`REPLACE_WITH_*` 是部署时必须提供的环境值，不代表随包提供的账号或数据库。

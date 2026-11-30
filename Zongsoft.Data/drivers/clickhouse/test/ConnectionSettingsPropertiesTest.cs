@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Data;
+using System.Data.Common;
 
 using ClickHouse.Driver.ADO;
 
@@ -7,6 +8,15 @@ namespace Zongsoft.Data.ClickHouse.Tests;
 
 public class ConnectionSettingsPropertiesTest
 {
+	[Fact]
+	public void RegisteredFactoryCreatesProviderConnection()
+	{
+		var driver = Configuration.ClickHouseConnectionSettingsDriver.Instance;
+		var factory = DbProviderFactories.GetFactory(driver.Name);
+		using var connection = factory.CreateConnection();
+		Assert.IsType<ClickHouseConnection>(connection);
+	}
+
 	[Fact]
 	public void UnknownPropertiesArePreserved()
 	{

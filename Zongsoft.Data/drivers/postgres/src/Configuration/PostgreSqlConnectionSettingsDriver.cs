@@ -14,9 +14,10 @@
  * Licensed under the MIT License (see LICENSE).
  */
 
-using System;
+using System.Data.Common;
 
-using Zongsoft.Components;
+using Npgsql;
+
 using Zongsoft.Configuration;
 
 namespace Zongsoft.Data.PostgreSql.Configuration;
@@ -28,6 +29,6 @@ public sealed class PostgreSqlConnectionSettingsDriver : ConnectionSettingsDrive
 	#endregion
 
 	#region 私有构造
-	private PostgreSqlConnectionSettingsDriver() : base(PostgreSqlDriver.NAME) { }
+	private PostgreSqlConnectionSettingsDriver() : base(PostgreSqlDriver.NAME) => DbProviderFactories.RegisterFactory(PostgreSqlDriver.NAME, NpgsqlFactory.Instance);
 	#endregion
 }

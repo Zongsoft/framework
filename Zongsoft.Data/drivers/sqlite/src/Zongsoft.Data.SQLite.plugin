@@ -16,7 +16,7 @@
 		</dependencies>
 	</manifest>
 
-	<extension path="/Workbench/Configuration/ConnectionSettings/Drivers">
+	<extension path="/Workspace/Environment/Configuration/ConnectionSettings/Drivers">
 		<object name="SQLite" value="{static:Zongsoft.Data.SQLite.Configuration.SQLiteConnectionSettingsDriver.Instance, Zongsoft.Data.SQLite}" />
 	</extension>
 

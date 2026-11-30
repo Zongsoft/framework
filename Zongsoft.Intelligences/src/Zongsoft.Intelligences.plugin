@@ -12,7 +12,7 @@
 		</assemblies>
 	</manifest>
 
-	<extension path="/Workbench/Configuration/ConnectionSettings/Drivers">
+	<extension path="/Workspace/Environment/Configuration/ConnectionSettings/Drivers">
 		<object name="Ollama" value="{static:Zongsoft.Intelligences.Ollama.OllamaConnectionSettingsDriver.Instance, Zongsoft.Intelligences}" />
 	</extension>
 

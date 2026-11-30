@@ -14,9 +14,10 @@
  * Licensed under the MIT License (see LICENSE).
  */
 
-using System;
+using System.Data.Common;
 
-using Zongsoft.Components;
+using Microsoft.Data.Sqlite;
+
 using Zongsoft.Configuration;
 
 namespace Zongsoft.Data.SQLite.Configuration;
@@ -28,6 +29,6 @@ public sealed class SQLiteConnectionSettingsDriver : ConnectionSettingsDriver<SQ
 	#endregion
 
 	#region 私有构造
-	private SQLiteConnectionSettingsDriver() : base(SQLiteDriver.NAME) { }
+	private SQLiteConnectionSettingsDriver() : base(SQLiteDriver.NAME) => DbProviderFactories.RegisterFactory(SQLiteDriver.NAME, SqliteFactory.Instance);
 	#endregion
 }

@@ -1,7 +1,20 @@
-﻿namespace Zongsoft.Data.MsSql.Tests;
+﻿using System.Data.Common;
+
+using Microsoft.Data.SqlClient;
+
+namespace Zongsoft.Data.MsSql.Tests;
 
 public class ConnectionSettingsPropertiesTest
 {
+	[Fact]
+	public void RegisteredFactoryCreatesProviderConnection()
+	{
+		var driver = Configuration.MsSqlConnectionSettingsDriver.Instance;
+		var factory = DbProviderFactories.GetFactory(driver.Name);
+		using var connection = factory.CreateConnection();
+		Assert.IsType<SqlConnection>(connection);
+	}
+
 	[Fact]
 	public void UnknownPropertiesArePreserved()
 	{

@@ -18,7 +18,7 @@
 	</extension>
 
 	<!-- 挂载连接设置驱动器 -->
-	<extension path="/Workbench/Configuration/ConnectionSettings/Drivers">
+	<extension path="/Workspace/Environment/Configuration/ConnectionSettings/Drivers">
 		<object name="Etcd" value="{static:Zongsoft.Externals.Etcd.Configuration.EtcdConnectionSettingsDriver.Instance, Zongsoft.Externals.Etcd}" />
 	</extension>
 

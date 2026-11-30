@@ -27,7 +27,7 @@ ClickHouse 是面向分析负载的列式数据库。将原本针对 OLTP 数据
 dotnet add package Zongsoft.Data.ClickHouse
 ```
 
-请将 `Zongsoft.Data.ClickHouse.plugin` 与程序集一起部署。清单会在框架工作台中注册连接设置解析器和数据驱动；只有 NuGet 引用而缺少插件清单，不会在插件宿主中激活驱动。
+请将 `Zongsoft.Data.ClickHouse.plugin` 与程序集一起部署。清单在宿主环境初始化时注册连接设置驱动，并在工作台下注册数据驱动；只有 NuGet 引用而缺少插件清单，不会在插件宿主中激活驱动。
 
 ## 连接配置
 

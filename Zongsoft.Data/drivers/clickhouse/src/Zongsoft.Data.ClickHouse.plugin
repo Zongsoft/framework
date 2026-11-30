@@ -16,7 +16,7 @@
 		</dependencies>
 	</manifest>
 
-	<extension path="/Workbench/Configuration/ConnectionSettings/Drivers">
+	<extension path="/Workspace/Environment/Configuration/ConnectionSettings/Drivers">
 		<object name="ClickHouse" value="{static:Zongsoft.Data.ClickHouse.Configuration.ClickHouseConnectionSettingsDriver.Instance, Zongsoft.Data.ClickHouse}" />
 	</extension>
 

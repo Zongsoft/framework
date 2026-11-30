@@ -1,7 +1,20 @@
-﻿namespace Zongsoft.Data.PostgreSql.Tests;
+﻿using System.Data.Common;
+
+using Npgsql;
+
+namespace Zongsoft.Data.PostgreSql.Tests;
 
 public class ConnectionSettingsPropertiesTest
 {
+	[Fact]
+	public void RegisteredFactoryCreatesProviderConnection()
+	{
+		var driver = Configuration.PostgreSqlConnectionSettingsDriver.Instance;
+		var factory = DbProviderFactories.GetFactory(driver.Name);
+		using var connection = factory.CreateConnection();
+		Assert.IsType<NpgsqlConnection>(connection);
+	}
+
 	[Fact]
 	public void UnknownPropertiesArePreserved()
 	{

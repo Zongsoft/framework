@@ -14,9 +14,10 @@
  * Licensed under the MIT License (see LICENSE).
  */
 
-using System;
+using System.Data.Common;
 
-using Zongsoft.Components;
+using TDengine.Data.Client;
+
 using Zongsoft.Configuration;
 
 namespace Zongsoft.Data.TDengine.Configuration;
@@ -28,6 +29,6 @@ public sealed class TDengineConnectionSettingsDriver : ConnectionSettingsDriver<
 	#endregion
 
 	#region 私有构造
-	private TDengineConnectionSettingsDriver() : base(TDengineDriver.NAME) { }
+	private TDengineConnectionSettingsDriver() : base(TDengineDriver.NAME) => DbProviderFactories.RegisterFactory(TDengineDriver.NAME, new TDengineFactory());
 	#endregion
 }

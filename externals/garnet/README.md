@@ -49,7 +49,7 @@ Relative path-valued options resolve from the adapter assembly directory; `~/` r
 
 ## Typed Configuration
 
-The [settings object](src/Configuration/GarnetConnectionSettings.cs) and [driver](src/Configuration/GarnetConnectionSettingsDriver.cs) use `ConnectionSettingsBase<TDriver>` and `ConnectionSettingsDriver<TSettings>`. The plugin registers the `Garnet` driver at `/Workbench/Configuration/ConnectionSettings/Drivers`. The server selects its named settings and uses this driver to create the typed configuration.
+The [settings object](src/Configuration/GarnetConnectionSettings.cs) and [driver](src/Configuration/GarnetConnectionSettingsDriver.cs) use `ConnectionSettingsBase<TDriver>` and `ConnectionSettingsDriver<TSettings>`. The plugin registers the `Garnet` driver at `/Workspace/Environment/Configuration/ConnectionSettings/Drivers`. The server selects its named settings and uses this driver to create the typed configuration.
 
 ```csharp
 var settings = GarnetConnectionSettingsDriver.Instance.GetSettings(
