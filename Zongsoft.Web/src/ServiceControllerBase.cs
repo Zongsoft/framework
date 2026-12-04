@@ -261,6 +261,25 @@ public abstract class ServiceControllerBase<TModel, TService> : ControllerBase w
 	#region 保护方法
 	protected IActionResult Paginate(Paging paging, object data) => WebUtility.Paginate(this, data, paging);
 	protected IActionResult Paginate(object data, Paging paging) => WebUtility.Paginate(this, data, paging);
+
+	/// <summary>检查服务写入口的模型状态，失败时提供对应响应。</summary>
+	/// <param name="model">待写入的模型或模型集合。</param>
+	/// <param name="result">失败响应，检查通过时为空。</param>
+	/// <returns>允许进入服务写入阶段返回真，否则返回假。</returns>
+	/// <remarks>服务验证器实现 Data.IModelValidator 时，由后续服务写入执行模型规则。</remarks>
+	protected bool TryValidateModel(object model, out IActionResult result) => WebUtility.TryValidateModel(this, model, this.ModelState.ErrorCount == 0 ? this.DataService : null, out result);
+
+	/// <summary>提供可等待的服务写入口模型检查，失败时返回对应响应。</summary>
+	/// <param name="model">待写入的模型或模型集合。</param>
+	/// <param name="cancellation">取消标记。</param>
+	/// <returns>包含检查结果及失败响应的任务，通过时响应为空。</returns>
+	/// <remarks>默认检查同步完成；异步模型规则由后续数据服务写入执行。</remarks>
+	protected ValueTask<(bool IsValid, IActionResult Result)> TryValidateModelAsync(object model, CancellationToken cancellation = default)
+	{
+		cancellation.ThrowIfCancellationRequested();
+		var valid = this.TryValidateModel(model, out var result);
+		return ValueTask.FromResult((valid, result));
+	}
 	#endregion
 
 	#region 虚拟方法

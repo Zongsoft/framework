@@ -167,6 +167,48 @@ UpdateAsync 使用 TryGetValue 向模型回填确定的主键等值常量。IN�
 
 ## 数据验证与结果处理
 
+`ModelValidator` 实现 `IModelValidator`，通过 `ModelValidator.Default` 提供独立的同步和异步模型验证，不需要继承服务验证器基类或引入额外的验证库。模型可以声明 `System.ComponentModel.DataAnnotations` 中的 `Required`、`Range` 等特性，或实现 `IValidatableObject`。
+
+`ModelValidatorContext` 保存模型的声明类型、原始数据、需要验证的 `Members` 和可选的 `DataService`。`Members` 是忽略大小写的成员名称集合，默认空集表示不执行成员规则；类型特性和模型验证接口仍按阶段执行。
+
+```csharp
+public class Product
+{
+	[System.ComponentModel.DataAnnotations.Required]
+	public string Name { get; set; }
+
+	[System.ComponentModel.DataAnnotations.Range(1, 1000)]
+	public int Quantity { get; set; }
+}
+```
+
+```csharp
+// 只验证 Quantity 的成员规则，Name 不参与成员验证。
+var context = new ModelValidatorContext(typeof(Product), new { Quantity = 3 })
+{
+	Members = { nameof(Product.Quantity) },
+};
+await ModelValidator.Default.ValidateAsync(context);
+
+// 完整成员验证需要显式加入描述器中的成员。
+context.Members.UnionWith(Model.GetDescriptor<Product>().Properties.Select(property => property.Name));
+```
+
+`TryValidate(context, results)` 和 `TryValidateAsync(context, results, cancellation)` 返回是否有效，并向可选的集合追加标准 `ValidationResult`；不指定集合时只返回是否有效。`Validate` 和 `ValidateAsync` 在失败时抛出标准 `ValidationException`，保留验证结果与相关原始值。业务异常和取消直接传播。
+
+独立验证使用 `new ModelValidatorContext(modelType, data)`；需要服务解析时，使用 `new ModelValidatorContext(modelType, data, serviceProvider)`；关联数据服务时，使用 `new ModelValidatorContext(modelType, data, dataService)`。第三参数需要显式传空值时，使用 `serviceProvider: null` 或 `dataService: null` 指定重载。
+
+- 验证依次执行成员特性、类型特性和模型验证接口；前一阶段失败时停止后续阶段，成员阶段可报告多个成员的错误。
+- 成员遵循 `ModelDescriptor`：包含公共可写字段和可读写属性，排除只读成员和 `ModelProperty(Ignored = true)` 成员。`JsonIgnore`、`SerializationMember(Ignored = true)` 不影响数据验证。
+- `Members` 只对描述器支持的成员生效，未知或被忽略的名称不会启用额外规则。被选中但未提供的成员仍检查注解，使用模型当前值或构造默认值；明确提供的 `null` 与未提供值保持区别。`Data.Contains(name)` 判断当前数据是否包含成员：`IModel` 使用变更标记，字典使用键是否存在，普通对象的公开成员均视为存在。
+- `ModelValidatorContext.GetContext(validationContext)` 返回本次上下文。`Members.Contains(name)` 判断是否选择验证该成员，`Data.Contains(name)` 判断数据是否包含该成员，`States` 传递附加信息。`DataService` 提供当前数据服务及其 `DataAccess`、`Principal` 和 `ServiceProvider`，独立验证时可以为空。标准 `ValidationContext.GetService()` 优先使用 `DataService.ServiceProvider`，没有该提供程序时使用显式传入的 `IServiceProvider`。模型接口执行一次，自行返回的错误不会按成员名单过滤。
+- 字典和匿名对象按指定声明类型物化，只填入 `Members` 指定且描述器支持的成员；其他属性保持构造默认值，空名单不填入任何成员。原始字典保持不变；已经是目标类型的模型实例直接用于验证。抽象类和接口使用动态模型，普通模型需要无参构造函数，支持闭合泛型模型。默认验证器不读取数据库，也不递归遍历嵌套对象。
+- 同步入口调用标准同步规则。异步入口在 .NET 11 支持 `AsyncValidationAttribute` 和 `IAsyncValidatableObject`，优先等待异步模型接口，不重复调用其同步接口；.NET 10 执行同步规则。同步入口不阻塞等待异步规则。
+- 数据服务验证器可继承 `DataServiceValidatorBase`，通过受保护的 `OnValidateAsync` 重载修整条件或准备归属、租户和审计字段。公开 `ValidateAsync` 入口不可重写，写入钩子完成后自动执行新增、更新和增改的模型验证；派生类不需要调用基类钩子来启动模型验证。基类设置当前 `DataService` 并按准备后的 Schema 填充 `Members`：新增和增改包含范围内所有描述器成员，更新只包含当前数据中存在的成员，并将模型错误转换为 `DataArgumentException`。泛型验证器可保留接口转发方法。
+- `IModelValidator`、`ModelValidator` 和 `DataServiceValidatorBase` 均支持不收集结果的 `TryValidateAsync(context, cancellation)`，取消标记可以省略；需要收集错误时使用 `TryValidateAsync(context, results, cancellation)`。返回假时，非空结果集合必须收到至少一项错误。`DataServiceValidatorBase` 默认组合 `ModelValidator.Default`，也可通过构造函数指定其他实现；其独立模型验证方法不执行业务准备钩子。
+- 同时实现 `IDataServiceValidator` 和 `IModelValidator` 的对象，必须在新增、更新和增改的服务验证入口中，在业务准备完成后执行写入范围内的模型验证。Web 可据此将标准写入口的模型验证交给服务；单独实现 `IDataServiceValidator` 不表示承担模型验证。
+- 服务写入验证只处理当前模型数据，不解释数据库表达式、预测访问层生成值或从映射约束合成注解。需要旧值或关联记录的规则由业务代码显式处理；异步查询使用异步验证入口或服务钩子，不在同步模型验证中阻塞等待。单条和批量写入经过服务验证入口；直接 `IDataAccess` 和 `ImportAsync` 不经过该入口，访问层 `ValidatorSuppressed` 不控制服务验证。
+
 实现 `IDataValidator.ValidateAsync` 验证查询条件，通过 `OnImportAsync`、`OnInsertAsync`、`OnUpdateAsync` 提供字段值。字段验证返回 `DataValidatorResult`：`default` 表示不替换原值；`HasValue = true` 表示使用 `Value` 替换，允许明确写入 `null`。替代值依赖当前记录时，可通过 `IDataValueBinder.BindAsync` 在绑定时计算。
 
 `Pageable.FilterAsync` 和 `MapAsync` 为 `IAsyncEnumerable<T>` 提供可等待的筛选和映射回调。枚举时逐条处理，保留分页信息，并将枚举取消令牌传给回调。筛选返回 `Pageable.FilterResult<T>`：`Accepted = true` 表示输出 `Data`，允许替换记录或输出 `null`；`default` 表示丢弃当前记录。

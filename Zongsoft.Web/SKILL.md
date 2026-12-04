@@ -25,6 +25,8 @@ description: 开发、审查、调试或测试 Zongsoft.Web 及其 OpenAPI、gRP
 
 - 保持路由、参数来源、模型绑定、分页、HTTP 状态码、错误负载和序列化形状兼容。
 - ServiceController 的 CRUD 与子服务行为应复用 Data/Services 契约，不复制领域验证。
+- 标准写入参数通过公开 DeferredValidationBinder 复用 MVC 请求体绑定，并延后自动对象验证；仅更新现有 ValidationStateEntry 的 SuppressValidation，保留其他绑定元数据和绑定错误。WebUtility.TryValidateModel(ControllerBase, object, IDataService, out IActionResult) 先检查绑定错误，通过服务验证器是否实现 Zongsoft.Data.IModelValidator 决定由服务写入执行模型规则或调用 MVC 单参数 TryValidateModel；服务为空时使用 MVC，不依赖 DataServiceValidatorBase 具体基类，也不按验证器非空状态推断能力；同时实现两接口的验证器必须遵守写入时执行模型验证的契约。受保护 TryValidateModel(model, out result) 转发共享实现，存在绑定错误时不解析数据服务。失败沿用 ApiBehaviorOptions.InvalidModelStateResponseFactory，关闭自动筛选器时返回 422。公共扩展及受保护 TryValidateModelAsync 返回 ValueTask<(bool IsValid, IActionResult Result)>，默认同步完成检查并优先检查取消，受保护版本在解析服务前检查取消；服务模型规则仍由服务异步写入执行。普通入口和批量子服务入口应用同一约定。
+- 普通 ControllerBase 和派生服务控制器的新增 Action 通过 [FromBody, ModelBinder(typeof(DeferredValidationBinder))] 显式接入延后验证；绑定器仅支持请求体，无需额外提供程序，未配置的参数保持 MVC 自动验证。后续必须执行服务写入验证或显式模型验证，异常沿用 ExceptionFilter 或应用等效处理。
 - Filter、Formatter 和 Binder 必须正确处理空输入、取消、不可读 Body、重复读取和响应已开始。
 - 安全组件只从 ASP.NET 上下文桥接身份与授权，不在 Web 层重新定义安全模型。
 - OpenAPI 和 gRPC 为可选包；主库不得引入其依赖。配置或插件变化同步 `.plugin`、`.option`、`.deploy`。

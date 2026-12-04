@@ -1,4 +1,4 @@
-﻿/*
+/*
  *   _____                                ______
  *  /_   /  ____  ____  ____  _________  / __/ /_
  *    / /  / __ \/ __ \/ __ \/ ___/ __ \/ /_/ __/
@@ -112,14 +112,14 @@ public class ServiceController<TModel, TService> : ServiceControllerBase<TModel,
 	}
 
 	[HttpPost]
-	public virtual async ValueTask<IActionResult> CreateAsync([FromBody] TModel model, CancellationToken cancellation = default)
+	public virtual async ValueTask<IActionResult> CreateAsync([FromBody, ModelBinder(typeof(Binders.DeferredValidationBinder))] TModel model, CancellationToken cancellation = default)
 	{
 		if(!this.CanCreate)
 			return this.StatusCode(StatusCodes.Status405MethodNotAllowed);
 
 		//确认模型是否有效
-		if(!this.TryValidateModel(model))
-			return this.UnprocessableEntity();
+		if(!this.TryValidateModel(model, out var failure))
+			return failure;
 
 		if(await this.OnCreateAsync(model, null, cancellation) > 0)
 		{
@@ -154,27 +154,27 @@ public class ServiceController<TModel, TService> : ServiceControllerBase<TModel,
 	}
 
 	[HttpPut]
-	public virtual async ValueTask<IActionResult> UpsertAsync([FromBody] TModel model, CancellationToken cancellation = default)
+	public virtual async ValueTask<IActionResult> UpsertAsync([FromBody, ModelBinder(typeof(Binders.DeferredValidationBinder))] TModel model, CancellationToken cancellation = default)
 	{
 		if(!this.CanUpsert)
 			return this.StatusCode(StatusCodes.Status405MethodNotAllowed);
 
 		//确认模型是否有效
-		if(!this.TryValidateModel(model))
-			return this.UnprocessableEntity();
+		if(!this.TryValidateModel(model, out var failure))
+			return failure;
 
 		return await this.OnUpsertAsync(model, null, cancellation) > 0 ? this.Ok(model) : this.Conflict();
 	}
 
 	[HttpPatch("{key}")]
-	public virtual async ValueTask<IActionResult> UpdateAsync(string key, [FromBody] TModel model, CancellationToken cancellation = default)
+	public virtual async ValueTask<IActionResult> UpdateAsync(string key, [FromBody, ModelBinder(typeof(Binders.DeferredValidationBinder))] TModel model, CancellationToken cancellation = default)
 	{
 		if(!this.CanUpdate)
 			return this.StatusCode(StatusCodes.Status405MethodNotAllowed);
 
 		//确认模型是否有效
-		if(!this.TryValidateModel(model))
-			return this.UnprocessableEntity();
+		if(!this.TryValidateModel(model, out var failure))
+			return failure;
 
 		return await this.OnUpdateAsync(key, model, null, cancellation) > 0 ? this.NoContent() : this.NotFound();
 	}
@@ -296,7 +296,7 @@ public class SubserviceController<TModel, TService> : ServiceControllerBase<TMod
 	}
 
 	[HttpPost("/[area]/{key:required}/[controller]")]
-	public virtual async ValueTask<IActionResult> CreateAsync(string key, [FromBody]IEnumerable<TModel> data, CancellationToken cancellation = default)
+	public virtual async ValueTask<IActionResult> CreateAsync(string key, [FromBody, ModelBinder(typeof(Binders.DeferredValidationBinder))] IEnumerable<TModel> data, CancellationToken cancellation = default)
 	{
 		if(!this.CanCreate)
 			return this.StatusCode(StatusCodes.Status405MethodNotAllowed);
@@ -305,8 +305,8 @@ public class SubserviceController<TModel, TService> : ServiceControllerBase<TMod
 			return this.BadRequest();
 
 		//确认模型是否有效
-		if(!this.TryValidateModel(data))
-			return this.UnprocessableEntity();
+		if(!this.TryValidateModel(data, out var failure))
+			return failure;
 
 		if(await this.OnCreateAsync(key, data, null, cancellation) > 0)
 			return this.Created(this.Request.Path, data);
@@ -315,7 +315,7 @@ public class SubserviceController<TModel, TService> : ServiceControllerBase<TMod
 	}
 
 	[HttpPut("/[area]/{key:required}/[controller]")]
-	public virtual async ValueTask<IActionResult> UpsertAsync(string key, [FromBody]IEnumerable<TModel> data, CancellationToken cancellation = default)
+	public virtual async ValueTask<IActionResult> UpsertAsync(string key, [FromBody, ModelBinder(typeof(Binders.DeferredValidationBinder))] IEnumerable<TModel> data, CancellationToken cancellation = default)
 	{
 		if(!this.CanUpsert)
 			return this.StatusCode(StatusCodes.Status405MethodNotAllowed);
@@ -324,14 +324,14 @@ public class SubserviceController<TModel, TService> : ServiceControllerBase<TMod
 			return this.BadRequest();
 
 		//确认模型是否有效
-		if(!this.TryValidateModel(data))
-			return this.UnprocessableEntity();
+		if(!this.TryValidateModel(data, out var failure))
+			return failure;
 
 		return await this.OnUpsertAsync(key, data, null, cancellation) > 0 ? this.Ok(data) : this.Conflict();
 	}
 
 	[HttpPatch("/[area]/{key:required}/[controller]")]
-	public virtual async ValueTask<IActionResult> UpdateAsync(string key, [FromBody]IEnumerable<TModel> data, CancellationToken cancellation = default)
+	public virtual async ValueTask<IActionResult> UpdateAsync(string key, [FromBody, ModelBinder(typeof(Binders.DeferredValidationBinder))] IEnumerable<TModel> data, CancellationToken cancellation = default)
 	{
 		if(!this.CanUpdate)
 			return this.StatusCode(StatusCodes.Status405MethodNotAllowed);
@@ -340,8 +340,8 @@ public class SubserviceController<TModel, TService> : ServiceControllerBase<TMod
 			return this.BadRequest();
 
 		//确认模型是否有效
-		if(!this.TryValidateModel(data))
-			return this.UnprocessableEntity();
+		if(!this.TryValidateModel(data, out var failure))
+			return failure;
 
 		return await this.OnUpdateAsync(key, data, null, cancellation) > 0 ? this.NoContent() : this.NotFound();
 	}

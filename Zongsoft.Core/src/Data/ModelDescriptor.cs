@@ -1,4 +1,4 @@
-﻿/*
+/*
  *   _____                                ______
  *  /_   /  ____  ____  ____  _________  / __/ /_
  *    / /  / __ \/ __ \/ __ \/ ___/ __ \/ /_/ __/
@@ -17,6 +17,7 @@
 using System;
 using System.Reflection;
 using System.ComponentModel;
+using System.Collections.Generic;
 
 using Zongsoft.Common;
 using Zongsoft.Reflection;
@@ -161,7 +162,8 @@ public partial class ModelDescriptor : INotifyPropertyChanged, INotifyPropertyCh
 	#region 内部方法
 	private void Populate(Type type)
 	{
-		if(type == null || type.IsGenericType)
+		type = Model.GetModelType(type);
+		if(type == null || type.ContainsGenericParameters || (type.IsGenericType && typeof(System.Collections.IEnumerable).IsAssignableFrom(type)))
 			return;
 
 		this.Type = type;
@@ -186,7 +188,7 @@ public partial class ModelDescriptor : INotifyPropertyChanged, INotifyPropertyCh
 			SetProperty(this, field);
 		}
 
-		var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+		var properties = GetProperties(type);
 		for(int i = 0; i < properties.Length; i++)
 		{
 			var property = properties[i];
@@ -194,6 +196,28 @@ public partial class ModelDescriptor : INotifyPropertyChanged, INotifyPropertyCh
 				continue;
 
 			SetProperty(this, property);
+		}
+
+		static PropertyInfo[] GetProperties(Type type)
+		{
+			var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+			if(!type.IsInterface)
+				return properties;
+
+			var members = new Dictionary<string, PropertyInfo>(StringComparer.OrdinalIgnoreCase);
+			foreach(var property in properties)
+				members.TryAdd(property.Name, property);
+
+			foreach(var contract in type.GetInterfaces())
+			{
+				foreach(var property in contract.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+				{
+					if(!members.TryGetValue(property.Name, out var existing) || existing.DeclaringType.IsAssignableFrom(property.DeclaringType))
+						members[property.Name] = property;
+				}
+			}
+
+			return [.. members.Values];
 		}
 
 		static void SetProperty(ModelDescriptor descriptor, MemberInfo member)

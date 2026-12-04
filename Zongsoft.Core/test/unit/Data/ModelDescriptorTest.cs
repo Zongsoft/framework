@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Data;
 using System.Collections.Generic;
 
@@ -15,6 +15,45 @@ public class ModelDescriptorTest
 	{
 		TestLogModel(Model.GetDescriptor<Log>());
 		TestEmployeeModel(Model.GetDescriptor<EmployeeBase>());
+	}
+
+	[Fact]
+	public void InterfaceDescriptorsIncludeInheritedMembersOnce()
+	{
+		var descriptor = Model.GetDescriptor<IDiamondRecord>();
+		Assert.Equal(2, descriptor.Properties.Count);
+		Assert.True(descriptor.Properties.Contains(nameof(IBaseRecord.Name)));
+		Assert.True(descriptor.Properties.Contains(nameof(IDiamondRecord.Quantity)));
+		Assert.Equal(typeof(IBaseRecord), descriptor.Properties[nameof(IBaseRecord.Name)].Member.DeclaringType);
+
+		var ignored = Model.GetDescriptor<IIgnoredRecord>();
+		Assert.False(ignored.Properties.Contains(nameof(IBaseRecord.Name)));
+		Assert.Empty(ignored.ToEntity().Properties);
+	}
+
+	[Fact]
+	public void GeneratedInterfaceModelsUseDeclaredDescriptor()
+	{
+		var model = Model.Build<IDiamondRecord>();
+		var descriptor = Model.GetDescriptor(model.GetType());
+		Assert.Same(Model.GetDescriptor<IDiamondRecord>(), descriptor);
+		Assert.Equal(typeof(IDiamondRecord), descriptor.Type);
+		Assert.Equal(2, descriptor.Properties.Count);
+		Assert.Equal(typeof(IDiamondRecord), new ModelDescriptor(model.GetType()).Type);
+	}
+
+	[Fact]
+	public void ClosedGenericModelsHaveTypedMembers()
+	{
+		var descriptor = Model.GetDescriptor<GenericRecord<string>>();
+		Assert.NotNull(descriptor);
+		Assert.Equal(typeof(GenericRecord<string>), descriptor.Type);
+		Assert.Equal(typeof(string), descriptor.Properties[nameof(GenericRecord<>.Value)].Type);
+		Assert.Equal(typeof(string), new ModelDescriptor(typeof(GenericRecord<string>)).Properties[nameof(GenericRecord<>.Value)].Type);
+		Assert.NotSame(descriptor, Model.GetDescriptor<GenericRecord<int>>());
+		Assert.Null(Model.GetDescriptor(typeof(GenericRecord<>)));
+		Assert.Null(Model.GetDescriptor<List<string>>());
+		Assert.Null(Model.GetDescriptor<Dictionary<string, object>>());
 	}
 
 	[Fact]
@@ -304,6 +343,30 @@ public class ModelDescriptorTest
 		Assert.Equal("now()", simplex.DefaultValue.ToString(), true);
 
 		Assert.False(descriptor.Properties.Contains(nameof(Log.IgnoredField)));
+	}
+
+	public interface IBaseRecord
+	{
+		string Name { get; set; }
+	}
+
+	public interface ILeftRecord : IBaseRecord { }
+	public interface IRightRecord : IBaseRecord { }
+	public interface IDiamondRecord : ILeftRecord, IRightRecord
+	{
+		int Quantity { get; set; }
+	}
+
+	public interface IIgnoredRecord : IBaseRecord
+	{
+		[ModelProperty(Ignored = true)]
+		new string Name { get; set; }
+	}
+
+	[Model("GenericRecord")]
+	public class GenericRecord<T>
+	{
+		public T Value { get; set; }
 	}
 
 	[Model("Logs", "MyLog")]

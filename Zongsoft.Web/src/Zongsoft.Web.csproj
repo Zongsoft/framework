@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 	<PropertyGroup>
 		<OutputType>Library</OutputType>
-		<Version>8.1.0</Version>
-		<PackageReleaseNotes>范围与混合选择绑定支持枚举及日期时间类型，并适配核心库的字符串和跨度解析重载。</PackageReleaseNotes>
+		<Version>8.2.0</Version>
+		<PackageReleaseNotes>服务控制器支持由数据服务验证器执行模型验证及部分更新校验，保留 MVC 请求体绑定错误和原有服务的验证响应。开放 DeferredValidationBinder 及 ControllerBase 验证辅助扩展，支持普通控制器和新增 Action。</PackageReleaseNotes>
 		<Product>Zongsoft Web Library</Product>
 		<Description>This is a base class library that provides web development.</Description>
 		<RootNamespace>Zongsoft.Web</RootNamespace>
@@ -27,7 +27,7 @@
 		</When>
 		<Otherwise>
 			<ItemGroup>
-				<PackageReference Include="Zongsoft.Core" VersionOverride="8.1.0" />
+				<PackageReference Include="Zongsoft.Core" VersionOverride="8.5.0" />
 			</ItemGroup>
 		</Otherwise>
 	</Choose>

@@ -167,6 +167,48 @@ State machines use `await using` and `await machine.RunAsync(state, description,
 
 ## Data Validation and Result Processing
 
+`ModelValidator` implements `IModelValidator` and provides independent synchronous and asynchronous model validation through `ModelValidator.Default`, without requiring a service-validator base class or an additional validation library. Models use `System.ComponentModel.DataAnnotations` attributes such as `Required` and `Range`, or implement `IValidatableObject`.
+
+`ModelValidatorContext` holds the declared model type, original data, selected `Members`, and an optional `DataService`. `Members` is a case-insensitive set of names. It starts empty, which skips member rules; type attributes and model validation interfaces still run in stage order.
+
+```csharp
+public class Product
+{
+	[System.ComponentModel.DataAnnotations.Required]
+	public string Name { get; set; }
+
+	[System.ComponentModel.DataAnnotations.Range(1, 1000)]
+	public int Quantity { get; set; }
+}
+```
+
+```csharp
+// Validate member rules for Quantity only; Name is not selected.
+var context = new ModelValidatorContext(typeof(Product), new { Quantity = 3 })
+{
+	Members = { nameof(Product.Quantity) },
+};
+await ModelValidator.Default.ValidateAsync(context);
+
+// Full member validation explicitly selects all descriptor members.
+context.Members.UnionWith(Model.GetDescriptor<Product>().Properties.Select(property => property.Name));
+```
+
+`TryValidate(context, results)` and `TryValidateAsync(context, results, cancellation)` return validity and append standard `ValidationResult` entries to an optional collection. Overloads without a collection return validity only. `Validate` and `ValidateAsync` throw a standard `ValidationException` on failure, preserving the result and relevant original value. Business exceptions and cancellation propagate.
+
+Use `new ModelValidatorContext(modelType, data)` for independent validation, `new ModelValidatorContext(modelType, data, serviceProvider)` for service resolution, or `new ModelValidatorContext(modelType, data, dataService)` to associate a data service. When explicitly passing a null third argument, use `serviceProvider: null` or `dataService: null` to select the overload.
+
+- Validation runs member attributes, type attributes, then the model interface. A failed stage prevents later stages; the member stage can report failures for multiple members.
+- Members follow `ModelDescriptor`: public writable fields and readable/writable properties are included; read-only and `ModelProperty(Ignored = true)` members are excluded. `JsonIgnore` and `SerializationMember(Ignored = true)` do not suppress data validation.
+- `Members` only selects members supported by the descriptor; unknown or ignored names do not enable additional rules. Selected but missing members still undergo annotation validation using current or constructor-default values. Explicit `null` remains distinct from an omitted value. `Data.Contains(name)` checks presence using change tracking for `IModel`, key presence for dictionaries, and public members for ordinary objects.
+- `ModelValidatorContext.GetContext(validationContext)` retrieves the current context. `Members.Contains(name)` checks selection, `Data.Contains(name)` checks data presence, and `States` supplies additional information. Optional `DataService` provides the current service and its `DataAccess`, `Principal`, and `ServiceProvider`. Standard `ValidationContext.GetService()` uses `DataService.ServiceProvider` when available, otherwise the explicitly supplied `IServiceProvider`. The model interface runs once; its errors are not filtered by the member set.
+- Dictionaries and anonymous objects are materialized using the declared type, populating only descriptor members selected by `Members`. Other properties retain constructor defaults; an empty set populates no members. The original dictionary is unchanged. An existing instance of the target model type is validated directly. Abstract classes and interfaces use dynamic models; ordinary classes need a parameterless constructor. Closed generic models are supported. The default validator does not query a database or recursively traverse nested objects.
+- Synchronous entry points call synchronous rules without blocking on asynchronous rules. On .NET 11, asynchronous entry points support `AsyncValidationAttribute` and `IAsyncValidatableObject`, preferring the asynchronous model interface without also calling its synchronous counterpart. .NET 10 executes synchronous rules.
+- Service validators can inherit `DataServiceValidatorBase` and override the protected `OnValidateAsync` overloads to adjust criteria or prepare ownership, tenant, and audit fields. The public `ValidateAsync` entry points are non-virtual. After the data hook completes, the base class validates inserts, updates, and upserts without requiring a call to the base hook. The base class assigns the current `DataService` and fills `Members` using the prepared Schema: inserts and upserts select all descriptor members in scope, while updates select only those present in the current data. Model failures become `DataArgumentException`. Generic validators can retain their interface forwarding methods.
+- `IModelValidator`, `ModelValidator`, and `DataServiceValidatorBase` support `TryValidateAsync(context, cancellation)` without a result collection; the cancellation token is optional. Use `TryValidateAsync(context, results, cancellation)` to collect failures. A false result must append at least one failure when the collection is non-null. `DataServiceValidatorBase` delegates to `ModelValidator.Default` unless another implementation is supplied to its constructor. Its independent model-validation methods do not invoke business preparation hooks.
+- An object implementing both `IDataServiceValidator` and `IModelValidator` must validate the model within the write scope after business preparation in its insert, update, and upsert validation entry points. Web can defer model validation for standard write actions to such services; implementing only `IDataServiceValidator` does not imply model validation.
+- Service validation handles the supplied model data. It does not interpret database expressions, predict access-layer generated values, or turn mapping constraints into annotations. Business code explicitly handles rules requiring existing or related records. Asynchronous queries belong in asynchronous validation or service hooks; synchronous model validation must not block on them. Individual and batch writes use the service validation entry point; direct `IDataAccess` calls and `ImportAsync` bypass it. Access-layer `ValidatorSuppressed` does not control service validation.
+
 Implement `IDataValidator.ValidateAsync` for query conditions and `OnImportAsync`, `OnInsertAsync`, and `OnUpdateAsync` for field values. Field validation returns `DataValidatorResult`: `default` leaves the value unchanged; `HasValue = true` supplies a replacement, including `null`. Use `IDataValueBinder.BindAsync` when the replacement depends on the record being bound.
 
 `Pageable.FilterAsync` and `MapAsync` accept asynchronous callbacks over `IAsyncEnumerable<T>`. They process items when enumerated, preserve paging information, and pass the enumeration cancellation token to the callback. A filter returns `Pageable.FilterResult<T>`: `Accepted = true` emits `Data`, including a replacement or `null`; `default` discards the item.

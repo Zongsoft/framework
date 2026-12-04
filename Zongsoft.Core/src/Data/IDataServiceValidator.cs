@@ -21,6 +21,7 @@ using System.Threading.Tasks;
 namespace Zongsoft.Data;
 
 /// <summary>提供数据服务的条件和数据进行验证功能的接口。</summary>
+/// <remarks>同时实现 <see cref="IModelValidator"/> 的验证器必须在写入准备完成后执行模型验证。</remarks>
 public interface IDataServiceValidator
 {
 	/// <summary>验证指定数据服务方法的过滤条件。</summary>

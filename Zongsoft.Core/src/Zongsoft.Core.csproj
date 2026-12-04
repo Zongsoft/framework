@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Version>8.4.0</Version>
+		<Version>8.5.0</Version>
 		<Product>Zongsoft Core Library</Product>
 		<Description>This is a core library about Zongsoft development framework.</Description>
 		<RootNamespace>Zongsoft</RootNamespace>
@@ -10,7 +10,7 @@
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<PackageProjectUrl>https://github.com/Zongsoft/framework</PackageProjectUrl>
 		<RepositoryUrl>https://github.com/Zongsoft/framework/tree/main/Zongsoft.Core</RepositoryUrl>
-		<PackageReleaseNotes>Zongsoft.Quantities 提供计量单位、可扩展的单位目录、数量换算以及币种、金额和单价。完善 DateOnly、DateTimeOffset 和枚举范围及混合选择；Range、Mixture、Paging、Sorting 支持跨度解析，修复时间表达式、开放边界及无效输入处理。</PackageReleaseNotes>
+		<PackageReleaseNotes>Zongsoft.Quantities 提供计量单位、可扩展的单位目录、数量换算以及币种、金额和单价。完善 DateOnly、DateTimeOffset 和枚举范围及混合选择；Range、Mixture、Paging、Sorting 支持跨度解析，修复时间表达式、开放边界及无效输入处理。提供独立的 IModelValidator、ModelValidator 和 ModelValidatorContext，支持同步、异步及部分成员验证；DataServiceValidatorBase 在业务准备后统一执行模型验证。</PackageReleaseNotes>
 	</PropertyGroup>
 
 	<PropertyGroup>

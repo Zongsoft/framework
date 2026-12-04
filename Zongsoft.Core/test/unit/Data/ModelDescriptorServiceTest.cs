@@ -10,6 +10,32 @@ namespace Zongsoft.Data.Tests;
 public class ModelDescriptorServiceTest
 {
 	[Fact]
+	public void ServiceModelTypesRespectClosedContractsAcrossInstances()
+	{
+		var first = CreateProxy<IDataService<ServiceModel>>(_ => throw new InvalidOperationException("Service members must not be accessed."));
+		var second = CreateProxy<IDataService<ServiceModel>>(_ => throw new InvalidOperationException("Service members must not be accessed."));
+		var other = CreateProxy<IDataService<string>>(_ => throw new InvalidOperationException("Service members must not be accessed."));
+		var untyped = CreateProxy<IDataService>(_ => throw new InvalidOperationException("Service members must not be accessed."));
+		Assert.Null(Model.GetModelType((IDataService)null));
+
+		for(int index = 0; index < 2; index++)
+		{
+			Assert.Equal(typeof(ServiceModel), Model.GetModelType(first));
+			Assert.Equal(typeof(ServiceModel), Model.GetModelType(second));
+			Assert.Equal(typeof(string), Model.GetModelType(other));
+			Assert.Null(Model.GetModelType(untyped));
+		}
+	}
+
+	[Fact]
+	public void MultipleServiceModelContractsRemainInvalid()
+	{
+		var service = CreateProxy<IMultipleModelService>(_ => throw new InvalidOperationException("Service members must not be accessed."));
+		Assert.Throws<InvalidOperationException>(() => Model.GetModelType(service));
+		Assert.Throws<InvalidOperationException>(() => Model.GetModelType(service));
+	}
+
+	[Fact]
 	public void GetDescriptorByType_ShouldShareTheIntrinsicDescriptor()
 	{
 		var generic = Model.GetDescriptor<ServiceModel>();
@@ -158,6 +184,8 @@ public class ModelDescriptorServiceTest
 		[ModelProperty(DbType.Int32, false)]
 		public int ExternalIdentifier { get; set; }
 	}
+
+	public interface IMultipleModelService : IDataService<ServiceModel>, IDataService<string> { }
 
 	public class TestProxy : DispatchProxy
 	{

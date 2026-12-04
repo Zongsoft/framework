@@ -23,6 +23,7 @@ using System.Collections.Generic;
 
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Options;
 
 using Zongsoft.Data;
 using Zongsoft.Web.Http;
@@ -36,6 +37,45 @@ public static class WebUtility
 	#endregion
 
 	#region 公共方法
+	/// <summary>检查服务写入口的模型状态，失败时提供对应响应。</summary>
+	/// <param name="controller">当前控制器。</param>
+	/// <param name="model">待写入的模型或模型集合。</param>
+	/// <param name="service">执行写入的数据服务，空值表示使用 MVC 模型验证。</param>
+	/// <param name="result">失败响应，检查通过时为空。</param>
+	/// <returns>允许进入服务写入阶段返回真，否则返回假。</returns>
+	/// <remarks>服务验证器实现 Data.IModelValidator 时，由后续服务写入执行模型规则；本方法不关闭 Action 之前的自动验证。</remarks>
+	public static bool TryValidateModel(this ControllerBase controller, object model, IDataService service, out IActionResult result)
+	{
+		ArgumentNullException.ThrowIfNull(controller);
+		result = null;
+
+		if(controller.ModelState.ErrorCount == 0)
+		{
+			var valid = service?.Validator is Data.IModelValidator ? controller.ModelState.IsValid : controller.TryValidateModel(model);
+			if(valid)
+				return true;
+		}
+
+		var options = controller.HttpContext.RequestServices.GetService(typeof(IOptions<ApiBehaviorOptions>)) as IOptions<ApiBehaviorOptions>;
+		result = options?.Value is { SuppressModelStateInvalidFilter: false } behavior ?
+			behavior.InvalidModelStateResponseFactory(controller.ControllerContext) : controller.UnprocessableEntity();
+		return false;
+	}
+
+	/// <summary>提供可等待的服务写入口模型检查，失败时返回对应响应。</summary>
+	/// <param name="controller">当前控制器。</param>
+	/// <param name="model">待写入的模型或模型集合。</param>
+	/// <param name="service">执行写入的数据服务，空值表示使用 MVC 模型验证。</param>
+	/// <param name="cancellation">取消标记。</param>
+	/// <returns>包含检查结果及失败响应的任务，通过时响应为空。</returns>
+	/// <remarks>默认同步完成检查；异步模型规则由后续数据服务写入执行。</remarks>
+	public static ValueTask<(bool IsValid, IActionResult Result)> TryValidateModelAsync(this ControllerBase controller, object model, IDataService service, CancellationToken cancellation = default)
+	{
+		cancellation.ThrowIfCancellationRequested();
+		var valid = TryValidateModel(controller, model, service, out var result);
+		return ValueTask.FromResult((valid, result));
+	}
+
 	public static IActionResult Paginate(this ControllerBase controller, Paging paging, object data) => Paginate(controller, data, paging);
 	public static IActionResult Paginate(this ControllerBase controller, object data, Paging paging)
 	{

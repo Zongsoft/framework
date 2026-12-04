@@ -57,6 +57,16 @@ DataDictionary.GetDictionariesAsync<T> 转换内存集合，GetDictionariesAsync
 
 ## 数据验证与异步结果转换
 
+ModelValidator 是实现 IModelValidator 的独立无状态实例组件，Default 提供只读默认实例，TryValidate/TryValidateAsync 返回布尔结果并追加标准 ValidationResult，Validate/ValidateAsync 在失败时抛出 ValidationException，附带原始成员值。成员、类型和模型接口按阶段执行，失败不进入下一阶段。net11 异步入口优先等待 AsyncValidationAttribute 和 IAsyncValidatableObject，不再调用其同步模型接口；同步入口只调用同步规则。成员集合复用 Model.GetDescriptor(Type)，只缓存声明模型的验证特性及物化委托，不另行反射发现成员；取值复用 Reflection.Reflector，显示名按 Display、DisplayName、描述器 Label 回退。Model.GetModelType(IDataService) 公开服务模型类型提取能力，使用 ConcurrentDictionary 按服务 CLR 类型缓存解析出的模型 Type（包括非泛型服务的空结果），不保存服务实例或映射状态；多个不同模型契约仍抛出 InvalidOperationException，不缓存异常。不读取服务映射描述器或改写全局类型描述器。
+
+ModelDescriptor 包含公共可写字段及可读写的非索引属性，排除 ModelProperty.Ignored 成员；接口属性按名称忽略大小写去重，较派生声明优先，无继承关系的同名声明保留先遇到的成员。动态模型通过 Model.GetModelType 还原声明类型；支持闭合泛型业务模型，排除开放泛型和泛型集合。只读成员不加入描述器，以保持 ToEntity 的持久化成员范围。
+
+ModelValidatorContext 保存声明模型类型、原始 IDataDictionary、可选 DataService、Members 与 States。构造函数统一以 Type、object 为前两个参数，提供双参数、第三参数为 IServiceProvider 和第三参数为 IDataService 的三个重载，均不设置可选参数。双参数构造函数统一检查并初始化模型类型、数据、Members 和 States；两个三参数重载均调用双参数构造函数，再分别保存显式传入的服务提供程序或数据服务；IDataService 重载不保存提供程序快照。显式传入空的第三参数时，使用参数名或明确类型选择重载。Members 为每次上下文独立的忽略大小写 ISet，默认空集，不自动填充；只对选中的描述器成员执行转换检查和注解。类型特性及模型接口仍按阶段执行，模型自行返回的错误不按成员名单过滤。Data.Contains 仅表示数据存在。字典或匿名对象只物化 Members 指定且描述器支持的字段，未选中字段保持构造默认值；现成模型实例直接复用，原始数据不回填。标准 ValidationContext 使用 DataService?.ServiceProvider，缺少时回退到显式传入的私有 _serviceProvider，不提供公开 ServiceProvider 属性。标准 Items 关联当前 ModelValidatorContext，States 复制到各标准上下文的 Items；缓存不保存请求数据或数据服务。
+
+DataServiceValidatorBase 同时实现 IDataServiceValidator 和 IModelValidator，默认组合 ModelValidator.Default，受保护构造函数可接收替代模型验证器。公开服务验证入口非虚，派生类通过 OnValidateAsync 重载修整条件或准备字段；准备完成后创建带当前 DataService 的上下文，并从 ModelDescriptor.Properties 按已解析 Schema 填充 Members；新增和增改包括缺失成员，更新再检查 IDataDictionary.Contains，然后执行模型验证，将失败转换为 DataArgumentException。独立 TryValidate/TryValidateAsync 只委托模型验证，不执行服务准备。IModelValidator 的 TryValidateAsync(context, cancellation) 默认实现与基类同名便捷重载均转发到结果集合为 null 的长重载，保留取消令牌；长重载的 results 参数必填。IModelValidator 返回假时，非空错误集合至少追加一个 ValidationResult。自行同时实现两个接口的验证器也必须遵守写入准备后执行模型验证的约定；不按方法实现推断行为。业务异常与取消直接传播，准备完成后再次检查取消。
+
+服务验证只处理 IDataService 写入入口的模型数据，不解析或求值 Operand，不推断 IDataValidator、序列、IDataValueBinder 或数据库默认值的输出，不从映射元数据合成验证注解。自定义写入由业务代码保证有效性，直接 IDataAccess 调用不经过服务验证器。ImportAsync 不经过该服务验证入口，访问层 ValidatorSuppressed 不控制服务验证。
+
 IDataMutateContextBase.Returning 是四种写入上下文各自拥有的混合种类请求与结果，初始列和行均为空。扩展在执行前追加必需列，完成后只读本次结果；不能借用或改写 Options.Returning、Parameters。DataServiceBase 的导入数据入口通过 IDataAccess 的前后回调调用已有服务过滤器；前置短路跳过执行及后置过滤器，后置故障向调用者传播。
 
 Returning 的 ColumnCollection 使用列数组，构造时复制输入数组，增删列时替换数组。TryGetValue 按不区分大小写的名称与 ReturningKind 查找并返回实际存储的列；省略种类或传入 null 时使用集合固定种类，无固定种类则使用 Older。名称为空、种类与集合不符或列不存在时返回 false，输出默认值；Contains(name, kind) 复用此查找入口。Row 保存采集时的列数组、默认 ReturningKind 和值数组，通过名称与 ReturningKind 查找值。RowCollection 根据列数组身份及读取器字段名缓存列序号，优先匹配别名，再回退到名称；缺失列与数据库空值分别保存。

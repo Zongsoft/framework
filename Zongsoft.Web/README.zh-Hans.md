@@ -33,7 +33,7 @@ dotnet add package Zongsoft.Web
 
 ## 真实控制器：Discussions 论坛
 
-[ForumController](../../discussions/src/api/Controllers/ForumController.cs) 将论坛领域服务暴露为 HTTP；下面是其类声明及版主查询动作的摘录，不是新建模型或完整源文件：
+[ForumController](../../discussions/api/Controllers/ForumController.cs) 将论坛领域服务暴露为 HTTP；下面是其类声明及版主查询动作的摘录，不是新建模型或完整源文件：
 
 ```csharp
 [ControllerName("Forums")]
@@ -55,6 +55,28 @@ public class ForumController : ServiceController<Forum, ForumService>
 💡 最终路由由模块归属、`ControllerName`、基类 `[area]/[controller]` 和动作模板共同决定。以源码、现有 [.http 请求](../../discussions/docs/http/forum.http)及宿主描述符为依据，不凭空命名产品 API。
 
 ## HTTP 约定
+
+标准服务写入口支持明确声明模型验证归属（需要 Zongsoft.Core 8.5.0 或更高版本）。服务验证器同时实现 `IDataServiceValidator` 和 `Zongsoft.Data.IModelValidator` 时，由服务在准备写入数据后执行模型规则；否则使用 MVC 模型验证。部分写入可通过 `ModelValidatorContext.Members` 明确指定需要验证的成员。JSON 语法、类型转换和必需请求体的绑定错误仍然有效。派生控制器可调用 `TryValidateModel(model, out result)`，或等待返回 `(IsValid, Result)` 的 `TryValidateModelAsync(model, cancellation)`。可等待版本默认同步完成检查，异步模型规则在服务写入阶段执行；检查通过表示允许进入服务调用，不表示延后的规则已执行。这些辅助方法不会关闭 Action 之前的自动验证；标准服务写入口已为请求体参数配置延后验证。
+
+普通 `ControllerBase` 控制器可通过 `WebUtility` 扩展方法调用 `this.TryValidateModel(model, service, out result)` 或 `this.TryValidateModelAsync(model, service, cancellation)`，显式传入实际执行写入的 `IDataService`。服务为空或其验证器未实现 `Zongsoft.Data.IModelValidator` 时回退到 MVC 验证。验证失败沿用 `ApiBehaviorOptions.InvalidModelStateResponseFactory`；关闭自动模型状态筛选器时返回 422。
+
+要延后新 Action 的自动对象验证，请为请求体参数添加 `[FromBody, ModelBinder(typeof(DeferredValidationBinder))]`。导入 `Zongsoft.Web` 和 `Zongsoft.Web.Binders` 命名空间即可使用扩展方法和公开绑定器，无需额外注册绑定器提供程序。以下示例中，`Product` 是应用模型，`_service` 是已注入的 `IDataService<Product>`：
+
+```csharp
+[HttpPatch("{key}")]
+public async ValueTask<IActionResult> UpdateAsync(string key, [FromBody, ModelBinder(typeof(DeferredValidationBinder))] Product model, CancellationToken cancellation)
+{
+	var (valid, result) = await this.TryValidateModelAsync(model, _service, cancellation);
+	if(!valid)
+		return result;
+
+	return await _service.UpdateAsync(key, model, cancellation) > 0 ? this.NoContent() : this.NotFound();
+}
+```
+
+从 `ServiceController` 继承后新增的 Action 也需显式添加相同参数注解，随后可调用继承的短签名 `TryValidateModel(model, out result)` 或 `TryValidateModelAsync(model, cancellation)`。未配置此绑定器的参数继续使用 MVC 自动验证；JSON 语法、类型转换和必需请求体的错误始终保留。
+
+`DeferredValidationBinder` 仅用于请求体。启用后必须在后续调用具有模型验证能力的服务写入，或显式执行模型验证；辅助方法通过不代表模型规则已执行。服务验证抛出的 `DataArgumentException` 由 `Zongsoft.Web.Filters.ExceptionFilter` 映射为 HTTP 错误响应，自行装配 MVC 的应用应注册该筛选器或提供等效异常处理。
 
 `WebUtility.Paginate` 把分页元数据写入响应头。JSON 格式化器使用框架序列化器。绑定器支持 `Paging`、`Sorting`、`Range<T>`、`Mixture<T>`、布尔值和时间跨度；无效输入通过 MVC 模型状态报告。
 

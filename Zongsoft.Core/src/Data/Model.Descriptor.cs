@@ -1,4 +1,4 @@
-﻿/*
+/*
  *   _____                                ______
  *  /_   /  ____  ____  ____  _________  / __/ /_
  *    / /  / __ \/ __ \/ __ \/ ___/ __ \/ /_/ __/
@@ -23,6 +23,7 @@ partial class Model
 {
 	#region 私有变量
 	private static readonly ConcurrentDictionary<Type, ModelDescriptor> _descriptors = new();
+	private static readonly ConcurrentDictionary<Type, Type> _serviceModels = new();
 	#endregion
 
 	#region 公共方法
@@ -43,23 +44,7 @@ partial class Model
 	public static ModelDescriptor GetDescriptor(this IDataService service)
 	{
 		ArgumentNullException.ThrowIfNull(service);
-
-		var contracts = service.GetType().GetInterfaces();
-		Type modelType = null;
-
-		for(int i = 0; i < contracts.Length; i++)
-		{
-			if(contracts[i].IsGenericType && contracts[i].GetGenericTypeDefinition() == typeof(IDataService<>))
-			{
-				var type = contracts[i].GetGenericArguments()[0];
-
-				if(modelType == null)
-					modelType = type;
-				else if(modelType != type)
-					throw new InvalidOperationException(string.Format(Properties.Resources.Model_MultipleContracts_Message, service.GetType().FullName));
-			}
-		}
-
+		var modelType = GetModelType(service);
 		return modelType == null ? null : GetDescriptor(service, modelType);
 	}
 
@@ -76,6 +61,38 @@ partial class Model
 	{
 		modelType = Normalize(modelType);
 		return modelType == null ? null : _descriptors.GetOrAdd(modelType, modelType => new ModelDescriptor(modelType));
+	}
+	#endregion
+
+	#region 模型类型
+	/// <summary>获取数据服务声明的模型类型，无法确定时返回空值。</summary>
+	/// <param name="service">待检查的数据服务。</param>
+	/// <returns>数据服务声明的模型类型。</returns>
+	public static Type GetModelType(IDataService service)
+	{
+		if(service == null)
+			return null;
+
+		return _serviceModels.GetOrAdd(service.GetType(), static serviceType =>
+		{
+			var contracts = serviceType.GetInterfaces();
+			Type modelType = null;
+
+			for(int i = 0; i < contracts.Length; i++)
+			{
+				if(contracts[i].IsGenericType && contracts[i].GetGenericTypeDefinition() == typeof(IDataService<>))
+				{
+					var type = contracts[i].GetGenericArguments()[0];
+
+					if(modelType == null)
+						modelType = type;
+					else if(modelType != type)
+						throw new InvalidOperationException(string.Format(Properties.Resources.Model_MultipleContracts_Message, serviceType.FullName));
+				}
+			}
+
+			return modelType;
+		});
 	}
 	#endregion
 
@@ -133,9 +150,12 @@ partial class Model
 	private static Type Normalize(Type modelType)
 	{
 		ArgumentNullException.ThrowIfNull(modelType);
+		modelType = GetModelType(modelType);
 
-		//如果模型类型是基元类型、枚举类型、数组类型或者泛型、静态类，则返回空
-		if(modelType.IsPrimitive || modelType.IsEnum || modelType.IsArray || modelType.IsGenericType || (modelType.IsAbstract && modelType.IsSealed))
+		//排除基元、枚举、数组、开放泛型、泛型集合以及静态类
+		if(modelType.IsPrimitive || modelType.IsEnum || modelType.IsArray || modelType.ContainsGenericParameters ||
+		  (modelType.IsGenericType && typeof(System.Collections.IEnumerable).IsAssignableFrom(modelType)) ||
+		  (modelType.IsAbstract && modelType.IsSealed))
 			return null;
 
 		//对动态模型类进行特殊处理
