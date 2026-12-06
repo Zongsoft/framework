@@ -1,0 +1,315 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Security.Claims;
+using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+
+using Zongsoft.Data.Common;
+using Zongsoft.Data.Features;
+using Zongsoft.Data.Metadata;
+using Zongsoft.Data.Common.Expressions;
+
+namespace Zongsoft.Data.Tests;
+
+public class DataExecutorUtilityTest
+{
+	[Fact]
+	public async Task GroupAwaitsEveryFeatureBeforeExecutingAnyStatement()
+	{
+		var events = new List<string>();
+		var first = new SelectStatement();
+		var second = new SelectStatement();
+		var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var firstFeature = new Feature
+		{
+			Before = (_, statements, _) =>
+			{
+				Assert.Same(first, Assert.Single(statements));
+				events.Add("prepare:first");
+				return ValueTask.CompletedTask;
+			},
+			After = (_, _, _) => { events.Add("complete:first"); return ValueTask.CompletedTask; },
+		};
+		var secondFeature = new Feature
+		{
+			Before = async (_, statements, token) =>
+			{
+				Assert.Same(second, Assert.Single(statements));
+				events.Add("prepare:second");
+				entered.SetResult();
+				await release.Task.WaitAsync(token);
+			},
+			After = (_, _, _) => { events.Add("complete:second"); return ValueTask.CompletedTask; },
+		};
+		first.Features.Set<IStatementExecutionFeature>(firstFeature);
+		second.Features.Set<IStatementExecutionFeature>(secondFeature);
+		var executor = new Executor((_, statement, _) =>
+		{
+			events.Add(statement == first ? "execute:first" : "execute:second");
+			return ValueTask.CompletedTask;
+		});
+		var group = new StatementGroup([first, new StatementGroup([second])]);
+		var operation = DataExecutorUtility.ExecuteAsync(new Context(), group, executor).AsTask();
+
+		try
+		{
+			await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.False(operation.IsCompleted);
+			Assert.Equal(new[] { "prepare:first", "prepare:second" }, events);
+		}
+		finally { release.TrySetResult(); }
+
+		await operation.WaitAsync(TimeSpan.FromSeconds(10));
+		Assert.Equal(new[] { "prepare:first", "prepare:second", "execute:first", "execute:second", "complete:second", "complete:first" }, events);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task SharedFeatureSeesPlannedSlavesOnceAndPreservesContinuation(bool continued)
+	{
+		var parent = new SelectStatement();
+		var child = new SelectStatement();
+		parent.Slaves.Add(new StatementGroup([child]));
+		var before = 0;
+		var after = 0;
+		IReadOnlyList<IStatementBase> declarations = null;
+		var feature = new Feature
+		{
+			Before = (_, statements, _) =>
+			{
+				before++;
+				declarations = statements;
+				Assert.Equal(new IStatementBase[] { parent, child }, statements);
+				return ValueTask.CompletedTask;
+			},
+			After = (_, statements, _) =>
+			{
+				after++;
+				Assert.Same(declarations, statements);
+				return ValueTask.CompletedTask;
+			},
+		};
+		parent.Features.Set<IStatementExecutionFeature>(feature);
+		child.Features.Set<IStatementExecutionFeature>(feature);
+		var executor = new TreeExecutor(continued);
+		await DataExecutorUtility.ExecuteAsync(new Context(), parent, executor);
+		Assert.Equal(1, before);
+		Assert.Equal(1, after);
+		Assert.Equal(continued ? new[] { parent, child } : [parent], executor.Statements);
+	}
+
+	[Fact]
+	public async Task CompositePreservesExistingFeatureAndUnwindsInReverseOrder()
+	{
+		var events = new List<string>();
+		var statement = new SelectStatement();
+		var first = CreateFeature("first");
+		statement.Features.Set<IStatementExecutionFeature>(first);
+		var items = new[] { statement.Features.Get<IStatementExecutionFeature>(), CreateFeature("second") };
+		statement.Features.Set<IStatementExecutionFeature>(new StatementExecutionFeature(items));
+		items[0] = null;
+		var executor = new Executor((_, _, _) => { events.Add("execute"); return ValueTask.CompletedTask; });
+		await DataExecutorUtility.ExecuteAsync(new Context(), statement, executor);
+		Assert.Equal(new[] { "prepare:first", "prepare:second", "execute", "complete:second", "complete:first" }, events);
+
+		Feature CreateFeature(string name) => new()
+		{
+			Before = (_, _, _) => { events.Add($"prepare:{name}"); return ValueTask.CompletedTask; },
+			After = (_, _, _) => { events.Add($"complete:{name}"); return ValueTask.CompletedTask; },
+		};
+	}
+
+	[Theory]
+	[InlineData("preparation")]
+	[InlineData("execution")]
+	[InlineData("completion")]
+	public async Task FailuresPropagateAndStopRemainingWork(string stage)
+	{
+		var failure = new InvalidOperationException();
+		var first = new SelectStatement();
+		var second = new SelectStatement();
+		var completed = 0;
+		var executed = new List<IStatementBase>();
+		first.Features.Set<IStatementExecutionFeature>(new Feature
+		{
+			After = (_, _, _) => { completed++; return ValueTask.CompletedTask; },
+		});
+		second.Features.Set<IStatementExecutionFeature>(new Feature
+		{
+			Before = (_, _, _) => stage == "preparation" ? ValueTask.FromException(failure) : ValueTask.CompletedTask,
+			After = (_, _, _) => stage == "completion" ? ValueTask.FromException(failure) : ValueTask.CompletedTask,
+		});
+		var executor = new Executor((_, statement, _) =>
+		{
+			executed.Add(statement);
+			return stage == "execution" ? ValueTask.FromException(failure) : ValueTask.CompletedTask;
+		});
+		var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => DataExecutorUtility.ExecuteAsync(new Context(), new StatementGroup([first, second]), executor).AsTask());
+		Assert.Same(failure, actual);
+		Assert.Equal(0, completed);
+		Assert.Equal(stage == "preparation" ? [] : stage == "execution" ? new IStatementBase[] { first } : [first, second], executed);
+	}
+
+	[Theory]
+	[InlineData("before")]
+	[InlineData("preparation")]
+	[InlineData("execution")]
+	public async Task CancellationStopsTheGroupWithoutSuccessCallbacks(string stage)
+	{
+		using var cancellation = new CancellationTokenSource();
+		var executions = 0;
+		var completions = 0;
+		var statement = new SelectStatement();
+		statement.Features.Set<IStatementExecutionFeature>(new Feature
+		{
+			Before = (_, _, token) =>
+			{
+				Assert.Equal(cancellation.Token, token);
+				if(stage == "preparation")
+					cancellation.Cancel();
+				return ValueTask.CompletedTask;
+			},
+			After = (_, _, _) => { completions++; return ValueTask.CompletedTask; },
+		});
+		var executor = new Executor((_, _, token) =>
+		{
+			Assert.Equal(cancellation.Token, token);
+			executions++;
+			cancellation.Cancel();
+			return ValueTask.CompletedTask;
+		});
+
+		if(stage == "before")
+			cancellation.Cancel();
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => DataExecutorUtility.ExecuteAsync(new Context(), new StatementGroup([statement, new SelectStatement()]), executor, cancellation.Token).AsTask());
+		Assert.Equal(stage == "execution" ? 1 : 0, executions);
+		Assert.Equal(0, completions);
+	}
+
+	[Fact]
+	public async Task ConcurrentUnitsKeepSharedFeatureDeclarationsSeparate()
+	{
+		var arrivals = 0;
+		var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var declarations = new ConcurrentDictionary<IDataAccessContext, IReadOnlyList<IStatementBase>>();
+		var feature = new Feature
+		{
+			Before = async (context, statements, token) =>
+			{
+				Assert.True(declarations.TryAdd(context, statements));
+				if(Interlocked.Increment(ref arrivals) == 2)
+					ready.TrySetResult();
+				await ready.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+			},
+			After = (context, statements, _) =>
+			{
+				Assert.True(declarations.TryRemove(context, out var original));
+				Assert.Same(original, statements);
+				Assert.Single(statements);
+				return ValueTask.CompletedTask;
+			},
+		};
+		var first = new SelectStatement();
+		var second = new SelectStatement();
+		first.Features.Set<IStatementExecutionFeature>(feature);
+		second.Features.Set<IStatementExecutionFeature>(feature);
+		var executor = new Executor((_, _, _) => ValueTask.CompletedTask);
+		await Task.WhenAll(
+			DataExecutorUtility.ExecuteAsync(new Context(), first, executor).AsTask(),
+			DataExecutorUtility.ExecuteAsync(new Context(), second, executor).AsTask());
+		Assert.Empty(declarations);
+	}
+
+	[Fact]
+	public async Task ProviderDrivesFeaturesWithCustomExecutorAndStreamsSeparateUnits()
+	{
+		var events = new List<string>();
+		var driver = new Driver();
+		var entity = new DataEntity(null, $"Features{Guid.NewGuid():N}");
+		Mapping.Entities.Add(entity);
+		await using var access = new DataAccess("Features");
+		access.Provider.Multiplexer = new Multiplexer(new DataConnectorTest.DataSourceMocker(driver));
+		access.Provider.Executor = new Executor((_, _, _) => { events.Add("execute"); return ValueTask.CompletedTask; });
+		driver.Build = Build;
+
+		try
+		{
+			using var context = new DataExistContext(access, entity.Name, null);
+			await using var session = context.Session;
+			await access.Provider.ExecuteAsync(context, CancellationToken.None);
+			Assert.Equal(2, events.Count(item => item == "execute"));
+			Assert.Empty(driver.Commands);
+		}
+		finally { Mapping.Entities.Remove(entity.Name); }
+
+		async IAsyncEnumerable<IStatementBase> Build([EnumeratorCancellation] CancellationToken cancellation)
+		{
+			var statement = new SelectStatement();
+			statement.Features.Set<IStatementExecutionFeature>(new Feature
+			{
+				Before = (_, _, _) => { events.Add("prepare"); return ValueTask.CompletedTask; },
+				After = (_, _, _) => { events.Add("complete"); return ValueTask.CompletedTask; },
+			});
+			yield return statement;
+			Assert.Equal(new[] { "prepare", "execute", "complete" }, events);
+			yield return new StatementGroup([new SelectStatement()]);
+			await Task.CompletedTask;
+		}
+	}
+
+	private sealed class Feature : IStatementExecutionFeature
+	{
+		public Func<IDataAccessContext, IReadOnlyList<IStatementBase>, CancellationToken, ValueTask> Before { get; init; }
+		public Func<IDataAccessContext, IReadOnlyList<IStatementBase>, CancellationToken, ValueTask> After { get; init; }
+		public ValueTask OnExecutingAsync(IDataAccessContext context, IReadOnlyList<IStatementBase> statements, CancellationToken cancellation = default) => this.Before?.Invoke(context, statements, cancellation) ?? ValueTask.CompletedTask;
+		public ValueTask OnExecutedAsync(IDataAccessContext context, IReadOnlyList<IStatementBase> statements, CancellationToken cancellation = default) => this.After?.Invoke(context, statements, cancellation) ?? ValueTask.CompletedTask;
+	}
+
+	private sealed class Executor(Func<IDataAccessContext, IStatementBase, CancellationToken, ValueTask> execute) : IDataExecutor
+	{
+		public ValueTask ExecuteAsync(IDataAccessContext context, IStatementBase statement, CancellationToken cancellation = default) => execute(context, statement, cancellation);
+	}
+
+	private sealed class TreeExecutor(bool continued) : DataExecutor, IDataExecutor<SelectStatement>
+	{
+		public List<SelectStatement> Statements { get; } = [];
+		protected override IDataExecutor<SelectStatement> CreateSelectExecutor() => this;
+		ValueTask<bool> IDataExecutor<SelectStatement>.ExecuteAsync(IDataAccessContext context, SelectStatement statement, CancellationToken cancellation)
+		{
+			this.Statements.Add(statement);
+			return ValueTask.FromResult(continued);
+		}
+	}
+
+	private sealed class Driver : DataConnectorTest.DataDriverMocker, IStatementBuilder
+	{
+		public Func<CancellationToken, IAsyncEnumerable<IStatementBase>> Build { get; set; }
+		public override IStatementBuilder Builder => this;
+		public IAsyncEnumerable<IStatementBase> BuildAsync(IDataAccessContext context, CancellationToken cancellation = default) => this.Build(cancellation);
+	}
+
+	private sealed class Multiplexer(IDataSource source) : IDataMultiplexer
+	{
+		public IDataSourceProvider Provider => throw new NotSupportedException();
+		public IDataSourceSelector Selector => throw new NotSupportedException();
+		public IDataSource GetSource(IDataAccessContextBase context) => source;
+	}
+
+	private sealed class Context : IDataAccessContext
+	{
+		public string Name => "Features";
+		public DataAccessMethod Method => DataAccessMethod.Select;
+		public IDataAccess DataAccess => null;
+		public ClaimsPrincipal Principal => null;
+		public IDataSource Source => null;
+		public IDataProvider Provider => null;
+		public DataSession Session => null;
+		public TFeature GetFeature<TFeature>() => default;
+	}
+}

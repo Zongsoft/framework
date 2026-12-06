@@ -41,7 +41,7 @@ public interface IDataEntity
 	string Driver { get; set; }
 
 	/// <summary>获取或设置一个值，指示是否为不可变实体，默认为否(<c>False</c>)。</summary>
-	/// <remarks>不可变实体只支持新增和删除操作。</remarks>
+	/// <remarks>不可变实体支持读取和新增，不支持更新、增改和删除操作。</remarks>
 	bool Immutable { get; set; }
 
 	/// <summary>获取一个值，指示该实体是否定义了主键。</summary>

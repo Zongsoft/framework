@@ -30,13 +30,12 @@ namespace Zongsoft.Data.Common.Expressions;
 public static class StatementExtension
 {
 	#region 静态方法
-	public static ValueTask BindAsync(this IStatementBase statement, IDataMutateContextBase context, DbCommand command, CancellationToken cancellation) => GetBinder(context).BindAsync(context, statement, command, cancellation);
-	#endregion
-	#region 私有方法
-	private static IStatementBinder GetBinder(IDataMutateContextBase context) => context is IDataAccessContext accessor ? accessor.Source.Driver?.Binder ?? StatementBinder.Default : StatementBinder.Default;
-	#endregion
+	public static ValueTask BindAsync(this IStatementBase statement, IDataMutateContextBase context, DbCommand command, CancellationToken cancellation)
+	{
+		return GetBinder(context).BindAsync(context, statement, command, cancellation);
+		static IStatementBinder GetBinder(IDataMutateContextBase context) => context is IDataAccessContext accessor ? accessor.Source.Driver?.Binder ?? StatementBinder.Default : StatementBinder.Default;
+	}
 
-	#region 静态方法
 	public static ISource From(this IStatement statement, string memberPath, Aliaser aliaser, Func<ISource, IDataEntityComplexProperty, ISource> subqueryFactory, out IDataEntityProperty property)
 	{
 		return From(statement, statement.Table, memberPath, aliaser, subqueryFactory, out property);

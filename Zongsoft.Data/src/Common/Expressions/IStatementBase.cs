@@ -23,6 +23,9 @@ namespace Zongsoft.Data.Common.Expressions;
 public interface IStatementBase : IExpression
 {
 	#region 属性定义
+	/// <summary>获取当前语句的特性集合，在执行前完成配置。</summary>
+	FeatureCollection Features { get; }
+
 	/// <summary>获取语句对应的主表。</summary>
 	TableIdentifier Table { get; }
 

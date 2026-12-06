@@ -25,6 +25,7 @@ public interface IDataEntityPropertyFunctionBuilder
 	#region 公共属性
 	string Name { get; }
 	#endregion
+
 	#region 公共方法
 	DataEntityPropertyFunction Build(params string[] arguments);
 	#endregion

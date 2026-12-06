@@ -434,10 +434,10 @@
 			</xs:annotation>
 		</xs:attribute>
 
-		<xs:attribute name="immutable" type="xs:boolean" use="optional" default="true">
+		<xs:attribute name="immutable" type="xs:boolean" use="optional" default="false">
 			<xs:annotation>
-				<xs:documentation xml:lang="zh">是否为不可变属性，默认为真(不可变)。不可变属性只能在新增操作中设置其值，不支持更改操作。</xs:documentation>
-				<xs:documentation xml:lang="en">Indicates whether the property is immutable. Defaults to true (immutable). An immutable property can only be set during insert operations and cannot be updated.</xs:documentation>
+				<xs:documentation xml:lang="zh">是否为不可变导航属性，默认为假。不可变导航属性只支持读取，不支持通过该导航新增、更新、增改或删除关联记录。</xs:documentation>
+				<xs:documentation xml:lang="en">Indicates whether the navigation property is immutable. Defaults to false. An immutable navigation allows reads only; inserting, updating, upserting, or deleting associated records through it is prohibited.</xs:documentation>
 			</xs:annotation>
 		</xs:attribute>
 	</xs:complexType>
@@ -461,20 +461,12 @@
 	</xs:simpleType>
 
 	<xs:simpleType name="ComplexPropertyBehaviors">
-		<xs:restriction base="xs:string">
-			<xs:enumeration value="none">
-				<xs:annotation>
-					<xs:documentation xml:lang="zh">无</xs:documentation>
-					<xs:documentation xml:lang="en">None.</xs:documentation>
-				</xs:annotation>
-			</xs:enumeration>
-
-			<xs:enumeration value="principal">
-				<xs:annotation>
-					<xs:documentation xml:lang="zh">主表(主实体)</xs:documentation>
-					<xs:documentation xml:lang="en">Principal table (principal entity).</xs:documentation>
-				</xs:annotation>
-			</xs:enumeration>
+		<xs:annotation>
+			<xs:documentation xml:lang="zh">逗号分隔的导航行为：none 无；principal 主表；restricts 当前实体存在引用时禁止删除关联目标，适用于直接删除和级联删除。</xs:documentation>
+			<xs:documentation xml:lang="en">Comma-separated navigation behaviors: none; principal table; restricts prevents direct or cascading deletion of the target while referring records exist.</xs:documentation>
+		</xs:annotation>
+		<xs:restriction base="xs:token">
+			<xs:pattern value="(none|principal|restricts)(\s*,\s*(none|principal|restricts))*" />
 		</xs:restriction>
 	</xs:simpleType>
 

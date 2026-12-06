@@ -50,6 +50,7 @@ public abstract class StatementBase : Expression, IStatementBase
 	#endregion
 
 	#region 公共属性
+	public FeatureCollection Features { get; } = new();
 	public TableIdentifier Table { get; protected set; }
 	public IDataEntity Entity => this.Table?.Entity;
 	public StatementSlotCollection Slots { get; }

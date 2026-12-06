@@ -93,12 +93,20 @@ sorting ::= "(" { ["~"|"-"|"+"]identifier } [,...n] ")"
 
 - 保持「`SchemaParserBase`（通用文本解析）→ `SchemaParser`（元数据解析）→ 语句构建器（SQL 生成）」的分层，不要把元数据逻辑下沉到基类。
 - 状态机位于 `SchemaParserBase.StateContext`（包括普通成员、点路径、排除、限量与排序状态），重构词法或语法时先跑 `Zongsoft.Core/test/unit/Data/SchemaTest.cs` 中的回归用例。
-- 已确认的 XSD 与加载器差异（重构时统一）：`complexProperty` 的 `immutable` XSD 缺省 `true`、加载器缺省 `false`；`command` 的 `mutability` XSD 缺省 `none`、加载器缺省 `Delete|Insert|Update`。
+- `complexProperty` 的 `immutable` 在 XSD 和加载器中均缺省为 `false`。`command` 的 `mutability` 仍存在定义差异：XSD 缺省 `none`，加载器缺省 `Delete|Insert|Update`。
 - 通配符只展开映射中的简单属性，不自动枚举模型计算成员，也不要在解析后的 Schema 中保留 `*` 来源。
 - `Schema.Text` 保留原始表达式，`Schema.ToString()` 输出当前成员树的规范化花括号文本；空的映射导航输出 `{}` 以避免再次解析时被当作裸导航自动展开。
 - `SchemaMember.Ignored` 是唯一的持久化判别属性，由 `Property == null` 推导；不要再引入与它重叠的成员种类枚举。
 - 派生解析器的 `OnUnrecognized` 只负责返回特殊绑定的模型字段或属性，不应直接生成 SQL；派生类不处理时由默认反射逻辑继续查找。
 - 模式解析属于高频路径（每次数据访问都解析），缓存或编译模式时应评估 `SchemaParserBase` 的状态机分配。
+
+## 删除引用检查
+
+- DeleteStatementBuilder 按显式 Schema 准备级联删除，并在两种多表能力分支之前检查整个导航树的 immutable；完整构建后输出一个 StatementGroup，组内保留原语句顺序。DeleteStatement 在构造时注册私有嵌套 RestrictionFeature，由通用 DataExecutorUtility 驱动；DataProvider 不判断删除类型。
+- DeleteStatement.RestrictionFeature 在每个执行单元中按当前 Mapping.Entities 建立一次临时反向索引，检查声明该特性的每个 DeleteStatement.Tables 中的目标（包括从属语句）。检查复用该删除语句的 From、Where、参数和插槽，并按关联 links 与两端 constraints 生成 EXISTS 查询；使用映射的实际表名、字段名及复合关联键。不得退化为逐主键调用公开 ExistsAsync，也不应用引用实体的数据服务筛选或校验器。
+- 检查使用当前删除的写入会话和事务，关联各端须可由该数据源查询。所有检查先于第一条删除，待级联删除的引用记录仍会阻止目标删除；Schema、SuppressValidator 和导航 immutable 不关闭 Restricts。命名 SQL、Import 或数据库外部写入不由该检查拦截。
+- 引用存在时抛出 DataConstraintException(ForeignKey)，Principal 为待删表，Foreigner 为引用表，直接锚点字段使用物理列名，多级锚点保留属性路径，Name 为引用实体限定名加导航名。批量检查不承诺返回单条冲突键值。数据库执行失败沿用驱动错误传播及会话回滚；外层事务的终结由其调用者负责。
+- 不为此提高隔离级别、加锁或增加新增/更新/导入的引用存在性检查。数据库外键及事务负责并发一致性和原子性；Restricts 用于复用应用层删除规则。
 
 ## 驱动与语句扩展点
 
@@ -112,6 +120,15 @@ sorting ::= "(" { ["~"|"-"|"+"]identifier } [,...n] ")"
 - 保持 `IStatementSlotEvaluator` 只负责评估单个 `StatementSlot`。`StatementSlotter` 是静态协调类，它通过 `context.Source.Driver.Slotter` 获取当前评估器并替换命令文本中的插槽。
 
 在 `DataDriverBase` 中通过 `CreateBinder()`、`CreateSlotter()`、`CreateVisitor()` 和 `CreateImporter()` 提供驱动实现。除非需求确实具有通用语义，否则优先重写这些工厂或对应实现类。
+
+## 语句执行特性
+
+- IStatementBase.Features 保存语句特性，StatementBase 提供独立集合，不继承驱动或数据源的特性。构建器在执行开始前完成注册及语句树组装，执行期间不得修改特性或语句树结构。
+- DataExecutorUtility.ExecuteAsync 是特性协调入口，DataProvider 对构建器逐项输出调用它；普通操作保持流式处理。StatementGroup 将已准备的多条语句声明为一个执行单元，嵌套分组和从属语句参与同一单元的特性发现。分组不生成 SQL、不引入事务，不提前枚举其它执行单元。
+- 按深度优先、组内顺序发现 IStatementExecutionFeature，以实例引用合并声明语句，每个实例在单元内各回调一次。先按发现顺序等待全部 OnExecutingAsync，再执行实际语句，成功后按相反顺序等待 OnExecutedAsync。回调接收只读声明列表，并非实际执行列表；从属语句的继续条件仍由原执行器决定。
+- 同一契约注册多个独立特性时使用 StatementExecutionFeature，执行前顺序调用、成功后逆序调用；不得重复 Set 覆盖已有必要特性。组合内部按给定实例顺序调用，不对嵌套组合去重。
+- OnExecutedAsync 表示整个执行单元的执行器成功返回，不表示事务提交、延迟查询枚举结束或每条计划语句都执行过。失败或取消直接传播且停止后续回调，成功回调不是 finally；资源由创建方通过作用域释放。实例可并发共享，操作状态保留在调用局部。
+- IDataExecutor 负责实际语句和条件性从属执行，不再次驱动特性。直接使用执行器扩展时，需要特性则从 DataExecutorUtility.ExecuteAsync 进入；已被外层单元发现的从属语句不重复进入协调入口。新增及增改的独立 SequenceRetriever 作为独立单元协调。延迟查询中的实际读取与从属填充仍由查询结果枚举控制。
 
 ## 验证、绑定与导入字段
 
@@ -320,8 +337,8 @@ rg --files Zongsoft.Data/drivers | rg -- "-pod\.yaml$|Tests\.csproj$"
 - `port` 通常命名目标实体。
 - `port="JoinEntity:TargetNavigation"` 表示通过中间实体路由到该实体上的导航/属性。
 - `multiplicity` 默认为 `?`（零或一）。使用 `!` 表示恰好一个，使用 `*` 表示集合。
-- 复合属性 `immutable` 的默认值存在已知不一致：`Zongsoft.Data.xsd` 声明的缺省值为 `true`，但映射加载器 `MetadataFileResolver` 实际按 `false`（可写）处理。因此**不要依赖缺省值**，需要可写集合时显式写 `immutable="false"`，只读关联显式写 `immutable="true"`；重构时应统一 XSD 与加载器。
-- `behaviors="principal"` 标记目标为主控端；明细或子类型记录指向其所有者时常见。
+- 复合属性 `immutable` 缺省为 `false`；`true` 表示只读导航，禁止通过该导航新增、更新、增改和删除关联记录。实体自身的不可变性也适用于级联删除目标。
+- `behaviors="principal"` 标记目标为主控端，参与单表级联删除语句的组织；它不自动开启级联更新或删除。`restricts` 表示当前实体存在匹配引用时，禁止直接或级联删除目标；多个标志使用逗号分隔，如 `principal,restricts`。
 
 链接把目标端口连接到当前实体锚点：
 

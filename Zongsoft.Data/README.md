@@ -77,6 +77,26 @@ The example assumes existing `IDataDriver` and `IDataSource` instances named `dr
 
 `FeatureCollection.Count` and enumeration include local registrations only. Each enumerated entry pairs a contract type with its instance. Use `Set<TFeature>` to register, replace or remove a local feature.
 
+### Statement Execution Features
+
+Statements declare features through `IStatementBase.Features`; deriving from `StatementBase` provides an independent collection. Execution features implement `IStatementExecutionFeature`, with `OnExecutingAsync` and `OnExecutedAsync`. Complete feature registration and statement-tree construction before execution starts.
+
+Use a composite to preserve an existing execution feature when extending a statement:
+
+```csharp
+var existing = statement.Features.Get<IStatementExecutionFeature>();
+statement.Features.Set<IStatementExecutionFeature>(existing == null ? feature :
+	new StatementExecutionFeature(existing, feature));
+```
+
+Here, `statement` is the statement to execute and `feature` is the additional execution feature. Registration uses the contract type: repeated calls to `Set<IStatementExecutionFeature>` replace the previous instance.
+
+An ordinary statement and its planned subordinate statements form one execution unit. Builders can return `new StatementGroup(statements)` to combine multiple statements into a unit. All before-execution callbacks complete before any statement in that unit executes; success callbacks run in reverse order. Each registered feature instance runs once per unit and receives the statements declaring it. This list is not a record of executed statements: executors still control whether subordinate statements continue. Delete builders return a group so every reference check precedes the first deletion.
+
+`OnExecutedAsync` means that the unit's executors returned successfully, not that a transaction committed or a deferred query finished enumeration. Failures, cancellation and callback exceptions stop subsequent work. Do not use this callback to guarantee resource disposal. Feature instances may be shared concurrently and must not retain mutable operation state.
+
+Data-access operations apply these features automatically. To apply features when executing statements manually, use `DataExecutorUtility.ExecuteAsync(context, statement, executor, cancellation)`; calling `IDataExecutor.ExecuteAsync` directly performs execution only. Custom executors receive actual statements. Groups generate no SQL and establish no transactions. Extensions implementing `IStatementBase` directly must provide `Features`; extensions consuming delete-builder output directly must handle `StatementGroup`.
+
 <a name="plugin-quickstart"></a>
 ## A Real Plugin Workflow: Discussions
 
@@ -799,6 +819,27 @@ await this.DataAccess.DeleteAsync<Post>(
 );
 ```
 
+
+#### Restricting deletion of referenced records
+
+Declare `behaviors="restricts"` on the referencing entity's navigation to its target:
+
+```xml
+<entity name="QuoteRecord" table="Futures_Quote">
+	<property name="ContractId" type="uint" nullable="false" />
+	<complexProperty name="Contract" port="Contract" immutable="true" behaviors="restricts">
+		<link port="ContractId" />
+	</complexProperty>
+</entity>
+```
+
+Place this declaration in the same mapping container as Contract. Existing quote records prevent both direct and cascading deletion of their contract. The engine throws `DataConstraintException` with `Kind = ForeignKey`, identifying the target table, referencing table, and related columns or navigation anchor paths. A batch does not supply an individual conflicting key value. Any referenced target causes the entire delete operation to be rejected. Including the referencing records in the same schema does not bypass the restriction; delete those records in a separate operation first.
+
+Combine behaviors with commas, for example `principal,restricts`. `principal` retains its principal-side meaning and does not automatically enable cascading updates or deletions. The delete schema explicitly selects cascade navigations; all child records matching each association are deleted. Omitted navigations do not cascade automatically.
+
+Navigation `immutable` defaults to `false`. When true, it permits reads only and prohibits inserts, updates, upserts, and deletions through that navigation. It can still declare `restricts`. Immutable entities allow reads and inserts but prohibit updates, upserts, and deletions, including deletion as a cascade target.
+
+Reference checks use the current delete's writable data source; both sides must be queryable there. This capability reuses application deletion rules. It does not validate references on insert, update, or import, and does not intercept named SQL commands. Database foreign keys and transactions remain responsible for concurrent consistency and atomicity. Execution failures propagate through the existing exception mechanism.
 
 <a name="usage-insert"></a>
 ### Insert operation

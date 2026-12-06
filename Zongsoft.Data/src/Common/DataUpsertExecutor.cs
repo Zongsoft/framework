@@ -30,7 +30,7 @@ public class DataUpsertExecutor : DataMutateExecutor<UpsertStatement>
 	{
 		//执行获取新增后的自增型字段值
 		if(count > 0 && statement.SequenceRetriever != null)
-			await context.Provider.Executor.ExecuteAsync(context, statement.SequenceRetriever, cancellation);
+			await DataExecutorUtility.ExecuteAsync(context, statement.SequenceRetriever, context.Provider.Executor, cancellation).ConfigureAwait(false);
 
 		//调用基类同名方法
 		return await base.OnMutatedAsync(context, statement, count, cancellation);

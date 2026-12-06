@@ -28,17 +28,23 @@ namespace Zongsoft.Data.Common.Expressions;
 
 public class DeleteStatementBuilder : IStatementBuilder<DataDeleteContext>
 {
-	#region 常量定义
-	private const string TEMPORARY_ALIAS = "tmp";
-	#endregion
-
 	#region 构建方法
-	public IAsyncEnumerable<IStatementBase> BuildAsync(DataDeleteContext context, CancellationToken cancellation = default)
+	public async IAsyncEnumerable<IStatementBase> BuildAsync(DataDeleteContext context, [EnumeratorCancellation] CancellationToken cancellation = default)
 	{
-		if(context.Source.Features.Get<IMultitableFeature>()?.CanDelete == true)
-			return this.BuildSimplicityAsync(context, cancellation);
-		else
-			return this.BuildComplexityAsync(context, cancellation);
+		Validate(context.Entity, context.Schema.Members);
+
+		var statements = context.Source.Features.Get<IMultitableFeature>()?.CanDelete == true ?
+			this.BuildSimplicityAsync(context, cancellation) :
+			this.BuildComplexityAsync(context, cancellation);
+		var members = new List<IStatementBase>();
+
+		await foreach(var statement in statements.ConfigureAwait(false))
+		{
+			cancellation.ThrowIfCancellationRequested();
+			members.Add(statement);
+		}
+
+		yield return new StatementGroup(members);
 	}
 	#endregion
 
@@ -99,7 +105,7 @@ public class DeleteStatementBuilder : IStatementBuilder<DataDeleteContext>
 
 				var complex = (IDataEntityComplexProperty)member.Token.Property;
 
-				if(complex.Behaviors == DataEntityComplexPropertyBehaviors.Principal)
+				if((complex.Behaviors & DataEntityComplexPropertyBehaviors.Principal) != 0)
 				{
 					masters ??= [];
 					masters.AddRange(BuildSlave(context.Aliaser, statement, member));
@@ -128,6 +134,38 @@ public class DeleteStatementBuilder : IStatementBuilder<DataDeleteContext>
 	#endregion
 
 	#region 私有方法
+	private static void Validate(IDataEntity entity, IEnumerable<SchemaMember> members)
+	{
+		if(entity.Immutable)
+			throw new DataException(string.Format(Properties.Resources.DataEntity_Immutable_Message, entity.Name, DataAccessMethod.Delete));
+
+		if(members == null)
+			return;
+
+		foreach(var member in members)
+		{
+			if(member.Ignored || member.Token.Property.IsSimplex)
+				continue;
+
+			if(member.Token.Property.Immutable)
+				throw new DataException(string.Format(Properties.Resources.DeleteStatement_ImmutableProperty_Message, member.FullPath));
+
+			var complex = (IDataEntityComplexProperty)member.Token.Property;
+			var foreign = complex.Foreign;
+
+			while(complex.ForeignProperty is IDataEntityComplexProperty next)
+			{
+				if(next.Immutable)
+					throw new DataException(string.Format(Properties.Resources.DeleteStatement_ImmutableProperty_Message, member.FullPath));
+
+				complex = next;
+				foreign = complex.Foreign;
+			}
+
+			Validate(foreign, member.Children);
+		}
+	}
+
 	private void BuildReturning(DataDeleteContext context, DeleteStatement statement)
 	{
 		if(!DataReturning.TryGet(context, out var columns))
@@ -154,46 +192,40 @@ public class DeleteStatementBuilder : IStatementBuilder<DataDeleteContext>
 		var statement = new DeleteStatement(complex.Foreign, aliaser.Generate());
 		var reference = master.Table;
 
-		if(complex.Links.Length == 1)
+		var select = new SelectStatement(reference);
+		for(int i = 1; i < master.From.Count; i++)
+			select.From.Add(master.From[i]);
+		select.Select.Members.Add(Expression.Constant(1));
+		var where = ConditionExpression.And(master.Where);
+
+		foreach(var link in complex.Links)
 		{
-			var select = new SelectStatement(reference)
-			{
-				Where = master.Where
-			};
+			ISource source = reference;
+			string path = null;
 
-			if(master.Tables.Count > 1)
+			foreach(var anchor in link.GetAnchors())
 			{
-				for(int i = 1; i < master.Tables.Count; i++)
-					select.From.Add(master.Tables[i]);
+				if(anchor is IDataEntityComplexProperty navigation)
+				{
+					path = path == null ? navigation.Name : $"{path}.{navigation.Name}";
+					source = select.Join(aliaser, source, navigation, path);
+				}
+				else
+					where.Add(Expression.Equal(statement.Table.CreateField(link.ForeignKey), source.CreateField(anchor)));
 			}
-
-			select.Select.Members.Add(reference.CreateField(complex.Links[0].GetAnchors().Last()));
-			statement.Where = Expression.In(statement.Table.CreateField(complex.Links[0].Foreign), select);
 		}
-		else
+
+		if(complex.HasConstraints())
 		{
-			var join = new JoinClause(aliaser.Generate(TEMPORARY_ALIAS), reference, JoinType.Inner);
-
-			foreach(var link in complex.Links)
+			foreach(var constraint in complex.Constraints)
 			{
-				var anchor = link.GetAnchors().Last();
-
-				join.Conditions.Add(
-					Expression.Equal(
-						statement.Table.CreateField(link.Foreign),
-						reference.CreateField(anchor.Name)));
+				var table = constraint.Actor == DataAssociationConstraintActor.Principal ? reference : statement.Table;
+				where.Add(Expression.Equal(table.CreateField(table.Entity.Properties[constraint.Name]), complex.GetConstraintValue(constraint)));
 			}
-
-			statement.From.Add(join);
-
-			if(master.From.Count > 1)
-			{
-				for(int i = 1; i < master.From.Count; i++)
-					statement.From.Add(master.From[i]);
-			}
-
-			statement.Where = master.Where;
 		}
+
+		select.Where = where;
+		statement.Where = Expression.Exists(select);
 
 		foreach(var parameter in master.Parameters)
 			statement.Parameters.Add(parameter);

@@ -27,4 +27,7 @@ public enum DataEntityComplexPropertyBehaviors
 
 	/// <summary>主表</summary>
 	Principal = 1,
+
+	/// <summary>存在当前实体的引用记录时，禁止直接或级联删除关联目标。</summary>
+	Restricts = 2,
 }

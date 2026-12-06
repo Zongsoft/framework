@@ -230,12 +230,12 @@ public class JoinClause : ISource
 				if(constraint.Actor == DataAssociationConstraintActor.Principal)
 					joining.Conditions.Add(
 						Expression.Equal(
-							source.CreateField(constraint.Name),
+							source.CreateField(complex.Entity.Properties[constraint.Name]),
 							complex.GetConstraintValue(constraint)));
 				else
 					joining.Conditions.Add(
 						Expression.Equal(
-							target.CreateField(constraint.Name),
+							target.CreateField(complex.Foreign.Properties[constraint.Name]),
 							complex.GetConstraintValue(constraint)));
 			}
 		}
@@ -243,14 +243,15 @@ public class JoinClause : ISource
 		foreach(var link in complex.Links)
 		{
 			var anchors = link.GetAnchors();
+			var anchorSource = source;
 
 			foreach(var anchor in anchors)
 			{
 				if(anchor.IsComplex)
 				{
-					foreach(var join in Create(source, (IDataEntityComplexProperty)anchor, null, targetFinder, targetCreator))
+					foreach(var join in Create(anchorSource, (IDataEntityComplexProperty)anchor, null, targetFinder, targetCreator))
 					{
-						source = join;
+						anchorSource = join;
 						yield return join;
 					}
 				}
@@ -258,8 +259,8 @@ public class JoinClause : ISource
 				{
 					joining.Conditions.Add(
 						Expression.Equal(
-							target.CreateField(link.Foreign),
-							source.CreateField(anchor.Name)));
+							target.CreateField(link.ForeignKey),
+							anchorSource.CreateField(anchor)));
 				}
 			}
 		}

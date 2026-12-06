@@ -1,0 +1,78 @@
+using System;
+using System.IO;
+using System.Xml;
+
+using Zongsoft.Data.Metadata;
+using Zongsoft.Data.Metadata.Profiles;
+
+namespace Zongsoft.Data.Tests;
+
+public class MetadataBehaviorsTest
+{
+	[Theory]
+	[InlineData(null, DataEntityComplexPropertyBehaviors.None)]
+	[InlineData("none", DataEntityComplexPropertyBehaviors.None)]
+	[InlineData("principal", DataEntityComplexPropertyBehaviors.Principal)]
+	[InlineData("restricts", DataEntityComplexPropertyBehaviors.Restricts)]
+	[InlineData("principal, restricts", DataEntityComplexPropertyBehaviors.Principal | DataEntityComplexPropertyBehaviors.Restricts)]
+	[InlineData("RESTRICTS, Principal", DataEntityComplexPropertyBehaviors.Principal | DataEntityComplexPropertyBehaviors.Restricts)]
+	public void LoadBehaviors(string value, DataEntityComplexPropertyBehaviors expected)
+	{
+		using var reader = new StringReader(GetMapping(value));
+		var mapping = MetadataFile.Load(reader);
+		var property = Assert.IsAssignableFrom<IDataEntityComplexProperty>(mapping.Entities["Child"].Properties["Parent"]);
+		Assert.Equal(expected, property.Behaviors);
+		Assert.False(property.Immutable);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("2")]
+	[InlineData("unknown")]
+	[InlineData("principal,")]
+	[InlineData("principal|restricts")]
+	public void RejectInvalidBehaviors(string value)
+	{
+		using var reader = new StringReader(GetMapping(value));
+		Assert.Throws<MetadataFileException>(() => MetadataFile.Load(reader));
+	}
+
+	[Theory]
+	[InlineData(null)]
+	[InlineData("none")]
+	[InlineData("principal")]
+	[InlineData("restricts")]
+	[InlineData("principal, restricts")]
+	public void SchemaAcceptsBehaviorsAndUsesRuntimeImmutableDefault(string value)
+	{
+		var settings = new XmlReaderSettings { ValidationType = ValidationType.Schema };
+		settings.Schemas.Add("http://schemas.zongsoft.com/data", Path.GetFullPath("../../../../Zongsoft.Data.xsd", AppContext.BaseDirectory));
+		using var text = new StringReader(GetMapping(value));
+		using var reader = XmlReader.Create(text, settings);
+		var found = false;
+
+		while(reader.Read())
+		{
+			if(reader.NodeType == XmlNodeType.Element && reader.LocalName == "complexProperty")
+			{
+				Assert.Equal("false", reader.GetAttribute("immutable"));
+				found = true;
+			}
+		}
+
+		Assert.True(found);
+	}
+
+	private static string GetMapping(string behaviors) => $$"""
+		<schema xmlns="http://schemas.zongsoft.com/data">
+			<container name="">
+				<entity name="Child">
+					<property name="ParentId" type="int" />
+					<complexProperty name="Parent" port="Parent" {{(behaviors == null ? "" : $"behaviors=\"{behaviors}\"")}}>
+						<link port="Id" anchor="ParentId" />
+					</complexProperty>
+				</entity>
+			</container>
+		</schema>
+		""";
+}

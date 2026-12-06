@@ -269,7 +269,7 @@ public class MetadataFileResolver
 						GetAttributeValue(reader, XML_IMMUTABLE_ATTRIBUTE, false))
 					{
 						Hint = GetAttributeValue<string>(reader, XML_HINT_ATTRIBUTE),
-						Behaviors = GetAttributeValue(reader, XML_BEHAVIORS_ATTRIBUTE, DataEntityComplexPropertyBehaviors.None),
+						Behaviors = GetAttributeValue(reader, XML_BEHAVIORS_ATTRIBUTE, GetBehaviors),
 					};
 
 					var multiplicity = reader.GetAttribute(XML_MULTIPLICITY_ATTRIBUTE);
@@ -530,6 +530,26 @@ public class MetadataFileResolver
 			else
 				throw new MetadataFileException(string.Format(Properties.Resources.MetadataFile_UnrecognizedElement_Message, elementName, filePath));
 		}
+	}
+
+	private static DataEntityComplexPropertyBehaviors GetBehaviors(string value)
+	{
+		if(value == null)
+			return DataEntityComplexPropertyBehaviors.None;
+
+		var behaviors = DataEntityComplexPropertyBehaviors.None;
+		foreach(var part in value.Split(','))
+		{
+			behaviors |= part.Trim().ToLowerInvariant() switch
+			{
+				"none" => DataEntityComplexPropertyBehaviors.None,
+				"principal" => DataEntityComplexPropertyBehaviors.Principal,
+				"restricts" => DataEntityComplexPropertyBehaviors.Restricts,
+				_ => throw new MetadataFileException(string.Format(Properties.Resources.MetadataFile_InvalidAttributeValue_Message, value, XML_BEHAVIORS_ATTRIBUTE, XML_COMPLEXPROPERTY_ELEMENT)),
+			};
+		}
+
+		return behaviors;
 	}
 
 	private static NameTable CreateXmlNameTable()

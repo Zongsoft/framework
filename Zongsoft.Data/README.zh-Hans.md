@@ -77,6 +77,26 @@ var canDeleteMultiple = source.Features.Get<IMultitableFeature>()?.CanDelete ?? 
 
 `FeatureCollection` 的 `Count` 和枚举只包含本地注册；枚举项为契约类型与实例的键值对。注册、替换和移除统一使用 `Set<TFeature>`。
 
+### 语句执行特性
+
+语句通过 `IStatementBase.Features` 声明特性，继承 `StatementBase` 即可获得独立集合。执行特性实现 `IStatementExecutionFeature`，包含 `OnExecutingAsync` 与 `OnExecutedAsync`。构建器应在输出语句前完成注册和语句树组装，执行期间不再修改。
+
+多个特性使用组合实例保存；扩展已有语句时保留其原有特性：
+
+```csharp
+var existing = statement.Features.Get<IStatementExecutionFeature>();
+statement.Features.Set<IStatementExecutionFeature>(existing == null ? feature :
+	new StatementExecutionFeature(existing, feature));
+```
+
+其中 `statement` 是待执行语句，`feature` 是新增的执行特性。集合按契约类型注册，连续调用 `Set<IStatementExecutionFeature>` 会替换此前的实例。
+
+一个普通语句及其计划中的从属语句组成一个执行单元；构建器也可输出 `new StatementGroup(statements)`，将多条语句组成同一单元。所有执行前回调完成后才开始执行该单元，成功回调逆序执行。同一注册实例在单元内只调用一次，接收声明它的语句列表；该列表不表示每条语句实际执行过，从属执行条件保持由执行器决定。删除构建器输出语句组，因此所有引用检查都先于第一条删除。
+
+`OnExecutedAsync` 只表示单元内执行器成功返回，不表示事务提交或延迟查询枚举结束。失败、取消及回调异常会停止后续处理；此回调不能用于保证资源释放。特性实例可能被并发共享，不得保存单次操作的可变状态。
+
+通过数据访问接口操作时自动应用这些特性。手工执行语句且需要应用特性时，调用 `DataExecutorUtility.ExecuteAsync(context, statement, executor, cancellation)`；直接调用 `IDataExecutor.ExecuteAsync` 只负责实际执行。自定义执行器收到实际语句，分组本身不生成 SQL、不建立事务。直接实现 `IStatementBase` 的扩展需提供 `Features`；直接消费删除构建结果的扩展需处理 `StatementGroup`。
+
 <a name="plugin-quickstart"></a>
 ## 真实插件用例：Discussions
 
@@ -801,6 +821,27 @@ await this.DataAccess.DeleteAsync<Post>(
 );
 ```
 
+
+#### 引用限制
+
+在引用方实体指向目标的导航上声明 `behaviors="restricts"`：
+
+```xml
+<entity name="QuoteRecord" table="Futures_Quote">
+	<property name="ContractId" type="uint" nullable="false" />
+	<complexProperty name="Contract" port="Contract" immutable="true" behaviors="restricts">
+		<link port="ContractId" />
+	</complexProperty>
+</entity>
+```
+
+此声明放在与 Contract 相同的映射容器中。只要存在引用该合约的行情记录，直接删除合约或经其他导航级联删除合约都会抛出 `DataConstraintException`，其 `Kind` 为 `ForeignKey`。错误包含目标表、引用表及关联字段或多级锚点路径；批量删除不提供单个冲突键值。整次删除中只要有一个目标被引用，就拒绝执行。即使 schema 同时包含这些引用记录，也不能绕过限制；可以先完成删除引用记录的独立操作，再删除目标。
+
+`behaviors` 支持逗号分隔的组合，例如 `principal,restricts`。`principal` 保持主控端标记的含义，不自动开启级联更新或删除。级联删除仍由 schema 显式指定，并删除符合关联条件的全部子记录；省略导航不会自动级联。
+
+导航的 `immutable` 默认是 `false`。设置为 `true` 后只能经此导航读取关联记录，不能新增、更新、增改或删除；它不妨碍该导航声明 `restricts`。不可变实体本身仍允许读取和新增，禁止更新、增改及删除，包括作为级联目标时。
+
+引用检查使用当前删除的写入数据源，关系两端须能在同一数据源中查询。此能力复用删除规则，不替代数据库外键与事务，不为新增、更新或导入执行引用存在性验证，也不拦截命名 SQL。并发一致性与原子性由数据库负责，执行失败通过现有异常机制返回调用方。
 
 <a name="usage-insert"></a>
 ### 新增操作

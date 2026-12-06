@@ -175,7 +175,7 @@ public class DataExecutorTest
 			await foreach(var statement in new DeleteStatementBuilder().BuildAsync(delete))
 				deletions.Add(statement);
 
-			Assert.Equal(supported, Assert.IsType<DeleteStatement>(Assert.Single(deletions)).Returning != null);
+			Assert.Equal(supported, Assert.IsType<DeleteStatement>(Assert.Single(Assert.IsType<StatementGroup>(Assert.Single(deletions)).Statements)).Returning != null);
 			Assert.Empty(driver.Commands);
 		}
 		finally { Mapping.Entities.Remove(entity.Name); }

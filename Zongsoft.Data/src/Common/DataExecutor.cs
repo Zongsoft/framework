@@ -59,6 +59,12 @@ public class DataExecutor : IDataExecutor
 		ArgumentNullException.ThrowIfNull(statement);
 		cancellation.ThrowIfCancellationRequested();
 
+		if(statement is StatementGroup)
+		{
+			await DataExecutorUtility.ExecuteCoreAsync(context, statement, this, cancellation).ConfigureAwait(false);
+			return;
+		}
+
 		var continued = statement switch
 		{
 			SelectStatement select => await this.GetExecutor(ref _select, this.CreateSelectExecutor).ExecuteAsync(context, select, cancellation),
