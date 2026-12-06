@@ -102,7 +102,7 @@ sorting ::= "(" { ["~"|"-"|"+"]identifier } [,...n] ")"
 
 ## 删除引用检查
 
-- DeleteStatementBuilder 按显式 Schema 准备级联删除，并在两种多表能力分支之前检查整个导航树的 immutable；完整构建后输出一个 StatementGroup，组内保留原语句顺序。DeleteStatement 在构造时注册私有嵌套 RestrictionFeature，由通用 DataExecutorUtility 驱动；DataProvider 不判断删除类型。
+- DeleteStatementBuilder 按显式 Schema 准备级联删除，并在两种多表能力分支之前检查整个导航树的 immutable；完整构建后输出一个 StatementGroup，组内保留原语句顺序。DeleteStatement 在构造时注册共享组合，依次应用 StatementExecutionFeature.Mutability.Delete 和私有嵌套 RestrictionFeature，由通用 DataExecutorUtility 驱动；DataProvider 不判断删除类型。
 - DeleteStatement.RestrictionFeature 在每个执行单元中按当前 Mapping.Entities 建立一次临时反向索引，检查声明该特性的每个 DeleteStatement.Tables 中的目标（包括从属语句）。检查复用该删除语句的 From、Where、参数和插槽，并按关联 links 与两端 constraints 生成 EXISTS 查询；使用映射的实际表名、字段名及复合关联键。不得退化为逐主键调用公开 ExistsAsync，也不应用引用实体的数据服务筛选或校验器。
 - 检查使用当前删除的写入会话和事务，关联各端须可由该数据源查询。所有检查先于第一条删除，待级联删除的引用记录仍会阻止目标删除；Schema、SuppressValidator 和导航 immutable 不关闭 Restricts。命名 SQL、Import 或数据库外部写入不由该检查拦截。
 - 引用存在时抛出 DataConstraintException(ForeignKey)，Principal 为待删表，Foreigner 为引用表，直接锚点字段使用物理列名，多级锚点保留属性路径，Name 为引用实体限定名加导航名。批量检查不承诺返回单条冲突键值。数据库执行失败沿用驱动错误传播及会话回滚；外层事务的终结由其调用者负责。
@@ -123,12 +123,16 @@ sorting ::= "(" { ["~"|"-"|"+"]identifier } [,...n] ")"
 
 ## 语句执行特性
 
-- IStatementBase.Features 保存语句特性，StatementBase 提供独立集合，不继承驱动或数据源的特性。构建器在执行开始前完成注册及语句树组装，执行期间不得修改特性或语句树结构。
+- IStatementBase.Features 保存语句特性，StatementBase 提供独立集合，不继承驱动或数据源的特性。构建器在执行开始前完成特性注册及参与当前单元检查的语句树组装，执行期间不得修改已经收集的特性声明。
 - DataExecutorUtility.ExecuteAsync 是特性协调入口，DataProvider 对构建器逐项输出调用它；普通操作保持流式处理。StatementGroup 将已准备的多条语句声明为一个执行单元，嵌套分组和从属语句参与同一单元的特性发现。分组不生成 SQL、不引入事务，不提前枚举其它执行单元。
+- DataExecutorUtility.Unwrap 只按顺序展开 StatementGroup 的成员及组后从属语句，供关联参数绑定和查询导航装配使用；关联更新经协调器展开分组后匹配目标键。不得在此递归展开普通语句的 Slaves，以免越过父子数据作用域和从属执行条件。
 - 按深度优先、组内顺序发现 IStatementExecutionFeature，以实例引用合并声明语句，每个实例在单元内各回调一次。先按发现顺序等待全部 OnExecutingAsync，再执行实际语句，成功后按相反顺序等待 OnExecutedAsync。回调接收只读声明列表，并非实际执行列表；从属语句的继续条件仍由原执行器决定。
 - 同一契约注册多个独立特性时使用 StatementExecutionFeature，执行前顺序调用、成功后逆序调用；不得重复 Set 覆盖已有必要特性。组合内部按给定实例顺序调用，不对嵌套组合去重。
 - OnExecutedAsync 表示整个执行单元的执行器成功返回，不表示事务提交、延迟查询枚举结束或每条计划语句都执行过。失败或取消直接传播且停止后续回调，成功回调不是 finally；资源由创建方通过作用域释放。实例可并发共享，操作状态保留在调用局部。
-- IDataExecutor 负责实际语句和条件性从属执行，不再次驱动特性。直接使用执行器扩展时，需要特性则从 DataExecutorUtility.ExecuteAsync 进入；已被外层单元发现的从属语句不重复进入协调入口。新增及增改的独立 SequenceRetriever 作为独立单元协调。延迟查询中的实际读取与从属填充仍由查询结果枚举控制。
+- DataExecutorUtility 统一驱动特性，DataExecutor 和 DataMutateExecutor 的公开入口委托该协调器；已准备的内置执行路径直接调用内部 ExecuteCoreAsync，保留执行器工厂和 OnExecuteAsync 虚方法。协调器直接返回写入回调的布尔结果，由调用方决定从属执行；不将回调包装成临时执行器。
+- 协调器以 AsyncLocal 保存当前调用链的上下文及已准备语句集合，以引用身份判断已准备声明，作用域只保存上下文、父级与语句集合，在 finally 中还原父级。回调和执行器必须等待所调度的工作完成；作用域不用于脱离当前调用的后台任务。不能将单次操作状态保存到共享特性或执行器。
+- 运行中追加的语句在实际进入协调器时建立独立嵌套单元，执行前检查不能追溯到已执行的父语句。DataMutateExecutor.SetLinkedParameters 生成的序号关联回写、DataUpdateExecutor 的关联从属执行及独立 SequenceRetriever 均走此入口；未被继续执行的动态语句不应用特性。自定义 IDataExecutor 自行调度动态语句时，也应通过 DataExecutorUtility.ExecuteAsync 进入。延迟查询中的实际读取与从属填充仍由查询结果枚举控制。
+- UpdateStatement、UpsertStatement、DeleteStatement 声明 StatementExecutionFeature.Mutability，以语句的实际操作及目标表检查实体 immutable；Update/Delete 检查 Tables 中全部写入目标。外层上下文的 Method/Entity 不代替目标判定。实体允许读取和新增，禁止更新、增改及删除；导航 immutable 的禁止写入规则由构建器检查。
 
 ## 验证、绑定与导入字段
 
@@ -144,7 +148,7 @@ DataAccess 的数据库执行重写、事件和过滤器只保留异步入口。
 
 DataProvider 对 IEnumerable 和 IAsyncEnumerable 批量新增/增改输入按最多 256 行准备一个类型化批次，逐批执行语句，共用同一上下文、会话和事务，全部完成后才提交。输入仅枚举一次，支持值类型装箱，批次等待传递取消令牌；分批流程结束或失败均还原上下文的原始输入。输入分批是 DataProvider 的私有执行逻辑；Utility.EnumerateAsync 统一枚举输入，值类型异步源通过 Core 的 Cast 适配，写入与 DataImporterBase.GetRecordsAsync 共用这一入口。
 
-DataMutateExecutor 根据实际语句的字段值和参数集合进一步分批，包括级联语句。StatementBatch 保留每行对应的值表达式、参数名和语句公共参数，逐批绑定对应的数据项，完成或异常退出后还原语句集合。序号回填和 RETURNING 只针对当前执行批次，总影响行数累加；从属语句在父语句各批次完成后继续执行。参数预算扣除公共参数，再按单行最大参数数计算；单行超过预算时拒绝执行。
+DataMutateExecutor 根据实际语句的字段值和参数集合进一步分批，包括级联语句。StatementBatch 保留每行对应的值表达式、参数名和语句公共参数，逐批绑定对应的数据项，完成或异常退出后还原语句集合。DataSelectExecutor 的新增/增改入口共用序号查询实现，保留各自受保护虚方法。DataMutateExecutor 使用同一读取循环收集返回行并回填序号，自己创建的输入枚举器在成功、失败或取消时释放，读取器仍由调用方释放。序号读取与回填发生在当前写入完成后、从属参数绑定之前；不使用单元成功回调替代这一时机。序号回填和 RETURNING 只针对当前执行批次，总影响行数累加；从属语句在父语句各批次完成后继续执行。参数预算扣除公共参数，再按单行最大参数数计算；单行超过预算时拒绝执行。
 
 SQL Server 的参数预算为 2098，预留 SqlClient 调用 sp_executesql 的两个参数；MySQL、PostgreSQL 为 65535，SQLite 为 32766。TDengine 每条语句处理一行，以当前行标签计算子表；重复输出同一语句时复用 Subtable 插槽。普通关系型插入使用多行 VALUES，忽略约束和增改仍使用各驱动的既有方言。DataImporterBase 的具体导入器负责其原生批量接口的有界缓存及事务限制。
 
@@ -154,7 +158,7 @@ SQL Server 的参数预算为 2098，预留 SqlClient 调用 sp_executesql 的�
 
 ### 写入返回值与关联更新
 
-DataProvider 的私有嵌套 DataExecutor 通过当前上下文的 `Source.Driver.Executor` 转发执行，每次根据实际数据源选择驱动；`DataProvider.Executor` 保留全局替换或装饰入口。`IDataDriver.Executor` 由 DataDriverBase 的 `CreateExecutor()` 创建，默认使用公共 DataExecutor.Instance。公共 DataExecutor 负责语句分派、通用命令执行与从属语句遍历，各类专用执行器通过受保护工厂延迟创建并安全共享。专用执行器返回的布尔值表示是否继续遍历从属语句；false 表示已处理或无需处理，不触发通用执行器回退。执行器不得保存单次操作的上下文、会话或语句状态。
+DataProvider 使用默认执行器时，直接将当前上下文的 `Source.Driver.Executor` 交给协调器；`DataProvider.Executor` 保留全局替换或装饰入口，其默认转发器用于手工调用及装饰器转发。`IDataDriver.Executor` 由 DataDriverBase 的 `CreateExecutor()` 创建，默认使用公共 DataExecutor.Instance。公共 DataExecutor 负责语句分派、通用命令执行与从属语句遍历，各类专用执行器通过受保护工厂延迟创建并安全共享。专用执行器返回的布尔值表示是否继续遍历从属语句；false 表示已处理或无需处理，不触发通用执行器回退。执行器不得保存单次操作的上下文、会话或语句状态。
 
 `Features` 目录及命名空间承载特性接口和实现。同一特性的接口与通用实现放在以实现类命名的同一个文件中，接口在前、实现在后；只有接口的特性保留独立文件。FeatureCollection 的 Get/Set 按精确契约类型管理共享实例，本地未注册时继承父集合，Set(null) 移除本地覆盖；集合只在初始化时配置，不负责释放实例。Count 和枚举仅包含本地注册，枚举项为契约类型与实例的键值对；所有注册变更统一通过 Set 完成，不改变父集合。集合不判断具体特性的能力，也不维护名称、版本或兼容描述。
 

@@ -58,71 +58,81 @@ public class DataUpdateExecutor : DataMutateExecutor<UpdateStatement>
 
 		try
 		{
+			var executor = new SlaveExecutor(this, statement);
 			foreach(var slave in statement.Slaves)
-			{
-				var link = statement.Links.Find(link => link.Statement == slave);
-				if(link == null)
-				{
-					await context.Provider.Executor.ExecuteAsync(context, slave, cancellation);
-					continue;
-				}
-
-				var update = link.Statement;
-				var where = update.Where;
-				var parameters = update.Parameters.ToArray();
-				var size = Math.Min(128, (900 - parameters.Length) / link.Fields.Count);
-
-				if(size <= 0)
-					throw new NotSupportedException();
-
-				try
-				{
-					var continued = false;
-					foreach(var keys in link.Keys.Chunk(size))
-					{
-						cancellation.ThrowIfCancellationRequested();
-						update.Parameters.Clear();
-						foreach(var parameter in parameters)
-							update.Parameters.Add(parameter);
-
-						var criteria = ConditionExpression.Or();
-						foreach(var key in keys)
-						{
-							var condition = ConditionExpression.And();
-							for(int i = 0; i < key.Length; i++)
-							{
-								var field = link.Fields[i].Value;
-								var parameter = Expression.Parameter(field, key[i]);
-								update.Parameters.Add(parameter);
-								condition.Add(Expression.Equal(field, parameter));
-							}
-
-							criteria.Add(condition);
-						}
-
-						update.Where = ConditionExpression.And(where, criteria);
-						continued |= await base.OnExecuteAsync(context, update, cancellation);
-					}
-
-					if(continued)
-						await this.ExecuteSlavesAsync(context, update, cancellation);
-				}
-				finally
-				{
-					update.Where = where;
-					update.Parameters.Clear();
-					foreach(var parameter in parameters)
-						update.Parameters.Add(parameter);
-
-					foreach(var child in update.Links)
-						child.Keys.Clear();
-				}
-			}
+				await DataExecutorUtility.ExecuteAsync(context, slave, executor, cancellation);
 		}
 		finally
 		{
 			context.Data = data;
 		}
+	}
+
+	private async ValueTask ExecuteSlaveAsync(IDataMutateContext context, UpdateStatement statement, IStatementBase slave, CancellationToken cancellation)
+	{
+		var link = statement.Links.Find(link => link.Statement == slave);
+		if(link == null)
+		{
+			await context.Provider.Executor.ExecuteAsync(context, slave, cancellation);
+			return;
+		}
+
+		var update = link.Statement;
+		var where = update.Where;
+		var parameters = update.Parameters.ToArray();
+		var size = Math.Min(128, (900 - parameters.Length) / link.Fields.Count);
+
+		if(size <= 0)
+			throw new NotSupportedException();
+
+		try
+		{
+			var continued = false;
+			foreach(var keys in link.Keys.Chunk(size))
+			{
+				cancellation.ThrowIfCancellationRequested();
+				update.Parameters.Clear();
+				foreach(var parameter in parameters)
+					update.Parameters.Add(parameter);
+
+				var criteria = ConditionExpression.Or();
+				foreach(var key in keys)
+				{
+					var condition = ConditionExpression.And();
+					for(int i = 0; i < key.Length; i++)
+					{
+						var field = link.Fields[i].Value;
+						var parameter = Expression.Parameter(field, key[i]);
+						update.Parameters.Add(parameter);
+						condition.Add(Expression.Equal(field, parameter));
+					}
+
+					criteria.Add(condition);
+				}
+
+				update.Where = ConditionExpression.And(where, criteria);
+				continued |= await base.OnExecuteAsync(context, update, cancellation);
+			}
+
+			if(continued)
+				await this.ExecuteSlavesAsync(context, update, cancellation);
+		}
+		finally
+		{
+			update.Where = where;
+			update.Parameters.Clear();
+			foreach(var parameter in parameters)
+				update.Parameters.Add(parameter);
+
+			foreach(var child in update.Links)
+				child.Keys.Clear();
+		}
+	}
+
+	private sealed class SlaveExecutor(DataUpdateExecutor owner, UpdateStatement statement) : IDataExecutor
+	{
+		public ValueTask ExecuteAsync(IDataAccessContext context, IStatementBase slave, CancellationToken cancellation) =>
+			owner.ExecuteSlaveAsync((IDataMutateContext)context, statement, slave, cancellation);
 	}
 
 	protected override async ValueTask<bool> OnMutatedAsync(IDataMutateContext context, UpdateStatement statement, DbDataReader reader, CancellationToken cancellation)

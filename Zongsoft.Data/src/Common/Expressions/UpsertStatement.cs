@@ -17,6 +17,7 @@
 using System;
 using System.Collections.Generic;
 
+using Zongsoft.Data.Features;
 using Zongsoft.Data.Metadata;
 
 namespace Zongsoft.Data.Common.Expressions;
@@ -30,6 +31,7 @@ public class UpsertStatement : MutateStatement, IBatchStatement
 		this.Values = new List<IExpression>();
 		this.Updation = new List<FieldValue>();
 		this.Options = new UpsertStatementOptions();
+		this.Features.Set<IStatementExecutionFeature>(StatementExecutionFeature.Mutability.Upsert);
 	}
 	#endregion
 

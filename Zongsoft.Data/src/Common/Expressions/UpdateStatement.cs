@@ -18,6 +18,8 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 
+using Zongsoft.Data.Features;
+
 namespace Zongsoft.Data.Common.Expressions;
 
 public class UpdateStatement : MutateStatement
@@ -28,6 +30,7 @@ public class UpdateStatement : MutateStatement
 		this.Tables = [this.Table];
 		this.Fields = [];
 		this.Links = [];
+		this.Features.Set<IStatementExecutionFeature>(StatementExecutionFeature.Mutability.Update);
 	}
 	#endregion
 

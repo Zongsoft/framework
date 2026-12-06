@@ -31,7 +31,7 @@ public class DeleteStatementBuilder : IStatementBuilder<DataDeleteContext>
 	#region 构建方法
 	public async IAsyncEnumerable<IStatementBase> BuildAsync(DataDeleteContext context, [EnumeratorCancellation] CancellationToken cancellation = default)
 	{
-		Validate(context.Entity, context.Schema.Members);
+		Validate(context.Schema.Members);
 
 		var statements = context.Source.Features.Get<IMultitableFeature>()?.CanDelete == true ?
 			this.BuildSimplicityAsync(context, cancellation) :
@@ -134,11 +134,8 @@ public class DeleteStatementBuilder : IStatementBuilder<DataDeleteContext>
 	#endregion
 
 	#region 私有方法
-	private static void Validate(IDataEntity entity, IEnumerable<SchemaMember> members)
+	private static void Validate(IEnumerable<SchemaMember> members)
 	{
-		if(entity.Immutable)
-			throw new DataException(string.Format(Properties.Resources.DataEntity_Immutable_Message, entity.Name, DataAccessMethod.Delete));
-
 		if(members == null)
 			return;
 
@@ -151,7 +148,6 @@ public class DeleteStatementBuilder : IStatementBuilder<DataDeleteContext>
 				throw new DataException(string.Format(Properties.Resources.DeleteStatement_ImmutableProperty_Message, member.FullPath));
 
 			var complex = (IDataEntityComplexProperty)member.Token.Property;
-			var foreign = complex.Foreign;
 
 			while(complex.ForeignProperty is IDataEntityComplexProperty next)
 			{
@@ -159,10 +155,9 @@ public class DeleteStatementBuilder : IStatementBuilder<DataDeleteContext>
 					throw new DataException(string.Format(Properties.Resources.DeleteStatement_ImmutableProperty_Message, member.FullPath));
 
 				complex = next;
-				foreign = complex.Foreign;
 			}
 
-			Validate(foreign, member.Children);
+			Validate(member.Children);
 		}
 	}
 

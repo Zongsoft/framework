@@ -32,19 +32,19 @@ namespace Zongsoft.Data.Common;
 public abstract class DataMutateExecutor<TStatement> : IDataExecutor<TStatement> where TStatement : IMutateStatement
 {
 	#region 异步执行
-	public ValueTask<bool> ExecuteAsync(IDataAccessContext context, TStatement statement, CancellationToken cancellation)
+	public ValueTask<bool> ExecuteAsync(IDataAccessContext context, TStatement statement, CancellationToken cancellation) =>
+		DataExecutorUtility.ExecuteAsync(context, statement, token => this.ExecuteCoreAsync(context, statement, token), cancellation);
+
+	internal ValueTask<bool> ExecuteCoreAsync(IDataAccessContext context, TStatement statement, CancellationToken cancellation)
 	{
-		if(context is IDataMutateContext ctx)
-			return this.OnExecuteAsync(ctx, statement, cancellation);
+		if(context is IDataMutateContext mutation)
+			return this.OnExecuteAsync(mutation, statement, cancellation);
 
 		throw new DataException(string.Format(Properties.Resources.DataExecutor_UnsupportedContext_Message, this.GetType().Name, context.GetType().Name));
 	}
 
 	protected virtual async ValueTask<bool> OnExecuteAsync(IDataMutateContext context, TStatement statement, CancellationToken cancellation)
 	{
-		if(context.Method != DataAccessMethod.Insert && context.Entity.Immutable)
-			throw new DataException(string.Format(Properties.Resources.DataEntity_Immutable_Message, context.Entity.Name, context.Method));
-
 		var data = context.Data;
 
 		if(statement.Schema != null)
@@ -86,104 +86,39 @@ public abstract class DataMutateExecutor<TStatement> : IDataExecutor<TStatement>
 
 	protected virtual async ValueTask<bool> OnMutatedAsync(IDataMutateContext context, TStatement statement, DbDataReader reader, CancellationToken cancellation)
 	{
-		SequenceToken[] sequences;
-
-		switch(context)
+		var schema = context switch
 		{
-			case DataDeleteContext deletion:
-				if(DataReturning.TryGet(context, out _))
-				{
-					while(await reader.ReadAsync(cancellation))
-					{
-						cancellation.ThrowIfCancellationRequested();
-						this.Populate(context, statement, reader);
-					}
-				}
-				break;
-			case DataInsertContext insertion:
-				sequences = GetSequences(insertion.Schema)
-					.Select(member => new SequenceToken(member, reader.GetOrdinal(member.Name)))
-					.ToArray();
+			DataInsertContext insertion => insertion.Schema,
+			DataUpsertContext upsertion => upsertion.Schema,
+			_ => null,
+		};
+		var sequences = schema == null ? [] : GetSequences(schema)
+			.Select(member => new SequenceToken(member, reader.GetOrdinal(member.Name)))
+			.ToArray();
+		var returning = DataReturning.TryGet(context, out _);
 
-				if(DataReturning.TryGet(context, out _))
-				{
-					var enumerator = Utility.IsMultiple(context.Data, out var enumerable) ? enumerable.GetEnumerator() : null;
+		if(returning || sequences.Length > 0)
+		{
+			var enumerator = sequences.Length > 0 && Utility.IsMultiple(context.Data, out var enumerable) ? enumerable.GetEnumerator() : null;
 
-					while(await reader.ReadAsync(cancellation))
-					{
-						cancellation.ThrowIfCancellationRequested();
+			try
+			{
+				while(await reader.ReadAsync(cancellation))
+				{
+					cancellation.ThrowIfCancellationRequested();
+					if(returning)
 						this.Populate(context, statement, reader);
 
-						if(sequences.Length > 0)
-						{
-							var current = enumerator != null && enumerator.MoveNext() ? enumerator.Current : context.Data;
-
-							foreach(var sequence in sequences)
-								sequence.Member.Token.SetValue(ref current, reader.GetValue(sequence.Ordinal));
-						}
-					}
-				}
-				else if(sequences.Length > 0)
-				{
-					var enumerator = Utility.IsMultiple(context.Data, out var enumerable) ? enumerable.GetEnumerator() : null;
-
-					while(await reader.ReadAsync(cancellation))
+					if(sequences.Length > 0)
 					{
-						cancellation.ThrowIfCancellationRequested();
 						var current = enumerator != null && enumerator.MoveNext() ? enumerator.Current : context.Data;
 
 						foreach(var sequence in sequences)
 							sequence.Member.Token.SetValue(ref current, reader.GetValue(sequence.Ordinal));
 					}
 				}
-				break;
-			case DataUpsertContext upsertion:
-				sequences = GetSequences(upsertion.Schema)
-					.Select(member => new SequenceToken(member, reader.GetOrdinal(member.Name)))
-					.ToArray();
-
-				if(DataReturning.TryGet(context, out _))
-				{
-					var enumerator = Utility.IsMultiple(context.Data, out var enumerable) ? enumerable.GetEnumerator() : null;
-
-					while(await reader.ReadAsync(cancellation))
-					{
-						cancellation.ThrowIfCancellationRequested();
-						this.Populate(context, statement, reader);
-
-						if(sequences.Length > 0)
-						{
-							var current = enumerator != null && enumerator.MoveNext() ? enumerator.Current : context.Data;
-
-							foreach(var sequence in sequences)
-								sequence.Member.Token.SetValue(ref current, reader.GetValue(sequence.Ordinal));
-						}
-					}
-				}
-				else if(sequences.Length > 0)
-				{
-					var enumerator = Utility.IsMultiple(context.Data, out var enumerable) ? enumerable.GetEnumerator() : null;
-
-					while(await reader.ReadAsync(cancellation))
-					{
-						cancellation.ThrowIfCancellationRequested();
-						var current = enumerator != null && enumerator.MoveNext() ? enumerator.Current : context.Data;
-
-						foreach(var sequence in sequences)
-							sequence.Member.Token.SetValue(ref current, reader.GetValue(sequence.Ordinal));
-					}
-				}
-				break;
-			case DataUpdateContext updation:
-				if(DataReturning.TryGet(context, out _))
-				{
-					while(await reader.ReadAsync(cancellation))
-					{
-						cancellation.ThrowIfCancellationRequested();
-						this.Populate(context, statement, reader);
-					}
-				}
-				break;
+			}
+			finally { (enumerator as IDisposable)?.Dispose(); }
 		}
 
 		if(reader.RecordsAffected > 0)
@@ -260,7 +195,7 @@ public abstract class DataMutateExecutor<TStatement> : IDataExecutor<TStatement>
 		if(data == null)
 			return;
 
-		foreach(var statement in statements)
+		foreach(var statement in DataExecutorUtility.Unwrap(statements))
 		{
 			if(statement is IMutateStatement mutation && mutation.Schema != null)
 			{

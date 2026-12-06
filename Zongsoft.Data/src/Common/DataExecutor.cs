@@ -53,25 +53,23 @@ public class DataExecutor : IDataExecutor
 	/// <param name="statement">待执行的数据语句。</param>
 	/// <param name="cancellation">指定的异步取消标记。</param>
 	/// <returns>表示异步执行操作的任务。</returns>
-	public async ValueTask ExecuteAsync(IDataAccessContext context, IStatementBase statement, CancellationToken cancellation = default)
+	public ValueTask ExecuteAsync(IDataAccessContext context, IStatementBase statement, CancellationToken cancellation = default) => DataExecutorUtility.ExecuteAsync(context, statement, this, cancellation);
+	#endregion
+
+	#region 执行方法
+	internal async ValueTask ExecuteCoreAsync(IDataAccessContext context, IStatementBase statement, CancellationToken cancellation)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(statement);
 		cancellation.ThrowIfCancellationRequested();
 
-		if(statement is StatementGroup)
-		{
-			await DataExecutorUtility.ExecuteCoreAsync(context, statement, this, cancellation).ConfigureAwait(false);
-			return;
-		}
-
 		var continued = statement switch
 		{
 			SelectStatement select => await this.GetExecutor(ref _select, this.CreateSelectExecutor).ExecuteAsync(context, select, cancellation),
-			InsertStatement insert => await this.GetExecutor(ref _insert, this.CreateInsertExecutor).ExecuteAsync(context, insert, cancellation),
-			UpdateStatement update => await this.GetExecutor(ref _update, this.CreateUpdateExecutor).ExecuteAsync(context, update, cancellation),
-			UpsertStatement upsert => await this.GetExecutor(ref _upsert, this.CreateUpsertExecutor).ExecuteAsync(context, upsert, cancellation),
-			DeleteStatement delete => await this.GetExecutor(ref _delete, this.CreateDeleteExecutor).ExecuteAsync(context, delete, cancellation),
+			InsertStatement insert => await ExecuteMutationAsync(context, insert, this.GetExecutor(ref _insert, this.CreateInsertExecutor), cancellation),
+			UpdateStatement update => await ExecuteMutationAsync(context, update, this.GetExecutor(ref _update, this.CreateUpdateExecutor), cancellation),
+			UpsertStatement upsert => await ExecuteMutationAsync(context, upsert, this.GetExecutor(ref _upsert, this.CreateUpsertExecutor), cancellation),
+			DeleteStatement delete => await ExecuteMutationAsync(context, delete, this.GetExecutor(ref _delete, this.CreateDeleteExecutor), cancellation),
 			ExistStatement exist => await this.GetExecutor(ref _exist, this.CreateExistExecutor).ExecuteAsync(context, exist, cancellation),
 			AggregateStatement aggregate => await this.GetExecutor(ref _aggregate, this.CreateAggregateExecutor).ExecuteAsync(context, aggregate, cancellation),
 			ExecutionStatement execution => await this.GetExecutor(ref _execution, this.CreateExecuteExecutor).ExecuteAsync(context, execution, cancellation),
@@ -81,7 +79,7 @@ public class DataExecutor : IDataExecutor
 		if(continued && statement.HasSlaves)
 		{
 			foreach(var slave in statement.Slaves)
-				await this.ExecuteAsync(context, slave, cancellation);
+				await DataExecutorUtility.ExecuteAsync(context, slave, this, cancellation);
 		}
 	}
 	#endregion
@@ -121,6 +119,9 @@ public class DataExecutor : IDataExecutor
 	#endregion
 
 	#region 私有方法
+	private static ValueTask<bool> ExecuteMutationAsync<TStatement>(IDataAccessContext context, TStatement statement, IDataExecutor<TStatement> executor, CancellationToken cancellation) where TStatement : IMutateStatement =>
+		executor is DataMutateExecutor<TStatement> mutation ? mutation.ExecuteCoreAsync(context, statement, cancellation) : executor.ExecuteAsync(context, statement, cancellation);
+
 	private IDataExecutor<TStatement> GetExecutor<TStatement>(ref IDataExecutor<TStatement> executor, Func<IDataExecutor<TStatement>> factory) where TStatement : IStatementBase
 	{
 		var result = Volatile.Read(ref executor);

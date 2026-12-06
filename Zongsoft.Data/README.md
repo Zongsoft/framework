@@ -79,7 +79,7 @@ The example assumes existing `IDataDriver` and `IDataSource` instances named `dr
 
 ### Statement Execution Features
 
-Statements declare features through `IStatementBase.Features`; deriving from `StatementBase` provides an independent collection. Execution features implement `IStatementExecutionFeature`, with `OnExecutingAsync` and `OnExecutedAsync`. Complete feature registration and statement-tree construction before execution starts.
+Statements declare features through `IStatementBase.Features`; deriving from `StatementBase` provides an independent collection. Execution features implement `IStatementExecutionFeature`, with `OnExecutingAsync` and `OnExecutedAsync`. Register features and construct the statements participating in the unit before execution starts. The default executor applies features to dynamically added subordinate statements as separate units before executing them. Statements already prepared in the active unit do not repeat their callbacks. Custom executors obtain the same behavior by sending dynamic statements through the coordinator.
 
 Use a composite to preserve an existing execution feature when extending a statement:
 
@@ -91,11 +91,11 @@ statement.Features.Set<IStatementExecutionFeature>(existing == null ? feature :
 
 Here, `statement` is the statement to execute and `feature` is the additional execution feature. Registration uses the contract type: repeated calls to `Set<IStatementExecutionFeature>` replace the previous instance.
 
-An ordinary statement and its planned subordinate statements form one execution unit. Builders can return `new StatementGroup(statements)` to combine multiple statements into a unit. All before-execution callbacks complete before any statement in that unit executes; success callbacks run in reverse order. Each registered feature instance runs once per unit and receives the statements declaring it. This list is not a record of executed statements: executors still control whether subordinate statements continue. Delete builders return a group so every reference check precedes the first deletion.
+An ordinary statement and its planned subordinate statements form one execution unit. Builders can return `new StatementGroup(statements)` to combine multiple statements into a unit. All before-execution callbacks complete before any statement in that unit executes; success callbacks run in reverse order. Each registered feature instance runs once per unit and receives the statements declaring it. This list is not a record of executed statements: executors still control whether subordinate statements continue. Delete builders return a group so every reference check precedes the first deletion. Subordinate statements can also be grouped, preserving association parameter binding, collected target-key conditions for associated updates, and query navigation population.
 
-`OnExecutedAsync` means that the unit's executors returned successfully, not that a transaction committed or a deferred query finished enumeration. Failures, cancellation and callback exceptions stop subsequent work. Do not use this callback to guarantee resource disposal. Feature instances may be shared concurrently and must not retain mutable operation state.
+`OnExecutedAsync` means that the unit's executors returned successfully, not that a transaction committed or a deferred query finished enumeration. Failures, cancellation and callback exceptions stop subsequent work. Do not use this callback to guarantee resource disposal. Feature instances may be shared concurrently and must not retain mutable operation state. Callbacks and executors must await the work they schedule; background tasks should use separate data-access operations.
 
-Data-access operations apply these features automatically. To apply features when executing statements manually, use `DataExecutorUtility.ExecuteAsync(context, statement, executor, cancellation)`; calling `IDataExecutor.ExecuteAsync` directly performs execution only. Custom executors receive actual statements. Groups generate no SQL and establish no transactions. Extensions implementing `IStatementBase` directly must provide `Features`; extensions consuming delete-builder output directly must handle `StatementGroup`.
+Data-access operations and the public entry points of the default `DataExecutor` and `DataMutateExecutor<TStatement>` apply these features automatically. When invoking a custom executor manually, use `DataExecutorUtility.ExecuteAsync(context, statement, executor, cancellation)` to apply features. Custom executors receive actual statements. Groups generate no SQL and establish no transactions. Extensions implementing `IStatementBase` directly must provide `Features`; extensions consuming delete-builder output directly must handle `StatementGroup`.
 
 <a name="plugin-quickstart"></a>
 ## A Real Plugin Workflow: Discussions
@@ -837,7 +837,7 @@ Place this declaration in the same mapping container as Contract. Existing quote
 
 Combine behaviors with commas, for example `principal,restricts`. `principal` retains its principal-side meaning and does not automatically enable cascading updates or deletions. The delete schema explicitly selects cascade navigations; all child records matching each association are deleted. Omitted navigations do not cascade automatically.
 
-Navigation `immutable` defaults to `false`. When true, it permits reads only and prohibits inserts, updates, upserts, and deletions through that navigation. It can still declare `restricts`. Immutable entities allow reads and inserts but prohibit updates, upserts, and deletions, including deletion as a cascade target.
+Navigation `immutable` defaults to `false`. When true, it permits reads only and prohibits inserts, updates, upserts, and deletions through that navigation. It can still declare `restricts`. Immutable entities allow reads and inserts but prohibit updates, upserts, and deletions. Checks use the actual statement operation and target tables, including cascade targets and sequence link writebacks; an outer insert operation cannot update or upsert an immutable target.
 
 Reference checks use the current delete's writable data source; both sides must be queryable there. This capability reuses application deletion rules. It does not validate references on insert, update, or import, and does not intercept named SQL commands. Database foreign keys and transactions remain responsible for concurrent consistency and atomicity. Execution failures propagate through the existing exception mechanism.
 

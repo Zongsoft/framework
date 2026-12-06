@@ -44,7 +44,7 @@ public interface IStatementExecutionFeature
 }
 
 /// <summary>按声明顺序应用执行前特性，并按相反顺序通知成功完成。</summary>
-public sealed class StatementExecutionFeature : IStatementExecutionFeature
+public sealed partial class StatementExecutionFeature : IStatementExecutionFeature
 {
 	private readonly IStatementExecutionFeature[] _features;
 

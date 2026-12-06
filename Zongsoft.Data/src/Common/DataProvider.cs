@@ -275,7 +275,8 @@ public class DataProvider : IDataProvider
 		await foreach(var statement in statements.ConfigureAwait(false))
 		{
 			//由执行器执行语句
-			await DataExecutorUtility.ExecuteAsync(context, statement, _executor, cancellation).ConfigureAwait(false);
+			await DataExecutorUtility.ExecuteAsync(context, statement,
+				ReferenceEquals(_executor, DataExecutor.Instance) ? context.Source.Driver.Executor : _executor, cancellation).ConfigureAwait(false);
 		}
 	}
 

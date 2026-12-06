@@ -27,11 +27,15 @@ namespace Zongsoft.Data.Common.Expressions;
 
 public class DeleteStatement : MutateStatement
 {
+	#region 静态字段
+	private static readonly IStatementExecutionFeature _execution = new StatementExecutionFeature(StatementExecutionFeature.Mutability.Delete, RestrictionFeature.Instance);
+	#endregion
+
 	#region 构造函数
 	public DeleteStatement(IDataEntity entity, string alias = "T") : base(entity, null, alias)
 	{
 		this.Tables = [this.Table];
-		this.Features.Set<IStatementExecutionFeature>(RestrictionFeature.Instance);
+		this.Features.Set<IStatementExecutionFeature>(_execution);
 	}
 	#endregion
 
@@ -59,9 +63,6 @@ public class DeleteStatement : MutateStatement
 			{
 				foreach(var target in deletion.Tables)
 				{
-					if(target.Entity.Immutable)
-						throw new DataException(string.Format(Properties.Resources.DataEntity_Immutable_Message, target.Entity.Name, DataAccessMethod.Delete));
-
 					foreach(var property in restrictions[target.Entity.QualifiedName])
 					{
 						cancellation.ThrowIfCancellationRequested();

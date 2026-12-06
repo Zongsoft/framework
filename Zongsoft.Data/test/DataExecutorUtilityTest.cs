@@ -103,6 +103,83 @@ public class DataExecutorUtilityTest
 		Assert.Equal(continued ? new[] { parent, child } : [parent], executor.Statements);
 	}
 
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public async Task DynamicStatementsRunTheirOwnFeatures(bool grouped, bool fails)
+	{
+		var context = new Context();
+		var events = new List<string>();
+		var parent = new SelectStatement();
+		var planned = new SelectStatement();
+		var added = new SelectStatement();
+		var failure = new InvalidOperationException();
+		parent.Slaves.Add(planned);
+		var feature = new Feature
+		{
+			Before = (_, statements, _) =>
+			{
+				if(statements[0] == parent)
+					Assert.Equal(new IStatementBase[] { parent, planned }, statements);
+				else
+					Assert.Same(added, Assert.Single(statements));
+				events.Add(statements[0] == parent ? "prepare:root" : "prepare:added");
+				return fails && statements[0] == added ? ValueTask.FromException(failure) : ValueTask.CompletedTask;
+			},
+			After = (_, statements, _) =>
+			{
+				events.Add(statements[0] == parent ? "complete:root" : "complete:added");
+				return ValueTask.CompletedTask;
+			},
+		};
+		parent.Features.Set<IStatementExecutionFeature>(feature);
+		planned.Features.Set<IStatementExecutionFeature>(feature);
+		added.Features.Set<IStatementExecutionFeature>(feature);
+		var executor = new TreeExecutor(true)
+		{
+			Execute = statement =>
+			{
+				events.Add(statement == parent ? "execute:root" : statement == planned ? "execute:planned" : "execute:added");
+				if(statement == parent)
+					parent.Slaves.Add(grouped ? new StatementGroup([new StatementGroup([added])]) : added);
+			},
+		};
+
+		if(fails)
+		{
+			Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => executor.ExecuteAsync(context, parent).AsTask()));
+			Assert.Equal(new[] { "prepare:root", "execute:root", "execute:planned", "prepare:added" }, events);
+			Assert.Equal(new[] { parent, planned }, executor.Statements);
+			fails = false;
+			events.Clear();
+			await executor.ExecuteAsync(context, added);
+			Assert.Equal(new[] { "prepare:added", "execute:added", "complete:added" }, events);
+		}
+		else
+		{
+			await DataExecutorUtility.ExecuteAsync(context, parent, executor);
+			Assert.Equal(new[] { "prepare:root", "execute:root", "execute:planned", "prepare:added", "execute:added", "complete:added", "complete:root" }, events);
+			Assert.Equal(new[] { parent, planned, added }, executor.Statements);
+		}
+	}
+
+	[Fact]
+	public async Task SkippedDynamicStatementsDoNotRunFeatures()
+	{
+		var parent = new SelectStatement();
+		var child = new SelectStatement();
+		child.Features.Set<IStatementExecutionFeature>(new Feature
+		{
+			Before = (_, _, _) => throw new InvalidOperationException(),
+			After = (_, _, _) => throw new InvalidOperationException(),
+		});
+		var executor = new TreeExecutor(false) { Execute = _ => parent.Slaves.Add(child) };
+		await executor.ExecuteAsync(new Context(), parent);
+		Assert.Same(parent, Assert.Single(executor.Statements));
+	}
+
 	[Fact]
 	public async Task CompositePreservesExistingFeatureAndUnwindsInReverseOrder()
 	{
@@ -279,10 +356,12 @@ public class DataExecutorUtilityTest
 	private sealed class TreeExecutor(bool continued) : DataExecutor, IDataExecutor<SelectStatement>
 	{
 		public List<SelectStatement> Statements { get; } = [];
+		public Action<SelectStatement> Execute { get; init; }
 		protected override IDataExecutor<SelectStatement> CreateSelectExecutor() => this;
 		ValueTask<bool> IDataExecutor<SelectStatement>.ExecuteAsync(IDataAccessContext context, SelectStatement statement, CancellationToken cancellation)
 		{
 			this.Statements.Add(statement);
+			this.Execute?.Invoke(statement);
 			return ValueTask.FromResult(continued);
 		}
 	}

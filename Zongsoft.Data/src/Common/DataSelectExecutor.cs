@@ -53,75 +53,11 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 		return ValueTask.FromResult(false);
 	}
 
-	protected virtual async ValueTask<bool> OnExecuteAsync(DataInsertContext context, SelectStatement statement, CancellationToken cancellation)
-	{
-		//根据生成的脚本创建对应的数据命令
-		await using var command = context.Session.Build(context, statement);
+	protected virtual ValueTask<bool> OnExecuteAsync(DataInsertContext context, SelectStatement statement, CancellationToken cancellation) =>
+		RetrieveSequenceAsync(context, context.Schema, statement, cancellation);
 
-		//处理语句的插槽替换运算
-		StatementSlotter.Evaluate(context, statement, command);
-
-		//绑定命令参数
-		await statement.BindAsync(context, command, cancellation);
-
-		await using(var reader = await command.ExecuteReaderAsync(cancellation))
-		{
-			if(await reader.ReadAsync(cancellation))
-			{
-				for(int i = 0; i < reader.FieldCount; i++)
-				{
-					var schema = string.IsNullOrEmpty(statement.Alias) ? context.Schema.Find(reader.GetName(i)) : context.Schema.Find(statement.Alias);
-
-					if(schema != null)
-					{
-						if(schema.Token.Property.IsComplex && schema.Children.TryGetValue(reader.GetName(i), out var child))
-							schema = child;
-
-						var data = context.Data;
-						SetSequenceValue(data, schema, reader.GetValue(i));
-						context.Data = data;
-					}
-				}
-			}
-		}
-
-		return true;
-	}
-
-	protected virtual async ValueTask<bool> OnExecuteAsync(DataUpsertContext context, SelectStatement statement, CancellationToken cancellation)
-	{
-		//根据生成的脚本创建对应的数据命令
-		await using var command = context.Session.Build(context, statement);
-
-		//处理语句的插槽替换运算
-		StatementSlotter.Evaluate(context, statement, command);
-
-		//绑定命令参数
-		await statement.BindAsync(context, command, cancellation);
-
-		await using(var reader = await command.ExecuteReaderAsync(cancellation))
-		{
-			if(await reader.ReadAsync(cancellation))
-			{
-				for(int i = 0; i < reader.FieldCount; i++)
-				{
-					var schema = string.IsNullOrEmpty(statement.Alias) ? context.Schema.Find(reader.GetName(i)) : context.Schema.Find(statement.Alias);
-
-					if(schema != null)
-					{
-						if(schema.Token.Property.IsComplex && schema.Children.TryGetValue(reader.GetName(i), out var child))
-							schema = child;
-
-						var data = context.Data;
-						SetSequenceValue(data, schema, reader.GetValue(i));
-						context.Data = data;
-					}
-				}
-			}
-		}
-
-		return true;
-	}
+	protected virtual ValueTask<bool> OnExecuteAsync(DataUpsertContext context, SelectStatement statement, CancellationToken cancellation) =>
+		RetrieveSequenceAsync(context, context.Schema, statement, cancellation);
 
 	protected virtual async ValueTask<bool> OnExecuteAsync(DataUpdateContext context, SelectStatement statement, CancellationToken cancellation)
 	{
@@ -146,6 +82,41 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 	#endregion
 
 	#region 私有方法
+	private static async ValueTask<bool> RetrieveSequenceAsync(IDataMutateContext context, Schema schema, SelectStatement statement, CancellationToken cancellation)
+	{
+		//根据生成的脚本创建对应的数据命令
+		await using var command = context.Session.Build(context, statement);
+
+		//处理语句的插槽替换运算
+		StatementSlotter.Evaluate(context, statement, command);
+
+		//绑定命令参数
+		await statement.BindAsync(context, command, cancellation);
+
+		await using(var reader = await command.ExecuteReaderAsync(cancellation))
+		{
+			if(await reader.ReadAsync(cancellation))
+			{
+				for(int i = 0; i < reader.FieldCount; i++)
+				{
+					var member = string.IsNullOrEmpty(statement.Alias) ? schema.Find(reader.GetName(i)) : schema.Find(statement.Alias);
+
+					if(member != null)
+					{
+						if(member.Token.Property.IsComplex && member.Children.TryGetValue(reader.GetName(i), out var child))
+							member = child;
+
+						var data = context.Data;
+						SetSequenceValue(data, member, reader.GetValue(i));
+						context.Data = data;
+					}
+				}
+			}
+		}
+
+		return true;
+	}
+
 	private static void SetSequenceValue(object data, SchemaMember member, object value)
 	{
 		if(data == null || value == null || Convert.IsDBNull(value))
@@ -370,7 +341,7 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 
 			private async ValueTask PopulateSlavesAsync(T model)
 			{
-				foreach(var slave in _statement.Slaves)
+				foreach(var slave in DataExecutorUtility.Unwrap(_statement.Slaves))
 				{
 					if(slave is SelectStatement selection && _slaves.TryGetValue(selection.Alias, out var token))
 					{
@@ -448,7 +419,7 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 				{
 					var tokens = new Dictionary<string, SlaveToken>(statement.Slaves.Count);
 
-					foreach(var slave in statement.Slaves)
+					foreach(var slave in DataExecutorUtility.Unwrap(statement.Slaves))
 					{
 						if(slave is SelectStatementBase selection && !string.IsNullOrEmpty(selection.Alias))
 						{
