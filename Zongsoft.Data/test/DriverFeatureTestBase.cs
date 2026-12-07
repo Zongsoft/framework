@@ -1,8 +1,13 @@
 using System;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Security.Claims;
+using System.Collections.Generic;
 
 using Zongsoft.Data.Common;
 using Zongsoft.Data.Features;
+using Zongsoft.Data.Common.Expressions;
 
 namespace Zongsoft.Data.Tests;
 
@@ -74,4 +79,113 @@ public abstract class DriverFeatureTestBase(IDataDriver driver, bool updateOlder
 
 		Assert.Same(original, features.Get<IReturningFeature>());
 	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task DriverExecutorPreparesWholeGroupBeforeOpeningConnection(bool canceled)
+	{
+		using var cancellation = new CancellationTokenSource();
+		var context = new ExecutionContext();
+		var first = new SelectStatement();
+		var second = new SelectStatement();
+		var failure = canceled ? (Exception)new OperationCanceledException(cancellation.Token) : new InvalidOperationException();
+		var preparations = 0;
+		var completions = 0;
+		var feature = new ExecutionFeature
+		{
+			Before = (current, statements, token) =>
+			{
+				Assert.Same(context, current);
+				Assert.Equal(cancellation.Token, token);
+				Assert.Equal(new IStatementBase[] { first, second }, statements);
+				preparations++;
+
+				if(canceled)
+					cancellation.Cancel();
+
+				return ValueTask.FromException(failure);
+			},
+			After = (_, _, _) => { completions++; return ValueTask.CompletedTask; },
+		};
+		first.Features.Set<IStatementExecutionFeature>(feature);
+		second.Features.Set<IStatementExecutionFeature>(feature);
+
+		var exception = await Record.ExceptionAsync(() => driver.Executor.ExecuteAsync(context,
+			new StatementGroup([first, new StatementGroup([second])]), cancellation.Token).AsTask());
+
+		Assert.Same(failure, exception);
+		Assert.Equal(1, preparations);
+		Assert.Equal(0, completions);
+		Assert.Equal(0, context.ConnectionRequests);
+	}
+
+	[Fact]
+	public async Task DriverExecutorCompletesSharedGroupFeatureOnce()
+	{
+		var context = new ExecutionContext();
+		var inner = new StatementGroup([]);
+		var outer = new StatementGroup([inner]);
+		var events = new List<string>();
+		IReadOnlyList<IStatementBase> declarations = null;
+		var feature = new ExecutionFeature
+		{
+			Before = (_, statements, _) =>
+			{
+				Assert.Equal(new IStatementBase[] { outer, inner }, statements);
+				declarations = statements;
+				events.Add("before");
+				return ValueTask.CompletedTask;
+			},
+			After = (_, statements, _) =>
+			{
+				Assert.Same(declarations, statements);
+				events.Add("after");
+				return ValueTask.CompletedTask;
+			},
+		};
+		outer.Features.Set<IStatementExecutionFeature>(feature);
+		inner.Features.Set<IStatementExecutionFeature>(feature);
+
+		await driver.Executor.ExecuteAsync(context, outer);
+
+		Assert.Equal(new[] { "before", "after" }, events);
+		Assert.Equal(0, context.ConnectionRequests);
+	}
+
+	private sealed class ExecutionFeature : IStatementExecutionFeature
+	{
+		public Func<IDataAccessContext, IReadOnlyList<IStatementBase>, CancellationToken, ValueTask> Before { get; init; }
+		public Func<IDataAccessContext, IReadOnlyList<IStatementBase>, CancellationToken, ValueTask> After { get; init; }
+		public ValueTask OnExecutingAsync(IDataAccessContext context, IReadOnlyList<IStatementBase> statements, CancellationToken cancellation = default) => this.Before(context, statements, cancellation);
+		public ValueTask OnExecutedAsync(IDataAccessContext context, IReadOnlyList<IStatementBase> statements, CancellationToken cancellation = default) => this.After(context, statements, cancellation);
+	}
+
+	private sealed class ExecutionContext : IDataAccessContext
+	{
+		public int ConnectionRequests { get; private set; }
+		public string Name => "DriverFeatures";
+		public DataAccessMethod Method => DataAccessMethod.Select;
+		public IDataAccess DataAccess => throw new NotSupportedException();
+		public ClaimsPrincipal Principal => null;
+		public IDataSource Source
+		{
+			get
+			{
+				this.ConnectionRequests++;
+				throw new NotSupportedException();
+			}
+		}
+		public IDataProvider Provider => throw new NotSupportedException();
+		public DataSession Session
+		{
+			get
+			{
+				this.ConnectionRequests++;
+				throw new NotSupportedException();
+			}
+		}
+		public TFeature GetFeature<TFeature>() => default;
+	}
+
 }

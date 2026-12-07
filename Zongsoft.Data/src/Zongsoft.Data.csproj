@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
 		<Version>8.1.0</Version>
-		<PackageReleaseNotes>以类型化特性组合写入返回值、事务与连接共享能力，合并操作上下文与调用方返回请求并独立分发结果。</PackageReleaseNotes>
+		<PackageReleaseNotes>以类型化特性组合写入返回值、事务与连接共享能力，合并操作上下文与调用方返回请求并独立分发结果。 提供语句执行特性与语句分组，统一执行前检查和成功回调；支持导航引用删除限制、显式级联删除与关联目标不可变性检查。</PackageReleaseNotes>
 		<Product>Zongsoft Data Library</Product>
 		<Description>This is an Object/Relational Mapping(ORM) data engine.</Description>
 		<RootNamespace>Zongsoft.Data</RootNamespace>

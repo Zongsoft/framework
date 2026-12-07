@@ -41,6 +41,7 @@
 
 	<ItemGroup>
 		<Compile Include="..\..\..\test\BatchMutationTestBase.cs" Link="BatchMutationTestBase.cs" />
+		<Compile Include="..\..\..\test\DeleteRestrictionTestBase.cs" Link="DeleteRestrictionTestBase.cs" />
 		<Compile Include="..\..\..\test\DriverFeatureTestBase.cs" Link="DriverFeatureTestBase.cs" />
 		<Compile Include="..\..\..\test\ReturningMutationTestBase.cs" Link="ReturningMutationTestBase.cs" />
 		<Compile Include="..\..\..\test\SequenceMocker.cs" Link="SequenceMocker.cs" />

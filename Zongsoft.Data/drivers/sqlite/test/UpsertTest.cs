@@ -339,7 +339,8 @@ public class UpsertTest(DatabaseFixture database) : IAsyncDisposable
 
 		var roles = accessor.SelectAsync<RoleModel>(
 			Condition.Between(nameof(RoleModel.RoleId), OFFSET, OFFSET + COUNT),
-			$"*,{nameof(RoleModel.Children)}{{*}}");
+			$"*,{nameof(RoleModel.Children)}{{*}}",
+			[Sorting.Ascending(nameof(RoleModel.RoleId))]);
 
 		index = 0;
 		await foreach(var role in roles)
@@ -396,7 +397,8 @@ public class UpsertTest(DatabaseFixture database) : IAsyncDisposable
 
 		roles = accessor.SelectAsync<RoleModel>(
 			Condition.Between(nameof(RoleModel.RoleId), OFFSET, OFFSET + COUNT),
-			$"*,{nameof(RoleModel.Children)}{{*}}");
+			$"*,{nameof(RoleModel.Children)}{{*}}",
+			[Sorting.Ascending(nameof(RoleModel.RoleId))]);
 
 		index = 0;
 		await foreach(var role in roles)
