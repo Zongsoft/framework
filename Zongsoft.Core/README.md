@@ -137,6 +137,8 @@ Explicitly register `DataServiceBase<TModel>.EventFilterBase` to reuse event dat
 
 ## Condition lookup
 
+`Criteria.Transform` resolves each path segment against property names and aliases on the criteria model. Conditions on the same nested model accumulate. Non-strict mode skips unknown paths and keeps the remaining conditions. Strict mode throws a `DataArgumentException` for an unknown condition field. Its `Name` preserves the requested field path. Zongsoft.Web maps this exception to HTTP 400.
+
 Criteria properties can use `Mixture<T>?` to receive a single value, an array or a range. Supported values include comparable numeric, date and enum types. Use `Range<T>?` for price, quantity and amount filters, with either boundary left empty for a one-sided range. An enum name list such as `Pending,Failed` produces an `IN` condition, and a single enum value produces an equality condition.
 
 `Match` and `Find` locate the first condition with a matching field name, ignoring case and following depth-first collection order. `Matches` and `FindAll` include every matching condition, including nested collections. These methods search the condition tree; they do not evaluate its logic or infer a single field value. Matching an `IN` condition preserves its operator and collection value, and an `OR` branch remains searchable.

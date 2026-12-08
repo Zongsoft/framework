@@ -55,6 +55,50 @@ public class CriteriaTest
 		}));
 	}
 
+	[Theory]
+	[InlineData("Calendar")]
+	[InlineData("creator.unknown")]
+	[InlineData("unknown.phone")]
+	[InlineData("ignored")]
+	[InlineData("name.Length")]
+	[InlineData("GetType")]
+	public void TestUndefinedCondition(string name)
+	{
+		var error = Assert.Throws<DataArgumentException>(() => Criteria.Transform<DummyCriteria>(name, true));
+		Assert.Equal(name, error.Name);
+		Assert.Null(error.InnerException);
+		Assert.Null(Criteria.Transform<DummyCriteria>(name, false));
+	}
+
+	[Fact]
+	public void TestNonStrictExpression()
+	{
+		var condition = Assert.IsType<Condition>(Criteria.Transform<DummyCriteria>("unknown:1+creator.phone:123+creator.unknown:2", false));
+		Assert.Equal("Creator.Phone", condition.Name);
+		Assert.Equal("123", condition.Value);
+	}
+
+	[Theory]
+	[InlineData("creator.phone:123+Creator.Email:test")]
+	[InlineData("creator.phone:123+Creator.Mail:test")]
+	public void TestNestedConditions(string expression)
+	{
+		var conditions = Assert.IsType<ConditionCollection>(Criteria.Transform<DummyCriteria>(expression));
+		Assert.Equal(2, conditions.Count);
+		Assert.True(conditions.Match("Creator.Phone", condition => Assert.Equal("123", condition.Value)));
+		Assert.True(conditions.Match("Creator.Email", condition => Assert.Equal("test", condition.Value)));
+	}
+
+	[Fact]
+	public void TestConditionValues()
+	{
+		var conditions = Assert.IsType<ConditionCollection>(Criteria.Transform<DummyCriteria>("enabled+ids:[1,2]+codes:(a,b)"));
+		Assert.Equal(3, conditions.Count);
+		Assert.True(conditions.Match("Enabled", condition => Assert.Equal(true, condition.Value)));
+		Assert.True(conditions.Match("Ids", condition => Assert.Equal(new[] { 1, 2 }, Assert.IsType<int[]>(condition.Value))));
+		Assert.True(conditions.Match("Codes", condition => Assert.Equal(new[] { "a", "b" }, Assert.IsType<List<string>>(condition.Value))));
+	}
+
 	[Fact]
 	public void TestExpression()
 	{
@@ -96,6 +140,9 @@ public class CriteriaTest
 
 	public abstract class DummyCriteria : CriteriaBase
 	{
+		public abstract bool? Enabled { get; set; }
+		public abstract int[] Ids { get; set; }
+		public abstract ICollection<string> Codes { get; set; }
 		public abstract int? CorporationId { get; set; }
 		public abstract short? DepartmentId { get; set; }
 		[Condition(ConditionOperator.Like, "Name", "PinYin")]
@@ -103,11 +150,15 @@ public class CriteriaTest
 		public abstract Range<DateTime>? CreatedTime { get; set; }
 		public abstract Range<int> Staffs { get; set; }
 		public abstract UserCriteria Creator { get; set; }
+		[Condition(true)]
+		public abstract string Ignored { get; set; }
 	}
 
 	public abstract class UserCriteria : CriteriaBase
 	{
 		public abstract string Phone { get; set; }
+		[Components.Alias("Mail")]
+		public abstract string Email { get; set; }
 		public abstract Range<DateTime> Birthdate { get; set; }
 	}
 }

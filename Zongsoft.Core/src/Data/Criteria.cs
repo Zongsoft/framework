@@ -43,7 +43,7 @@ public static class Criteria
 		if(changes == null || changes.Count == 0)
 			return null;
 
-		var descriptor = _cache.GetOrAdd(criteria.GetType(), type => new CriteriaDescriptor(type));
+		var descriptor = GetDescriptor(criteria.GetType());
 
 		return changes.Count == 1 ?
 			GetCondition(criteria, descriptor.Properties[changes.First().Key], path) :
@@ -81,59 +81,11 @@ public static class Criteria
 		if(!typeof(IModel).IsAssignableFrom(criteriaType))
 			throw new ArgumentException(string.Format(Properties.Resources.Criteria_InvalidType_Message, criteriaType.FullName));
 
-		var instance = (IModel)(criteriaType.IsAbstract ? Model.Build(criteriaType) : Activator.CreateInstance(criteriaType));
+		var instance = Create(criteriaType);
 
 		foreach(var member in members)
 		{
-			var expression = Reflection.Expressions.MemberExpressionParser.Parse(member.Key);
-
-			var succeed = Reflection.Expressions.MemberExpressionEvaluator.Default.SetValue(expression, instance, ctx =>
-			{
-				var memberType = ctx.Member.GetMemberType();
-
-				if(memberType.IsArray || memberType.IsCollection())
-				{
-					var elementType = memberType.GetElementType();
-					var parts = member.Value.Trim('(', ')', '[', ']').Slice(',').Select(p => Common.Convert.ConvertValue(p, elementType)).ToArray();
-
-					if(memberType.IsArray)
-					{
-						ctx.Value = Array.CreateInstance(elementType, parts.Length);
-						Array.Copy(parts, (Array)ctx.Value, parts.Length);
-					}
-					else
-					{
-						ctx.Value = Activator.CreateInstance(typeof(List<>).MakeGenericType(elementType));
-
-						for(int i = 0; i < parts.Length; i++)
-							((System.Collections.IList)ctx.Value).Add(parts[i]);
-					}
-				}
-				else
-				{
-					if((memberType == typeof(bool) || memberType == typeof(bool?)) && string.IsNullOrEmpty(member.Value))
-						ctx.Value = true;
-					else
-						ctx.Value = Common.Convert.ConvertValue(member.Value, memberType);
-				}
-
-				return ctx.Value;
-			}, ctx =>
-			{
-				if(ctx.HasNext)
-				{
-					var memberType = ctx.Member.GetMemberType();
-
-					if(memberType.IsAbstract)
-						ctx.Value = Model.Build(memberType);
-					else
-						ctx.Value = Activator.CreateInstance(memberType);
-
-					Reflector.SetValue(ctx.Member, ref ctx.Owner, ctx.Value);
-				}
-			});
-
-			if(!succeed && strict)
+			if(!TrySetValue(instance, member.Key, member.Value) && strict)
 				throw new DataArgumentException(member.Key, string.Format(Properties.Resources.Criteria_UndefinedCondition_Message, member.Key, criteriaType.FullName));
 		}
 
@@ -142,7 +94,75 @@ public static class Criteria
 	#endregion
 
 	#region 私有方法
-	private static ICondition GetCondition(IModel criteria, CriteriaPropertyDescripor property, string path = null)
+	private static IModel Create(Type type) => (IModel)(type.IsAbstract ? Model.Build(type) : Activator.CreateInstance(type));
+	private static CriteriaDescriptor GetDescriptor(Type type) => _cache.GetOrAdd(type, static type => new CriteriaDescriptor(type));
+
+	private static bool TrySetValue(IModel criteria, ReadOnlySpan<char> path, string value)
+	{
+		//先核实完整的条件路径，避免无效的子条件改变上级模型
+		var descriptor = GetDescriptor(criteria.GetType());
+		List<CriteriaPropertyDescriptor> parents = null;
+
+		int index;
+		while((index = path.IndexOf('.')) >= 0)
+		{
+			if(!descriptor.TryGetProperty(path[..index], out var parent) || !typeof(IModel).IsAssignableFrom(parent.PropertyType))
+				return false;
+
+			(parents ??= []).Add(parent);
+			descriptor = GetDescriptor(parent.PropertyType);
+			path = path[(index + 1)..];
+		}
+
+		if(!descriptor.TryGetProperty(path, out var property))
+			return false;
+
+		if(parents != null)
+		{
+			foreach(var parent in parents)
+			{
+				if(!criteria.TryGetValue(parent.Name, out var current) || current == null)
+				{
+					current = Create(parent.PropertyType);
+
+					if(!criteria.TrySetValue(parent.Name, current))
+						return false;
+				}
+
+				criteria = (IModel)current;
+			}
+		}
+
+		return criteria.TrySetValue(property.Name, ConvertValue(property.PropertyType, value));
+	}
+
+	private static object ConvertValue(Type type, string value)
+	{
+		if((type == typeof(bool) || type == typeof(bool?)) && string.IsNullOrEmpty(value))
+			return true;
+
+		if(!type.IsArray && !type.IsCollection())
+			return Common.Convert.ConvertValue(value, type);
+
+		var elementType = type.GetCollectionElementType();
+		var parts = value.Trim('(', ')', '[', ']').Slice(',').Select(p => Common.Convert.ConvertValue(p, elementType)).ToArray();
+
+		if(type.IsArray)
+		{
+			var array = Array.CreateInstance(elementType, parts.Length);
+			Array.Copy(parts, array, parts.Length);
+			return array;
+		}
+
+		var list = (System.Collections.IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(elementType));
+
+		for(int i = 0; i < parts.Length; i++)
+			list.Add(parts[i]);
+
+		return list;
+	}
+
+	private static ICondition GetCondition(IModel criteria, CriteriaPropertyDescriptor property, string path = null)
 	{
 		//如果当前属性值为默认值，则忽略它
 		if(property == null)
@@ -175,14 +195,14 @@ public static class Criteria
 	private class CriteriaDescriptor
 	{
 		public readonly Type Type;
-		public readonly IDictionary<string, CriteriaPropertyDescripor> Properties;
+		public readonly Dictionary<string, CriteriaPropertyDescriptor> Properties;
 
 		public CriteriaDescriptor(Type type)
 		{
 			this.Type = type;
 
 			var properties = type.GetProperties(BindingFlags.Instance | BindingFlags.Public);
-			this.Properties = new Dictionary<string, CriteriaPropertyDescripor>(StringComparer.OrdinalIgnoreCase);
+			this.Properties = new Dictionary<string, CriteriaPropertyDescriptor>(StringComparer.OrdinalIgnoreCase);
 
 			foreach(var property in properties)
 			{
@@ -194,18 +214,22 @@ public static class Criteria
 				if(attribute != null && attribute.Ignored)
 					continue;
 
-				this.Properties.Add(property.Name, new CriteriaPropertyDescripor(property, attribute));
+				var descriptor = new CriteriaPropertyDescriptor(property, attribute);
+				this.Properties.Add(property.Name, descriptor);
 
 				foreach(var alias in property.GetCustomAttributes<Components.AliasAttribute>(true))
 				{
 					if(!string.IsNullOrWhiteSpace(alias.Alias))
-						this.Properties.TryAdd(alias.Alias, new CriteriaPropertyDescripor(property, attribute));
+						this.Properties.TryAdd(alias.Alias, descriptor);
 				}
 			}
 		}
+
+		public bool TryGetProperty(ReadOnlySpan<char> name, out CriteriaPropertyDescriptor property) =>
+			this.Properties.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(name.Trim(), out property) && property.PropertyInfo.CanWrite;
 	}
 
-	private class CriteriaPropertyDescripor
+	private class CriteriaPropertyDescriptor
 	{
 		public readonly string Name;
 		public readonly Type PropertyType;
@@ -213,7 +237,7 @@ public static class Criteria
 		public readonly ConditionAttribute Attribute;
 		public readonly IConditionConverter Converter;
 
-		public CriteriaPropertyDescripor(PropertyInfo property, ConditionAttribute attribute)
+		public CriteriaPropertyDescriptor(PropertyInfo property, ConditionAttribute attribute)
 		{
 			this.PropertyInfo = property;
 			this.Attribute = attribute;
@@ -231,7 +255,7 @@ public static class Criteria
 			}
 		}
 
-		public ConditionOperator? Operator => this.Attribute != null ? this.Attribute.Operator : null;
+		public ConditionOperator? Operator => this.Attribute?.Operator;
 		public object GetValue(object target) => Reflector.GetValue(this.PropertyInfo, ref target);
 	}
 	#endregion

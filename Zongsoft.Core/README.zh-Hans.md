@@ -137,6 +137,8 @@ var sorting = Zongsoft.Data.Sorting.Parse("-CreatedTime".AsSpan());
 
 ## 条件查找
 
+`Criteria.Transform` 按条件模型的属性名或别名逐级解析字段路径。同一嵌套模型的多个条件会合并。非严格模式忽略未定义的路径并保留其余条件。严格模式遇到未定义的路径会抛出 `DataArgumentException`，其 `Name` 保留请求中的字段路径。Zongsoft.Web 将此异常映射为 HTTP 400。
+
 查询条件属性可使用 `Mixture<T>?` 接收单值、多值数组或范围。`T` 支持数值、日期及枚举等可比较的值类型。价格、数量和金额的范围筛选可使用 `Range<T>?`，仅设置一个边界可表示单边范围。枚举名称列表如 `Pending,Failed` 转为 `IN` 条件，单个枚举值转为等值条件。
 
 `Match` 和 `Find` 按忽略大小写的字段名查找首个条件，遵循集合顺序进行深度优先遍历；`Matches` 和 `FindAll` 包含嵌套集合中的全部匹配条件。这些方法负责查找条件树，不求解条件逻辑，也不推断字段的单个值。匹配 `IN` 条件时保留其操作符及集合值，`OR` 分支同样可以被查找。
