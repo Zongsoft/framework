@@ -21,7 +21,7 @@ using System.Buffers;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
-using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
@@ -42,9 +42,6 @@ internal class StorageUploader : IAsyncDisposable
 
 	//定义阿里云OSS批量上传要求每次批量包的大小不能低于100KB
 	private const int MINIMUM_MULTIPART_SIZE = 100 * 1024;
-
-	//定义解析批量上传初始化操作结果的正则表达式
-	private static readonly Regex _Initiate_Regex_ = new(@"\<UploadId\>(?<value>\w+)\<\/UploadId\>", RegexOptions.Compiled | RegexOptions.ExplicitCapture | RegexOptions.IgnorePatternWhitespace);
 	#endregion
 
 	#region 私有变量
@@ -116,8 +113,11 @@ internal class StorageUploader : IAsyncDisposable
 		//确保指定的写数量没有超出范围
 		if(count < 0)
 			count = data.Length - offset;
-		else if(offset + count > data.Length)
+		else if(count > data.Length - offset)
 			throw new ArgumentOutOfRangeException(nameof(count));
+
+		if(count == 0)
+			return;
 
 		/*
 		 * 注意：无论待写入数据量是否满足最小批量上传大小，都必须先进行初始化，
@@ -205,13 +205,11 @@ internal class StorageUploader : IAsyncDisposable
 
 	private ValueTask<long> FlushCoreAsync(CancellationToken cancellation)
 	{
-		if(string.IsNullOrEmpty(_identifier) || _buffer == null || _bufferedCount == 0)
+		// 未达最小大小的缓存只能作为最后一个分片提交。
+		if(_bufferedCount < MINIMUM_MULTIPART_SIZE)
 			return ValueTask.FromResult(0L);
 
-		//构建待批量上传的片段
 		var multipart = new StorageMultipart(_multiparts.Count, _buffer, 0, _bufferedCount);
-
-		//将批量上传片段进行上传
 		return this.FlushAsync(multipart, cancellation);
 	}
 	#endregion
@@ -232,7 +230,7 @@ internal class StorageUploader : IAsyncDisposable
 	private async ValueTask<string> InitiateAsync(CancellationToken cancellation)
 	{
 		//创建初始化请求包
-		using var request = _client.CreateHttpRequest(HttpMethod.Post, _path + "?uploads", StorageClient.EnsureCreation(_extendedProperties));
+		using var request = _client.CreateHttpRequest(HttpMethod.Post, _path, StorageClient.EnsureCreation(_extendedProperties), "uploads");
 
 		//保持长连接
 		request.Headers.Connection.Add("keep-alive");
@@ -255,15 +253,16 @@ internal class StorageUploader : IAsyncDisposable
 		response.EnsureSuccessStatusCode();
 
 		//解析应答结果中的上传编号
-		var match = _Initiate_Regex_.Match(await response.Content.ReadAsStringAsync(cancellation));
-
-		return match.Success ? match.Groups["value"].Value : throw new InvalidDataException(Properties.Resources.Storage_UploadResponseInvalid_Message);
+		var result = XDocument.Parse(await response.Content.ReadAsStringAsync(cancellation)).Root;
+		var uploadId = result?.Element(result.Name.Namespace + "UploadId")?.Value;
+		return result?.Name.LocalName == "InitiateMultipartUploadResult" && !string.IsNullOrWhiteSpace(uploadId) ?
+			uploadId : throw new InvalidDataException(Properties.Resources.Storage_UploadResponseInvalid_Message);
 	}
 
 	private async ValueTask<string> UploadAsync(StorageMultipart multipart, int retries, CancellationToken cancellation = default)
 	{
 		//创建请求
-		using var request = _client.CreateHttpRequest(HttpMethod.Put, _path + $"?partNumber={multipart.Index + 1}&uploadId={_identifier}", _extendedProperties);
+		using var request = _client.CreateHttpRequest(HttpMethod.Put, _path, query: FormattableString.Invariant($"partNumber={multipart.Index + 1}&uploadId={Uri.EscapeDataString(_identifier)}"));
 
 		//保持长连接
 		request.Headers.Connection.Add("keep-alive");
@@ -309,18 +308,16 @@ internal class StorageUploader : IAsyncDisposable
 		if(_bufferedCount > 0)
 			await this.FlushAsync(new StorageMultipart(_multiparts.Count, _buffer, 0, _bufferedCount), cancellation);
 
-		var text = new StringBuilder("<CompleteMultipartUpload>");
-
+		var document = new XElement("CompleteMultipartUpload");
 		foreach(var part in _multiparts)
-			text.Append($"<Part><PartNumber>{part.Index + 1}</PartNumber><ETag>\"{part.Checksum}\"</ETag></Part>");
+			document.Add(new XElement("Part", new XElement("PartNumber", part.Index + 1), new XElement("ETag", part.Checksum)));
 
-		text.Append("</CompleteMultipartUpload>");
-		using var content = new StringContent(text.ToString());
+		using var content = new StringContent(document.ToString(SaveOptions.DisableFormatting), Encoding.UTF8, "application/xml");
 		using var response = await _client.HttpClient.PostAsync(
-			_client.ServiceCenter.GetRequestUrl(_path + "?uploadId=" + _identifier), content, cancellation);
+			_client.ServiceCenter.GetRequestUri(_path, "uploadId=" + Uri.EscapeDataString(_identifier)), content, cancellation);
 		response.EnsureSuccessStatusCode();
 		//OSS可能以HTTP 200返回最终合并失败，必须确认结果根节点。
-		var result = System.Xml.Linq.XDocument.Parse(await response.Content.ReadAsStringAsync(cancellation));
+		var result = XDocument.Parse(await response.Content.ReadAsStringAsync(cancellation));
 
 		if(result.Root?.Name.LocalName != "CompleteMultipartUploadResult")
 			throw new InvalidDataException(Properties.Resources.Storage_UploadResponseInvalid_Message);
@@ -333,7 +330,7 @@ internal class StorageUploader : IAsyncDisposable
 		if(string.IsNullOrEmpty(_identifier))
 			return;
 
-		using var response = await _client.HttpClient.DeleteAsync(_client.ServiceCenter.GetRequestUrl($"{_path}?uploadId={_identifier}"), cancellation);
+		using var response = await _client.HttpClient.DeleteAsync(_client.ServiceCenter.GetRequestUri(_path, "uploadId=" + Uri.EscapeDataString(_identifier)), cancellation);
 		response.EnsureSuccessStatusCode();
 	}
 
@@ -401,7 +398,6 @@ internal class StorageUploader : IAsyncDisposable
 	internal struct StorageMultipart
 	{
 		#region 成员字段
-		private string _checksum;
 		private readonly int _index;
 		private readonly ArraySegment<byte> _data;
 		#endregion
@@ -430,11 +426,7 @@ internal class StorageUploader : IAsyncDisposable
 		public int Count { get; }
 
 		/// <summary>获取或设置上传成功的校验标识。</summary>
-		public string Checksum
-		{
-			get => _checksum;
-			set => _checksum = string.IsNullOrEmpty(value) ? null : value.Trim('"');
-		}
+		public string Checksum { get; set; }
 		#endregion
 	}
 	#endregion

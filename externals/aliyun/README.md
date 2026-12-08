@@ -32,6 +32,8 @@ dotnet add package Zongsoft.Externals.Aliyun
 
 The `general` section selects a default region/service center and whether intranet endpoints are used. Named certificates contain an Access Key ID and secret. Each OSS bucket, messaging queue/topic, telecom template, or push application can override region and certificate selection.
 
+Available regions vary by product; consult the official [OSS](https://help.aliyun.com/zh/oss/user-guide/regions-and-endpoints), [MNS](https://help.aliyun.com/zh/mns/product-overview/regions-and-endpoints/) and [mobile push](https://help.aliyun.com/zh/document_detail/2249911.html) endpoint lists. Financial-cloud MNS endpoints are intranet-only. Hangzhou financial-cloud OSS intranet access uses the hzjbp-a endpoint. The OSS adapter signs HTTPS requests with OSS V4 using the configured bucket region.
+
 ```xml
 <option path="/Externals/Aliyun">
 	<general name="Shenzhen" intranet="false">

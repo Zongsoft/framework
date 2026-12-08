@@ -17,217 +17,78 @@
 using System;
 using System.IO;
 using System.Xml;
+using System.Xml.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Collections.Generic;
 
 namespace Zongsoft.Externals.Aliyun.Storages;
 
-internal class StorageSearchResultResolver : IDisposable
+internal sealed class StorageSearchResultResolver(StorageServiceCenter center, HttpClient client, Func<string, string> getUrl)
 {
-	#region 成员字段
-	private HttpClient _client;
-	private StorageServiceCenter _serviceCenter;
-	private Func<string, string> _getUrl;
-	#endregion
+	public Func<string, string> UrlThunk => getUrl;
 
-	#region 构造函数
-	public StorageSearchResultResolver(StorageServiceCenter serviceCenter, HttpClient client, Func<string, string> getUrl = null)
+	public async Task<StorageSearchResult> ResolveAsync(string bucket, string prefix, CancellationToken cancellation)
 	{
-		_client = client ?? throw new ArgumentNullException(nameof(client));
-		_serviceCenter = serviceCenter ?? throw new ArgumentNullException(nameof(serviceCenter));
-		_getUrl = getUrl;
-	}
-	#endregion
-
-	#region 公共属性
-	public HttpClient Client => _client;
-	public StorageServiceCenter ServiceCenter => _serviceCenter;
-	internal Func<string, string> UrlThunk => _getUrl;
-	#endregion
-
-	#region 解析方法
-	public async Task<StorageSearchResult> ResolveAsync(HttpResponseMessage response, CancellationToken cancellation)
-	{
-		if(response == null)
-			throw new ArgumentNullException("response");
-
-		if(!response.IsSuccessStatusCode)
-			return null;
-
-		if(response.Content.Headers.ContentLength == null || response.Content.Headers.ContentLength < 1)
-			return null;
-
-		StorageSearchResult result = null;
-		var content = await response.Content.ReadAsByteArrayAsync(cancellation);
-		using var contentStream = new MemoryStream(content);
-
-		this.ResolveCore(contentStream, (bucketName, pattern, marker) =>
-		{
-			result = new StorageSearchResult(bucketName, pattern, marker, this);
-			return result;
-		});
-
+		var page = await this.ReadPageAsync(bucket, prefix, null, cancellation);
+		var result = new StorageSearchResult(bucket, prefix, GetContinuationToken(page), this);
+		AppendEntries(result, page);
 		return result;
 	}
 
-	public async Task<string> ReloadAsync(StorageSearchResult owner, HttpResponseMessage response, CancellationToken cancellation)
+	public async Task<string> ReloadAsync(StorageSearchResult owner, string continuationToken, CancellationToken cancellation)
 	{
-		if(owner == null)
-			throw new ArgumentNullException("owner");
+		var page = await this.ReadPageAsync(owner.Name, owner.Pattern, continuationToken, cancellation);
+		var nextToken = GetContinuationToken(page);
+		if(nextToken == continuationToken)
+			throw new InvalidDataException();
 
-		if(response == null)
-			throw new ArgumentNullException("response");
-
-		if(!response.IsSuccessStatusCode)
-			return null;
-
-		if(response.Content.Headers.ContentLength == null || response.Content.Headers.ContentLength < 1)
-			return null;
-
-		var content = await response.Content.ReadAsByteArrayAsync(cancellation);
-		using var stream = new MemoryStream(content);
-		return this.ResolveCore(stream, (_, __, ___) => owner);
+		AppendEntries(owner, page);
+		return nextToken;
 	}
 
-	private string ResolveCore(Stream stream, Func<string, string, string, StorageSearchResult> thunk)
+	private async Task<XElement> ReadPageAsync(string bucket, string prefix, string continuationToken, CancellationToken cancellation)
 	{
-		if(stream == null)
-			return null;
+		var url = center.GetListingUri(bucket, prefix, continuationToken);
+		using var response = await client.GetAsync(url, cancellation);
+		response.EnsureSuccessStatusCode();
 
-		var settings = new XmlReaderSettings()
-		{
-			IgnoreComments = true,
-			IgnoreProcessingInstructions = true,
-			IgnoreWhitespace = true,
-		};
+		using var stream = await response.Content.ReadAsStreamAsync(cancellation);
+		var document = await XDocument.LoadAsync(stream, LoadOptions.PreserveWhitespace, cancellation);
+		if(document.Root?.Name.LocalName != "ListBucketResult")
+			throw new InvalidDataException();
 
-		StorageSearchResult owner = null;
-		string name = null, pattern = null, marker = null;
-
-		using(var reader = XmlReader.Create(stream, settings))
-		{
-			if(reader.MoveToContent() != XmlNodeType.Element)
-				return null;
-
-			while(reader.Read())
-			{
-				if(reader.NodeType != XmlNodeType.Element)
-					continue;
-
-				switch(reader.LocalName)
-				{
-					case "Name":
-						name = Utility.Xml.ReadContentAsString(reader);
-						break;
-					case "Prefix":
-						pattern = Utility.Xml.ReadContentAsString(reader);
-						break;
-					case "NextMarker":
-						marker = Utility.Xml.ReadContentAsString(reader);
-						break;
-					case "Contents":
-						var dictionary = this.ResolveContent(reader);
-
-						if(dictionary != null && dictionary.Count > 0)
-						{
-							if(owner == null)
-								owner = thunk(name, pattern, marker);
-
-							owner.Append(dictionary["Key"],
-								Zongsoft.Common.Convert.ConvertValue<long>(dictionary["Size"]),
-								Zongsoft.Common.Convert.ConvertValue<DateTimeOffset>(dictionary["LastModified"]));
-						}
-
-						break;
-					case "CommonPrefixes":
-						var prefix = this.ResolveCommonPrefix(reader);
-
-						if(!string.IsNullOrWhiteSpace(prefix))
-						{
-							if(owner == null)
-								owner = thunk(name, pattern, marker);
-
-							owner.Append(prefix, 0, DateTimeOffset.MinValue);
-						}
-
-						break;
-				}
-			}
-		}
-
-		return marker;
+		return document.Root;
 	}
-	#endregion
 
-	#region 私有方法
-	private IDictionary<string, string> ResolveContent(XmlReader reader)
+	private static string GetContinuationToken(XElement page)
 	{
-		if(reader.ReadState == ReadState.Initial)
-			reader.Read();
-
-		if(reader.LocalName != "Contents")
+		var ns = page.Name.Namespace;
+		if((bool?)page.Element(ns + "IsTruncated") != true)
 			return null;
 
-		var depth = reader.Depth;
-		var result = new Dictionary<string, string>();
+		var token = (string)page.Element(ns + "NextContinuationToken");
+		return string.IsNullOrEmpty(token) ? throw new InvalidDataException() : token;
+	}
 
-		while(reader.Read() && reader.Depth > depth)
+	private static void AppendEntries(StorageSearchResult result, XElement page)
+	{
+		var ns = page.Name.Namespace;
+		foreach(var entry in page.Elements())
 		{
-			if(reader.NodeType != XmlNodeType.Element)
-				continue;
-
-			switch(reader.LocalName)
+			switch(entry.Name.LocalName)
 			{
-				case "Key":
-				case "ETag":
-				case "Size":
-				case "LastModified":
-					result[reader.LocalName] = Utility.Xml.ReadContentAsString(reader);
+				case "Contents":
+					result.Append((string)entry.Element(ns + "Key"),
+						(long)entry.Element(ns + "Size"),
+						XmlConvert.ToDateTimeOffset((string)entry.Element(ns + "LastModified")));
 					break;
-				case "Owner":
-					Utility.Xml.MoveToEndElement(reader);
-					break;
-				case "Type":
-				case "StorageClass":
+				case "CommonPrefixes":
+					var prefix = (string)entry.Element(ns + "Prefix");
+					if(!string.IsNullOrEmpty(prefix))
+						result.Append(prefix, 0, DateTimeOffset.MinValue);
 					break;
 			}
 		}
-
-		return result;
 	}
-
-	private string ResolveCommonPrefix(XmlReader reader)
-	{
-		if(reader.ReadState == ReadState.Initial)
-			reader.Read();
-
-		if(reader.LocalName != "CommonPrefixes")
-			return null;
-
-		var depth = reader.Depth;
-
-		if(reader.Read() && reader.Depth > depth)
-		{
-			if(reader.NodeType == XmlNodeType.Element && reader.LocalName == "Prefix")
-				return Utility.Xml.ReadContentAsString(reader);
-		}
-
-		return null;
-	}
-	#endregion
-
-	#region 释放资源
-	public void Dispose()
-	{
-		var client = System.Threading.Interlocked.Exchange(ref _client, null);
-
-		if(client != null)
-		{
-			_getUrl = null;
-			_serviceCenter = null;
-		}
-	}
-	#endregion
 }

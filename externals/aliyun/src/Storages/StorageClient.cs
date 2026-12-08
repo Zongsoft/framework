@@ -37,7 +37,10 @@ public class StorageClient
 	{
 		_serviceCenter = serviceCenter ?? throw new ArgumentNullException(nameof(serviceCenter));
 		_certificate = certificate ?? throw new ArgumentNullException(nameof(certificate));
-		_http = new HttpClient(new HttpClientHandler(certificate, StorageAuthenticator.Instance));
+		_http = new HttpClient(new StorageAuthenticator(serviceCenter, certificate)
+		{
+			InnerHandler = new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false },
+		});
 	}
 	#endregion
 
@@ -53,17 +56,17 @@ public class StorageClient
 	#region 公共方法
 	public async ValueTask<bool> CopyAsync(string source, string destination, CancellationToken cancellation)
 	{
-		var request = new HttpRequestMessage(HttpMethod.Put, _serviceCenter.GetRequestUrl(destination));
-		request.Headers.Add(StorageHeaders.OSS_COPY_SOURCE, source);
+		var request = new HttpRequestMessage(HttpMethod.Put, _serviceCenter.GetRequestUri(destination));
+		request.Headers.Add(StorageHeaders.OSS_COPY_SOURCE, StorageServiceCenter.GetCopySource(source));
 		var result = await _http.SendAsync(request, cancellation);
 		return result.IsSuccessStatusCode;
 	}
 
-	public async ValueTask<bool> DeleteAsync(string path, CancellationToken cancellation) => (await _http.DeleteAsync(_serviceCenter.GetRequestUrl(path), cancellation)).IsSuccessStatusCode;
+	public async ValueTask<bool> DeleteAsync(string path, CancellationToken cancellation) => (await _http.DeleteAsync(_serviceCenter.GetRequestUri(path), cancellation)).IsSuccessStatusCode;
 
 	public async ValueTask<Stream> DownloadAsync(string path, IDictionary<string, string> properties, CancellationToken cancellation)
 	{
-		var response = await _http.GetAsync(_serviceCenter.GetRequestUrl(path), cancellation);
+		var response = await _http.GetAsync(_serviceCenter.GetRequestUri(path), cancellation);
 
 		//确认返回是否是成功
 		response.EnsureSuccessStatusCode();
@@ -90,14 +93,14 @@ public class StorageClient
 
 	public async ValueTask<bool> ExistsAsync(string path, CancellationToken cancellation)
 	{
-		var request = new HttpRequestMessage(HttpMethod.Head, _serviceCenter.GetRequestUrl(path));
+		var request = new HttpRequestMessage(HttpMethod.Head, _serviceCenter.GetRequestUri(path));
 		var result = await _http.SendAsync(request, cancellation);
 		return result.IsSuccessStatusCode;
 	}
 
 	public async ValueTask<IDictionary<string, string>> GetExtendedPropertiesAsync(string path, CancellationToken cancellation)
 	{
-		var request = new HttpRequestMessage(HttpMethod.Head, _serviceCenter.GetRequestUrl(path));
+		var request = new HttpRequestMessage(HttpMethod.Head, _serviceCenter.GetRequestUri(path));
 		var response = await _http.SendAsync(request, cancellation);
 
 		//确认返回是否是成功
@@ -118,7 +121,7 @@ public class StorageClient
 			properties[property.Key] = property.Value;
 
 		var request = this.CreateHttpRequest(HttpMethod.Put, path, properties);
-		request.Headers.Add(StorageHeaders.OSS_COPY_SOURCE, path);
+		request.Headers.Add(StorageHeaders.OSS_COPY_SOURCE, StorageServiceCenter.GetCopySource(path));
 		return (await _http.SendAsync(request, cancellation)).IsSuccessStatusCode;
 	}
 
@@ -137,15 +140,9 @@ public class StorageClient
 			path = path.Trim('*');
 		}
 
-		string baseName, resourcePath;
-		var url = _serviceCenter.GetBaseUrl(path, out baseName, out resourcePath) + "?list-type=2&prefix=" + Uri.EscapeDataString(resourcePath) + "&delimiter=/&max-keys=100";
-		using var response = await _http.GetAsync(url, cancellation);
-
-		//确保返回的内容是成功
-		response.EnsureSuccessStatusCode();
-
+		StorageServiceCenter.ResolvePath(path, out var bucket, out var prefix);
 		var resolver = new StorageSearchResultResolver(_serviceCenter, _http, getUrl);
-		return await resolver.ResolveAsync(response, cancellation);
+		return await resolver.ResolveAsync(bucket, prefix, cancellation);
 	}
 	#endregion
 
@@ -153,9 +150,9 @@ public class StorageClient
 	internal StorageUploader GetUploader(string path, int bufferSize = 0) => new(this, path, bufferSize);
 	internal StorageUploader GetUploader(string path, IEnumerable<KeyValuePair<string, string>> extendedProperties, int bufferSize = 0) => new(this, path, extendedProperties, bufferSize);
 
-	internal HttpRequestMessage CreateHttpRequest(HttpMethod method, string path, IEnumerable<KeyValuePair<string, string>> extendedProperties = null)
+	internal HttpRequestMessage CreateHttpRequest(HttpMethod method, string path, IEnumerable<KeyValuePair<string, string>> extendedProperties = null, string query = null)
 	{
-		var request = new HttpRequestMessage(method, _serviceCenter.GetRequestUrl(path));
+		var request = new HttpRequestMessage(method, _serviceCenter.GetRequestUri(path, query));
 
 		if(extendedProperties != null)
 		{

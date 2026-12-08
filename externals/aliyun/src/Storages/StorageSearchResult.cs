@@ -15,10 +15,6 @@
  */
 
 using System;
-using System.Linq;
-using System.Text;
-using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
@@ -31,7 +27,7 @@ public class StorageSearchResult : IAsyncEnumerable<Zongsoft.IO.PathInfo>, IAsyn
 	#region 私有变量
 	private int _index;
 	private CancellationToken _cancellation;
-	private string _marker;
+	private string _continuationToken;
 	private IList<Zongsoft.IO.PathInfo> _items;
 	#endregion
 
@@ -42,7 +38,7 @@ public class StorageSearchResult : IAsyncEnumerable<Zongsoft.IO.PathInfo>, IAsyn
 	#endregion
 
 	#region 构造函数
-	internal StorageSearchResult(string name, string pattern, string marker, StorageSearchResultResolver resolver)
+	internal StorageSearchResult(string name, string pattern, string continuationToken, StorageSearchResultResolver resolver)
 	{
 		if(string.IsNullOrWhiteSpace(name))
 			throw new ArgumentNullException("name");
@@ -50,7 +46,7 @@ public class StorageSearchResult : IAsyncEnumerable<Zongsoft.IO.PathInfo>, IAsyn
 		_index = -1;
 		_name = name.Trim('/', ' ', '\t', '\r', '\n');
 		_pattern = pattern;
-		_marker = marker;
+		_continuationToken = continuationToken;
 		_items = [];
 		_resolver = resolver;
 	}
@@ -60,10 +56,6 @@ public class StorageSearchResult : IAsyncEnumerable<Zongsoft.IO.PathInfo>, IAsyn
 	/// <summary>获取结果列表所属的存储容器(Bucket)名称。</summary>
 	public string Name => _name;
 	public string Pattern => _pattern;
-	#endregion
-
-	#region 内部属性
-	internal StorageSearchResultResolver Resolver => _resolver;
 	#endregion
 
 	#region 内部方法
@@ -117,25 +109,19 @@ public class StorageSearchResult : IAsyncEnumerable<Zongsoft.IO.PathInfo>, IAsyn
 		if(_index < _items.Count)
 			return true;
 
-		var resolver = this.Resolver;
+		while(_resolver != null && _continuationToken != null)
+		{
+			_items.Clear();
+			_continuationToken = await _resolver.ReloadAsync(this, _continuationToken, _cancellation);
 
-		if(resolver == null || string.IsNullOrWhiteSpace(_marker))
-			return false;
+			if(_items.Count > 0)
+			{
+				_index = 0;
+				return true;
+			}
+		}
 
-		var url = resolver.ServiceCenter.GetRequestUrl(_name) + string.Format("?list-type=2&prefix={0}&delimiter=%2F&marker={1}&max-keys=21", Uri.EscapeDataString(_pattern), _marker);
-		using var response = await resolver.Client.GetAsync(url, _cancellation);
-
-		if(response == null || (!response.IsSuccessStatusCode))
-			return false;
-
-		_items.Clear();
-		_marker = await resolver.ReloadAsync(this, response, _cancellation);
-
-		if(_items == null || _items.Count < 1)
-			return false;
-
-		_index = 0;
-		return true;
+		return false;
 	}
 	#endregion
 
@@ -149,10 +135,7 @@ public class StorageSearchResult : IAsyncEnumerable<Zongsoft.IO.PathInfo>, IAsyn
 			_index = -1;
 			items.Clear();
 
-			var resolver = System.Threading.Interlocked.Exchange(ref _resolver, null);
-
-			if(resolver != null)
-				resolver.Dispose();
+			Interlocked.Exchange(ref _resolver, null);
 		}
 
 		return ValueTask.CompletedTask;

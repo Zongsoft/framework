@@ -32,6 +32,8 @@ dotnet add package Zongsoft.Externals.Aliyun
 
 `general` 选择默认地域/服务中心，以及是否使用内网端点。具名 Certificate 保存 Access Key ID 与 Secret；各 OSS Bucket、消息 Queue/Topic、通信模板或推送应用都可覆盖地域与凭据选择。
 
+各产品支持的地域不同，请分别查阅官方 [OSS](https://help.aliyun.com/zh/oss/user-guide/regions-and-endpoints)、[MNS](https://help.aliyun.com/zh/mns/product-overview/regions-and-endpoints/) 和[移动推送](https://help.aliyun.com/zh/document_detail/2249911.html)接入点列表。金融云 MNS 仅支持内网端点；杭州金融云 OSS 内网使用 hzjbp-a 端点。OSS 适配器通过 HTTPS 访问存储，并使用存储桶所在地域进行 V4 请求签名。
+
 ```xml
 <option path="/Externals/Aliyun">
 	<general name="Shenzhen" intranet="false">
