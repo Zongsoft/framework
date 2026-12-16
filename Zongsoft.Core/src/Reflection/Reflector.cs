@@ -16,6 +16,7 @@
 
 using System;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Zongsoft.Reflection;
 
@@ -548,6 +549,34 @@ public static class Reflector
 	#endregion
 
 	#region 辅助方法
+	internal static object GetTarget<T>(T target, Type declaringType)
+	{
+		object instance = target;
+
+		if(instance == null)
+			throw new NullReferenceException();
+
+		if(!declaringType.IsInstanceOfType(instance))
+			throw new InvalidCastException();
+
+		//非泛型访问器在结构体的副本上操作，保持其他装箱引用不变。
+		return !typeof(T).IsValueType && declaringType.IsValueType ? RuntimeHelpers.GetObjectValue(instance) : instance;
+	}
+
+	internal static object ConvertValue(object value, Type type)
+	{
+		if(type.IsValueType)
+		{
+			var underlying = Nullable.GetUnderlyingType(type);
+			return value == null && underlying != null ? null : Convert.ChangeType(value, underlying ?? type);
+		}
+
+		if(value != null && !type.IsInstanceOfType(value))
+			throw new InvalidCastException();
+
+		return value;
+	}
+
 	internal static Type GetMemberType(this MemberInfo member) => member.MemberType switch
 	{
 		MemberTypes.Field => ((FieldInfo)member).FieldType,

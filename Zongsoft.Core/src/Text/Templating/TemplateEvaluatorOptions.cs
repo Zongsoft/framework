@@ -24,10 +24,27 @@ namespace Zongsoft.Text.Templating;
 public class TemplateEvaluatorOptions
 {
 	/// <summary>初始化模板求值设置。</summary>
-	/// <remarks><see cref="Culture"/> 默认为 <see langword="null"/>，<see cref="Recursive"/> 和 <see cref="Fallback"/> 默认为 <see langword="false"/>，<see cref="MaximumDepth"/> 默认为 <c>64</c>。</remarks>
+	/// <remarks><see cref="Sigil"/> 默认为 <c>$</c>，<see cref="Culture"/> 默认为 <see langword="null"/>，<see cref="Recursive"/> 和 <see cref="Fallback"/> 默认为 <see langword="false"/>，<see cref="MaximumDepth"/> 默认为 <c>64</c>。</remarks>
 	public TemplateEvaluatorOptions()
 	{
+		this.Sigil = '$';
 		this.MaximumDepth = 64;
+	}
+
+	/// <summary>获取或设置模板中引出变量引用的指示符。</summary>
+	/// <value>紧邻左大括号的单个标点或符号字符，默认为 <c>$</c>。</value>
+	/// <remarks>设为 <c>@</c> 时，<c>@{name}</c> 表示变量引用，<c>${name}</c> 作为普通文本，<c>\@{name}</c> 输出字面量 <c>@{name}</c>。递归求值沿用此设置。</remarks>
+	/// <exception cref="ArgumentOutOfRangeException">指定字符不是标点或符号，或是反斜杠或大括号。</exception>
+	public char Sigil
+	{
+		get;
+		set
+		{
+			if(value is '\\' or '{' or '}' || !char.IsPunctuation(value) && !char.IsSymbol(value))
+				throw new ArgumentOutOfRangeException(nameof(value));
+
+			field = value;
+		}
 	}
 
 	/// <summary>获取或设置变量值格式化时使用的文化区域。</summary>

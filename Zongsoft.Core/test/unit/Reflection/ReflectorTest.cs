@@ -129,6 +129,107 @@ public class ReflectorTest
 		Assert.Null(Reflector.GetValue(ref obj, nameof(MyClass.NullableProperty)));
 	}
 
+	[Fact]
+	public void GeneratedAccessorsWriteBackStructs()
+	{
+		var field = typeof(MyValue).GetField(nameof(MyValue.IntegerField));
+		var property = typeof(MyValue).GetProperty(nameof(MyValue.DecimalProperty));
+		var target = new MyValue(0);
+
+		field.GenerateSetter<MyValue>()(ref target, "12");
+		property.GenerateSetter<MyValue>()(ref target, 34);
+		Assert.Equal(12, field.GenerateGetter<MyValue>()(ref target));
+		Assert.Equal(34m, property.GenerateGetter<MyValue>()(ref target));
+
+		object boxed = target;
+		var original = boxed;
+		field.GenerateSetter()(ref boxed, "56");
+		var updated = boxed;
+		property.GenerateSetter()(ref boxed, 78);
+
+		Assert.Equal(12, ((MyValue)original).IntegerField);
+		Assert.Equal(56, ((MyValue)updated).IntegerField);
+		Assert.Equal(34m, ((MyValue)updated).DecimalProperty);
+		Assert.Equal(78m, ((MyValue)boxed).DecimalProperty);
+	}
+
+	[Fact]
+	public void AccessorsPreserveStructSideEffectsAndExceptions()
+	{
+		var target = new Counter();
+		var next = typeof(Counter).GetProperty(nameof(Counter.Next));
+		var failed = typeof(Counter).GetProperty(nameof(Counter.Failed));
+
+		Assert.Equal(1, next.GetGetter<Counter>()(ref target));
+		Assert.Equal(1, target.Count);
+		Assert.Throws<InvalidOperationException>(() => failed.GetSetter<Counter>()(ref target, 2));
+		Assert.Equal(2, target.Count);
+
+		object boxed = target;
+		Assert.Equal(3, next.GetGetter()(ref boxed));
+		Assert.Equal(2, ((Counter)boxed).Count);
+		Assert.Throws<InvalidOperationException>(() => failed.GetSetter()(ref boxed, 4));
+		Assert.False(failed.TrySetValue(ref boxed, 5));
+		Assert.Equal(2, ((Counter)boxed).Count);
+	}
+
+	[Fact]
+	public void IndexerArgumentsUseDeclaredTypes()
+	{
+		var property = typeof(Counter).GetProperty("Item");
+		var target = new Counter();
+		var getter = property.GenerateGetter<Counter>();
+		var setter = property.GenerateSetter<Counter>();
+
+		setter(ref target, "12", 1L, "ignored");
+		Assert.Equal(12, getter(ref target, 1L, "ignored"));
+		Assert.Throws<ArgumentException>(() => setter(ref target, 0));
+		Assert.Throws<InvalidCastException>(() => setter(ref target, 0, 1));
+		Assert.Throws<NullReferenceException>(() => getter(ref target, new object[] { null }));
+		Assert.False(property.TrySetValue(ref target, 0, 1L, 2L));
+		Assert.False(property.TryGetValue(ref target, [1], out _));
+		Assert.Equal(12, getter(ref target, 1L));
+
+		setter(ref target, null, 1L);
+		Assert.Null(getter(ref target, 1L));
+	}
+
+	[Fact]
+	public void InvalidAssignmentsKeepExistingValues()
+	{
+		var target = new MyValue(0);
+		var field = typeof(MyValue).GetField(nameof(MyValue.StringField));
+		var property = typeof(MyValue).GetProperty(nameof(MyValue.DecimalProperty));
+
+		Assert.Throws<InvalidCastException>(() => field.GetSetter<MyValue>()(ref target, 42));
+		Assert.Throws<InvalidCastException>(() => property.GetSetter<MyValue>()(ref target, null));
+		Assert.Equal("StringField", target.StringField);
+		Assert.Equal(123.05m, target.DecimalProperty);
+	}
+
+	private struct Counter
+	{
+		private int? _value;
+
+		public int Count;
+		public int Next => ++this.Count;
+
+		public int Failed
+		{
+			set
+			{
+				this.Count = value;
+				throw new InvalidOperationException();
+			}
+		}
+
+		public int? this[long index]
+		{
+			get => index == 1 ? _value : throw new ArgumentOutOfRangeException(nameof(index));
+			set => _value = index == 1 ? value : throw new ArgumentOutOfRangeException(nameof(index));
+		}
+	}
+
 	private class MyClass
 	{
 		#region 私有变量

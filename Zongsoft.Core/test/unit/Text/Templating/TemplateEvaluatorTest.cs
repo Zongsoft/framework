@@ -239,6 +239,95 @@ public class TemplateEvaluatorTest
 	}
 
 	[Fact]
+	public void SigilSelectsReferencesPerEvaluator()
+	{
+		var first = Create(new() { ["name"] = "first" });
+		var second = Create(new() { ["name"] = "second" });
+		second.Options.Sigil = '@';
+
+		const string TEMPLATE = "${name}/@{name}";
+		var text = first.Evaluate(TEMPLATE);
+		Assert.Equal("first/@{name}", text);
+		Assert.Equal("first/second", second.Evaluate(text));
+		Assert.Equal("${name}/second", second.Evaluate(TEMPLATE));
+		Assert.Equal("first/@{name}", first.Evaluate(TEMPLATE));
+
+		second.Options.Sigil = '%';
+		Assert.Equal("@{name}/second", second.Evaluate("@{name}/%{name}"));
+	}
+
+	[Fact]
+	public void SigilEscapingIsLocalToTemplateText()
+	{
+		var evaluator = Create(new()
+		{
+			["name"] = "value",
+			["map"] = new Dictionary<string, string> { ["@{name}"] = "literal" },
+		});
+
+		Assert.Equal("InvalidEscape", Assert.Throws<TemplateEvaluationException>(() => evaluator.Evaluate(@"\@{name}")).Code);
+		evaluator.Options.Sigil = '@';
+		Assert.Equal("@{name}/@value/\\value/@/$", evaluator.Evaluate(@"\@{name}/@@{name}/\\@{name}/\@/\$"));
+		Assert.Equal("literal", evaluator.Evaluate("@{map['@{name}']}"));
+		Assert.Equal("InvalidEscape", Assert.Throws<TemplateEvaluationException>(() => evaluator.Evaluate(@"\%")).Code);
+	}
+
+	[Fact]
+	public void RecursiveTemplatesAndIndicesUseTheSameSigil()
+	{
+		var evaluator = Create(new()
+		{
+			["message"] = "@{app:items[index].Name} / ${name} / @{amount#D3}",
+			["app:items"] = new Dictionary<string, Person> { ["key"] = new Person { Name = "item" } },
+			["index"] = "@{key}",
+			["key"] = "key",
+			["amount"] = 7,
+		});
+		evaluator.Options.Sigil = '@';
+		evaluator.Options.Recursive = true;
+
+		Assert.Equal("item / ${name} / 007", evaluator.Evaluate("@{message}"));
+	}
+
+	[Fact]
+	public void SigilPreservesSourceAndDiagnostics()
+	{
+		var evaluator = Create(new() { ["name"] = "value" });
+		evaluator.Options.Sigil = '@';
+		var contexts = new List<TemplateEvaluator.ResolutionContext>();
+		evaluator.Resolving += (_, context) => contexts.Add(context);
+
+		Assert.False(evaluator.TryEvaluate("skip @{name}-@{bad end".AsSpan(5, 13), out _, out var error));
+		Assert.Equal("UnclosedPlaceholder", error.Code);
+		Assert.Equal("@{name}-@{bad", error.Template);
+		Assert.Equal(8, error.Position);
+		Assert.Equal(5, error.Length);
+		Assert.Empty(contexts);
+
+		Assert.Equal("${bad/value", evaluator.Evaluate("${bad/@{name}"));
+		var context = Assert.Single(contexts);
+		Assert.Equal("${bad/@{name}", context.Template);
+		Assert.Equal("name", context.Expression);
+		Assert.Equal(8, context.Position);
+		Assert.Equal(4, context.Length);
+	}
+
+	[Theory]
+	[InlineData('\0')]
+	[InlineData(' ')]
+	[InlineData('n')]
+	[InlineData('0')]
+	[InlineData('\\')]
+	[InlineData('{')]
+	[InlineData('}')]
+	public void InvalidSigilLeavesTheOptionUnchanged(char sigil)
+	{
+		var options = new TemplateEvaluatorOptions { Sigil = '@' };
+		Assert.Throws<ArgumentOutOfRangeException>(() => options.Sigil = sigil);
+		Assert.Equal('@', options.Sigil);
+	}
+
+	[Fact]
 	public void Escaping()
 	{
 		var evaluator = Create(new()
@@ -627,6 +716,7 @@ public class TemplateEvaluatorTest
 		var evaluator = new TemplateEvaluator(options);
 
 		Assert.Same(options, evaluator.Options);
+		Assert.Equal('$', options.Sigil);
 		Assert.Null(options.Culture);
 		Assert.False(options.Recursive);
 		Assert.False(options.Fallback);

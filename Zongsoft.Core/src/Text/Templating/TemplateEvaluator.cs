@@ -90,7 +90,7 @@ public partial class TemplateEvaluator
 	private string Evaluate(ReadOnlySpan<char> template, int depth)
 	{
 		string source = null;
-		var parts = new Parser(template, depth).Parse();
+		var parts = new Parser(template, depth, this.Options.Sigil).Parse();
 		var text = new StringBuilder();
 
 		foreach(var part in parts)

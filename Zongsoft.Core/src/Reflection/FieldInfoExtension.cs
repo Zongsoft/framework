@@ -18,6 +18,7 @@ using System;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 
 namespace Zongsoft.Reflection;
 
@@ -72,6 +73,9 @@ public static class FieldInfoExtension
 		if(field == null)
 			throw new ArgumentNullException(nameof(field));
 
+		if(!RuntimeFeature.IsDynamicCodeSupported)
+			return new ReflectionAccessor(field).GetValue<object>;
+
 		var method = new DynamicMethod("dynamic:" + field.DeclaringType.FullName + "!Get" + field.Name,
 			typeof(object),
 			[typeof(object).MakeByRefType()],
@@ -109,6 +113,9 @@ public static class FieldInfoExtension
 		//如果字段为只读则返回空
 		if(field.IsInitOnly)
 			return null;
+
+		if(!RuntimeFeature.IsDynamicCodeSupported)
+			return new ReflectionAccessor(field).SetValue<object>;
 
 		var method = new DynamicMethod("dynamic:" + field.DeclaringType.FullName + "!Set" + field.Name,
 			null,
@@ -230,6 +237,9 @@ public static class FieldInfoExtension
 		if(!typeof(T).IsAssignableFrom(field.ReflectedType))
 			throw new TargetException(string.Format(Properties.Resources.Reflection_FieldNotFound_Message, typeof(T).FullName, field.Name));
 
+		if(!RuntimeFeature.IsDynamicCodeSupported)
+			return new ReflectionAccessor(field).GetValue<T>;
+
 		var method = new DynamicMethod("dynamic:" + typeof(T).FullName + "!Get" + field.Name + "#1",
 			typeof(object),
 			[typeof(T).MakeByRefType()],
@@ -265,6 +275,9 @@ public static class FieldInfoExtension
 		//如果字段为只读则返回空
 		if(field.IsInitOnly)
 			return null;
+
+		if(!RuntimeFeature.IsDynamicCodeSupported)
+			return new ReflectionAccessor(field).SetValue<T>;
 
 		var method = new DynamicMethod("dynamic:" + field.DeclaringType.FullName + "!Set" + field.Name + "#1",
 			null,
@@ -334,6 +347,20 @@ public static class FieldInfoExtension
 	#endregion
 
 	#region 嵌套子类
+	private sealed class ReflectionAccessor(FieldInfo field)
+	{
+		public object GetValue<T>(ref T target) => field.GetValue(field.IsStatic ? null : Reflector.GetTarget(target, field.DeclaringType));
+
+		public void SetValue<T>(ref T target, object value)
+		{
+			var instance = field.IsStatic ? null : Reflector.GetTarget(target, field.DeclaringType);
+			field.SetValue(instance, Reflector.ConvertValue(value, field.FieldType));
+
+			if(!field.IsStatic && field.DeclaringType.IsValueType)
+				target = (T)instance;
+		}
+	}
+
 	private readonly struct FieldKey(Type type, FieldInfo field) : IEquatable<FieldKey>
 	{
 		public readonly Type Type = type;

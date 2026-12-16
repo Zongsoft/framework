@@ -18,6 +18,7 @@ using System;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 
 namespace Zongsoft.Reflection;
 
@@ -78,6 +79,9 @@ public static class PropertyInfoExtension
 		//如果属性不可读则返回空
 		if(!property.CanRead)
 			return null;
+
+		if(!RuntimeFeature.IsDynamicCodeSupported)
+			return new ReflectionAccessor(property).GetValue<object>;
 
 		var method = new DynamicMethod("dynamic:" + property.DeclaringType.FullName + "!Get" + property.Name,
 			typeof(object),
@@ -169,6 +173,9 @@ public static class PropertyInfoExtension
 		//如果属性不可写则返回空
 		if(!property.CanWrite)
 			return null;
+
+		if(!RuntimeFeature.IsDynamicCodeSupported)
+			return new ReflectionAccessor(property).SetValue<object>;
 
 		var method = new DynamicMethod("dynamic:" + property.DeclaringType.FullName + "!Set" + property.Name,
 			null,
@@ -342,6 +349,9 @@ public static class PropertyInfoExtension
 		if(!property.CanRead)
 			return null;
 
+		if(!RuntimeFeature.IsDynamicCodeSupported)
+			return new ReflectionAccessor(property).GetValue<T>;
+
 		var method = new DynamicMethod("dynamic:" + typeof(T).FullName + "!Get" + property.Name + "#1",
 			typeof(object),
 			[typeof(T).MakeByRefType(), typeof(object[])],
@@ -424,6 +434,9 @@ public static class PropertyInfoExtension
 		//如果属性不可写则返回空
 		if(!property.CanWrite)
 			return null;
+
+		if(!RuntimeFeature.IsDynamicCodeSupported)
+			return new ReflectionAccessor(property).SetValue<T>;
 
 		var method = new DynamicMethod("dynamic:" + typeof(T).FullName + "!Set" + property.Name + "#1",
 			null,
@@ -619,6 +632,75 @@ public static class PropertyInfoExtension
 	#endregion
 
 	#region 嵌套子类
+	private sealed class ReflectionAccessor(PropertyInfo property)
+	{
+		private readonly ParameterInfo[] _indices = property.GetIndexParameters();
+
+		public object GetValue<T>(ref T target, params object[] parameters)
+		{
+			var isStatic = property.GetMethod.IsStatic;
+			var instance = isStatic ? null : Reflector.GetTarget(target, property.DeclaringType);
+
+			try
+			{
+				return property.GetValue(instance, BindingFlags.DoNotWrapExceptions, null, this.GetIndices(parameters), null);
+			}
+			finally
+			{
+				//泛型访问器直接操作结构体，读取属性也可能改变其状态。
+				if(typeof(T).IsValueType && !isStatic)
+					target = (T)instance;
+			}
+		}
+
+		public void SetValue<T>(ref T target, object value, params object[] parameters)
+		{
+			var isStatic = property.SetMethod.IsStatic;
+			var instance = isStatic ? null : Reflector.GetTarget(target, property.DeclaringType);
+			var indices = this.GetIndices(parameters);
+			value = Reflector.ConvertValue(value, property.PropertyType);
+
+			try
+			{
+				property.SetValue(instance, value, BindingFlags.DoNotWrapExceptions, null, indices, null);
+			}
+			finally
+			{
+				if(typeof(T).IsValueType && !isStatic)
+					target = (T)instance;
+			}
+
+			//非泛型访问器仅在写入成功后替换原有装箱值。
+			if(!typeof(T).IsValueType && !isStatic && property.DeclaringType.IsValueType)
+				target = (T)instance;
+		}
+
+		private object[] GetIndices(object[] parameters)
+		{
+			if(_indices.Length == 0)
+				return null;
+
+			if(parameters == null || parameters.Length < _indices.Length)
+				throw new ArgumentException(null, nameof(parameters));
+
+			//索引参数按声明类型拆箱或强制转换，避免反射绑定器自动扩宽数值或替换空值。
+			for(int i = 0; i < _indices.Length; i++)
+			{
+				var type = _indices[i].ParameterType;
+
+				if(parameters[i] == null)
+				{
+					if(type.IsValueType && Nullable.GetUnderlyingType(type) == null)
+						throw new NullReferenceException();
+				}
+				else if(!type.IsInstanceOfType(parameters[i]))
+					throw new InvalidCastException();
+			}
+
+			return parameters.Length == _indices.Length ? parameters : parameters[.._indices.Length];
+		}
+	}
+
 	private readonly struct PropertyKey(Type type, PropertyInfo property) : IEquatable<PropertyKey>
 	{
 		public readonly Type Type = type;

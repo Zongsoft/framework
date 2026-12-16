@@ -59,7 +59,7 @@ TemplateEvaluator 的主要公开成员如下，取值与格式化分别使用�
 
 变量提供器遵循 [IVariables 契约](variables.zh-Hans.md#变量契约)。模板评估器调用带命名空间的 TryGetValue 重载；未限定命名空间的引用传入 null。
 
-Providers 通过 `VariablesExtension.TryGetValue` 查询。`TemplateEvaluatorOptions.Fallback` 默认为 false，只查指定命名空间；true 时同层按来源顺序查询，全部未找到才逐级进入父命名空间及全局，最后查询来源已声明的默认值。null、空字符串、false 和 0 均停止查询；来源异常终止求值。命令选项可直接注册在配置之前，配置仍高于命令默认值。回退不改变模板语法，仍使用 `${name}` 和 `${app:name}`。详见[多来源查询](variables.zh-Hans.md#多来源查询)。
+Providers 通过 `VariablesExtension.TryGetValue` 查询。`TemplateEvaluatorOptions.Fallback` 默认为 false，只查指定命名空间；true 时同层按来源顺序查询，全部未找到才逐级进入父命名空间及全局，最后查询来源已声明的默认值。null、空字符串、false 和 0 均停止查询；来源异常终止求值。命令选项可直接注册在配置之前，配置仍高于命令默认值。命名空间回退与指示符的选择相互独立。详见[多来源查询](variables.zh-Hans.md#多来源查询)。
 
 评估器不缓存变量值、getter 的返回值或索引结果。Reflection 可以复用 Getter 委托；相同引用出现两次仍执行两次取值，因此动态提供器可以返回不同结果。
 
@@ -110,7 +110,25 @@ Keyword 分词器创建 Token，但复用配置中的关键字字符串作为 Va
 
 ## 语法
 
-模板统一使用 `${...}`；普通文本中的 `%name%` 和 `$(name)` 不具有变量展开含义。
+模板默认使用 `${...}`。用 `TemplateEvaluatorOptions.Sigil` 指定左大括号前的单个指示符。设为 `'@'` 后，求值器只识别 `@{...}`，`${...}` 按普通文本处理。递归求值沿用同一指示符。
+
+可以让两个求值器分别处理同一段文本中的不同变量。第一个求值器展开应用名，第二个求值器再展开站点名。
+
+```csharp
+var build = new TemplateEvaluator
+{
+	Providers = { new Variables { ["app"] = "orders" } },
+};
+var run = new TemplateEvaluator(new() { Sigil = '@' })
+{
+	Providers = { new Variables { ["site"] = "west" } },
+};
+
+var template = build.Evaluate("${app}/@{site}"); // orders/@{site}
+var result = run.Evaluate(template);            // orders/west
+```
+
+下表使用默认指示符 `$`。普通文本中的 `%name%` 和 `$(name)` 不展开变量。
 
 | 模板 | 含义 |
 | --- | --- |
@@ -134,6 +152,12 @@ Keyword 分词器创建 Token，但复用配置中的关键字字符串作为 Va
 
 普通成员传入成员名称，索引访问传入空名称以调用 GetDefaultMembers；反射枚举顺序不能作为稳定的重载优先级。GetValue 保留原始 Getter 异常，模板将实际读取失败包装为 NavigationFailed；Reflector.TryGetValue 的属性路径会捕获读取异常并返回 false，因此模板不使用该路径。
 
+### Native AOT 与成员保留
+
+`Reflector` 在 `RuntimeFeature.IsDynamicCodeSupported` 为真时使用动态 IL 访问字段、属性和索引器。运行时不支持动态代码时，访问器自动使用普通反射。两种路径共用委托缓存，调用方无需切换 API。
+
+发布裁剪或 Native AOT 应用时，应用需要保留模板按名称访问的每一级成员和实际使用的访问器。例如，若 `${person.Name}` 读取 `Person` 的公共属性，可在应用一定会调用的方法上标注 `[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(Person))]`。公共字段需要 `PublicFields`，索引访问需要保留默认索引器。普通反射无法恢复已被裁剪的成员。
+
 ## 索引常量和参数绑定
 
 无后缀整数优先 int，超出 int 范围时使用 long；超出 long 范围失败，大小写 L 后缀指定 long。小数默认 double，f/F、d/D、m/M 后缀分别指定 float、double、decimal。支持负数，但负索引不会改为从末尾计数。数字使用固定小数点，不随 Culture 改变；当前不支持科学计数法、十六进制或前置加号。数值后缀、范围和非法边界由 Lexer 统一处理。
@@ -148,7 +172,7 @@ true、false、null 忽略大小写，仅在完整裸索引参数中作为 bool 
 
 ## 转义与格式边界
 
-普通模板文本和字符串索引键支持同一组转义：
+普通模板文本和带引号的索引键都支持下表中的转义。普通文本还允许用反斜杠转义当前指示符。例如，设置 `Sigil = '@'` 时，`\@{name}` 输出字面量 `@{name}`。引号内的索引键不展开变量，直接写 `@{name}` 即可。
 
 | 输入 | 输出 |
 | --- | --- |
@@ -170,6 +194,7 @@ TemplateEvaluator 构造函数可接收 TemplateEvaluatorOptions：
 
 | 属性 | 默认值 | 作用 |
 | --- | --- | --- |
+| `Sigil` | `$` | 左大括号前的单个 `char`，须为标点或符号，不能是反斜杠或大括号。 |
 | `Culture` | null | 可显式设置 CultureInfo；null 保持 .NET 默认文化区域。 |
 | `Recursive` | false | 对取值及 Resolved 后得到的字符串执行子模板求值。 |
 | `Fallback` | false | 允许逐级命名空间回退，最后查询来源已声明的默认值；递归模板沿用相同设置。 |
@@ -226,7 +251,7 @@ if(!evaluator.TryEvaluate("金额：${app:price#0.00}", out var result, out var 
 	Console.WriteLine($"{error.Code} @ {error.Position}: {error.Stage}");
 ```
 
-异常提供 Code、Stage、Template、Expression、Position、Length、Depth 和 InnerException。位置从 0 开始，以 UTF-16 字符计数；递归保留真正失败的子模板信息，外层不覆盖失败位置。未闭合占位符指向 ${ 起点。底层来源、导航、转换、格式化及回调异常存入 InnerException。
+异常提供 Code、Stage、Template、Expression、Position、Length、Depth 和 InnerException。位置从 0 开始，以 UTF-16 字符计数；递归保留真正失败的子模板信息，外层不覆盖失败位置。未闭合占位符的错误位置指向起始指示符。底层来源、导航、转换、格式化及回调异常存入 InnerException。
 
 | Code | 说明 |
 | --- | --- |
@@ -261,4 +286,4 @@ Profile 加载与保存保留原文，不自动展开变量。Profile、ProfileE
 
 deployer、packager、migrator、containerizer 等工具负责组织命令参数、环境变量、配置和业务来源，调用 TemplateEvaluator，并决定条件分支和产物的求值时机；评估器不内置这些工具规则。
 
-计算表达式预留 `${=expression#format}` 位置，用于共享词法、变量来源和格式化能力；当前只识别入口并报告 UnsupportedExpression，不执行运算符、函数或条件表达式。
+计算表达式预留 `${=expression#format}` 位置（使用默认指示符时），用于共享词法、变量来源和格式化能力；当前只识别入口并报告 UnsupportedExpression，不执行运算符、函数或条件表达式。

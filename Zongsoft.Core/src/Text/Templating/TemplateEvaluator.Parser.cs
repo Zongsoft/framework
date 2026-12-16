@@ -64,7 +64,7 @@ public partial class TemplateEvaluator
 	#endregion
 
 	#region 嵌套子类
-	private ref struct Parser(ReadOnlySpan<char> template, int depth)
+	private ref struct Parser(ReadOnlySpan<char> template, int depth, char sigil)
 	{
 		private static readonly Lexer _lexer = CreateLexer();
 		private static Lexer CreateLexer()
@@ -76,6 +76,7 @@ public partial class TemplateEvaluator
 
 		private readonly ReadOnlySpan<char> _template = template;
 		private readonly int _depth = depth;
+		private readonly char _sigil = sigil;
 		private List<Lexeme> _tokens;
 		private int _index;
 
@@ -91,13 +92,13 @@ public partial class TemplateEvaluator
 
 				if(character == '\\')
 				{
-					if(position + 1 >= _template.Length || !StringTokenizer.TryEscape(_template[position + 1], out var escaped))
+					if(position + 1 >= _template.Length || !this.TryEscape(_template[position + 1], out var escaped))
 						throw this.Failure("InvalidEscape", position, Math.Min(2, _template.Length - position));
 
 					literal.Append(escaped);
 					position += 2;
 				}
-				else if(character == '$' && position + 1 < _template.Length && _template[position + 1] == '{')
+				else if(character == _sigil && position + 1 < _template.Length && _template[position + 1] == '{')
 				{
 					if(literal.Length > 0)
 					{
@@ -129,6 +130,12 @@ public partial class TemplateEvaluator
 			}
 
 			return parts;
+		}
+
+		private readonly bool TryEscape(char character, out char escaped)
+		{
+			escaped = character;
+			return character == _sigil || StringTokenizer.TryEscape(character, out escaped);
 		}
 
 		private Part ParsePlaceholder(ref int position)

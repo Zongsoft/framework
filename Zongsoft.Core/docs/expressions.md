@@ -59,7 +59,7 @@ TemplateEvaluator exposes the following main members, with separate contexts for
 
 Variable providers follow the [IVariables contract](variables.md#variable-contract). The template evaluator calls the namespace-aware TryGetValue overload, passing null for unqualified references.
 
-Providers use `VariablesExtension.TryGetValue`. `TemplateEvaluatorOptions.Fallback` defaults to false, querying only the specified namespace. With true, query all sources in order at each level, then parents and global, and finally source-declared defaults. Null, empty strings, false and zero stop lookup; exceptions stop evaluation. Command options can precede configuration while configuration overrides option defaults. References still use `${name}` and `${app:name}`. See [multiple-source queries](variables.md#multiple-source-queries).
+Providers use `VariablesExtension.TryGetValue`. `TemplateEvaluatorOptions.Fallback` defaults to false, querying only the specified namespace. With true, query all sources in order at each level, then parents and global, and finally source-declared defaults. Null, empty strings, false and zero stop lookup; exceptions stop evaluation. Command options can precede configuration while configuration overrides option defaults. Namespace fallback is independent of the selected sigil. See [multiple-source queries](variables.md#multiple-source-queries).
 
 Variable values, getter return values and index results are not cached. Reflection may reuse getter delegates; repeated references still perform repeated reads and may observe changing provider data.
 
@@ -110,7 +110,25 @@ The Keyword tokenizer creates a Token but reuses the configured keyword string a
 
 ## Syntax
 
-Templates use `${...}` consistently; `%name%` and `$(name)` in ordinary text do not expand variables.
+Templates use `${...}` by default. Set `TemplateEvaluatorOptions.Sigil` to choose the character immediately before the opening brace. With `'@'`, the evaluator recognizes only `@{...}` and treats `${...}` as ordinary text. Recursive evaluation uses the same sigil.
+
+Two evaluators can resolve different variables in the same text. The first expands the application name and the second expands the site name.
+
+```csharp
+var build = new TemplateEvaluator
+{
+	Providers = { new Variables { ["app"] = "orders" } },
+};
+var run = new TemplateEvaluator(new() { Sigil = '@' })
+{
+	Providers = { new Variables { ["site"] = "west" } },
+};
+
+var template = build.Evaluate("${app}/@{site}"); // orders/@{site}
+var result = run.Evaluate(template);            // orders/west
+```
+
+The examples below use the default sigil `$`. Plain text such as `%name%` and `$(name)` does not expand variables.
 
 | Template | Meaning |
 | --- | --- |
@@ -134,6 +152,12 @@ Navigation calls Reflector.GetValue(ref object, name, parameters) directly. It s
 
 Ordinary members pass their name; index access passes an empty name to select GetDefaultMembers. Reflection enumeration order is not a stable overload priority. GetValue preserves original getter exceptions, which templates wrap as NavigationFailed. The property path in Reflector.TryGetValue catches read exceptions and returns false, so templates do not use that path.
 
+### Native AOT and member preservation
+
+`Reflector` uses dynamic IL for fields, properties and indexers when `RuntimeFeature.IsDynamicCodeSupported` is true. On runtimes that lack dynamic code support, accessors use standard reflection automatically. Both paths use the same delegate caches and public API.
+
+When publishing a trimmed or Native AOT app, preserve the members and accessors used at each step of template navigation. For example, if `${person.Name}` reads a public property on `Person`, apply `[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(Person))]` to a method the application calls directly. Use `PublicFields` for public fields and preserve the default indexer for indexed access. Reflection cannot recover members removed by trimming.
+
 ## Index constants and binding
 
 Unsuffixed integers use int when possible, otherwise long; values outside the long range fail, and L/l suffixes select long. Fractional numbers default to double; f/F, d/D and m/M select float, double and decimal. Negative values are supported, but negative indices do not count from the end. Numeric literals use a fixed decimal point independently of Culture. Scientific notation, hexadecimal and leading plus signs are currently unsupported. Lexer handles suffixes, ranges and invalid numeric boundaries.
@@ -148,7 +172,7 @@ Missing keys and invalid bounds follow the target indexer. Dictionary typically 
 
 ## Escaping and format boundaries
 
-Template text and quoted index keys share these escapes:
+Template text and quoted index keys both support the escapes below. In template text, a backslash can also escape the current sigil. For example, with `Sigil = '@'`, `\@{name}` produces the literal `@{name}`. Quoted index keys do not expand variables, so write `@{name}` directly inside the quotes.
 
 | Input | Character |
 | --- | --- |
@@ -170,6 +194,7 @@ The constructor accepts optional TemplateEvaluatorOptions:
 
 | Property | Default | Meaning |
 | --- | --- | --- |
+| `Sigil` | `$` | A single `char` before the opening brace. Use a punctuation mark or symbol other than a backslash or either brace. |
 | `Culture` | null | Optional CultureInfo; null uses .NET defaults. |
 | `Recursive` | false | Evaluate strings returned by resolution and Resolved as child templates. |
 | `Fallback` | false | Allow parent/global lookup, then source-declared defaults; recursive templates use the same setting. |
@@ -226,7 +251,7 @@ if(!evaluator.TryEvaluate("Total: ${app:price#0.00}", out var result, out var er
 	Console.WriteLine($"{error.Code} @ {error.Position}: {error.Stage}");
 ```
 
-Errors expose Code, Stage, Template, Expression, Position, Length, Depth and InnerException. Positions use zero-based UTF-16 indices in the failing layer. Recursive failures retain the actual child template and depth. Unclosed placeholders point to their opening ${. Provider, navigation, conversion, formatting and callback exceptions are retained as InnerException.
+Errors expose Code, Stage, Template, Expression, Position, Length, Depth and InnerException. Positions use zero-based UTF-16 indices in the failing layer. Recursive failures retain the actual child template and depth. An unclosed placeholder points to its opening sigil. Provider, navigation, conversion, formatting and callback exceptions are retained as InnerException.
 
 | Code | Meaning |
 | --- | --- |
@@ -261,4 +286,4 @@ Profile loads and saves original text without expanding variables automatically.
 
 Tools such as deployer, packager, migrator and containerizer organize command arguments, environment variables, configuration and business sources, invoke TemplateEvaluator and determine when conditions and generated artifacts are evaluated. The evaluator does not embed these tool-specific rules.
 
-The `${=expression#format}` position is reserved for computation sharing lexical, variable-provider and formatting facilities. Currently it only recognizes the entry point and reports UnsupportedExpression; operators, functions and conditional expressions are not executed.
+With the default sigil, `${=expression#format}` marks the reserved computation syntax. The evaluator reports UnsupportedExpression without executing operators, functions or conditional expressions.
