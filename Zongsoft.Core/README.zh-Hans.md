@@ -32,7 +32,7 @@ dotnet add package Zongsoft.Core
 - **集合** _(`Zongsoft.Collections`)_
   > 层次节点、分类树、参数包、同步集合、队列、对象池，以及集合和字典扩展。
 - **组件模型** _(`Zongsoft.Components`)_
-  > 命令基础设施、命令行解析、[命令选项变量](docs/variables.zh-Hans.md#命令选项变量)、事件交换、特性管道、重试/回退/熔断/限流/超时特性、状态机、工作者、监视器、处理器、执行器、过滤器、转换器和标识符。
+  > 命令基础设施、命令行解析、[命令选项变量与开关](docs/variables.zh-Hans.md#命令选项变量)、事件交换、特性管道、重试/回退/熔断/限流/超时特性、状态机、工作者、监视器、处理器、执行器、过滤器、转换器和标识符。
 - **配置** _(`Zongsoft.Configuration`)_
   > [普通设置（Settings）与连接设置（ConnectionSettings）](docs/settings.zh-Hans.md)、配置绑定和识别、[XML 配置提供程序与处理指令](docs/xml-configuration.zh-Hans.md)、[数据库配置](docs/settings.zh-Hans.md#数据库配置)、[Profile/INI 解析、指令扩展及变量视图](docs/profiles.zh-Hans.md)，以及与 `Microsoft.Extensions.Options` 的集成。
 - **数据抽象** _(`Zongsoft.Data`)_

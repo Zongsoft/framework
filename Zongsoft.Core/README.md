@@ -32,7 +32,7 @@ The package is intentionally broad: it is the common layer that higher-level _**
 - **Collections** _(`Zongsoft.Collections`)_
   > Hierarchical nodes, category trees, parameter bags, synchronized collections, queues, object pools, and collection/dictionary extensions.
 - **Components** _(`Zongsoft.Components`)_
-  > Command infrastructure, command-line parsing, [command option variables](docs/variables.md#command-option-variables), event exchange, feature pipelines, retry/fallback/breaker/throttle/timeout features, state machines, workers, supervisors, handlers, executors, filters, converters, and identifiers.
+  > Command infrastructure, command-line parsing, [command option variables and switches](docs/variables.md#command-option-variables), event exchange, feature pipelines, retry/fallback/breaker/throttle/timeout features, state machines, workers, supervisors, handlers, executors, filters, converters, and identifiers.
 - **Configuration** _(`Zongsoft.Configuration`)_
   > [Settings and connection settings](docs/settings.md), configuration binding and recognition, [XML configuration providers and processing instructions](docs/xml-configuration.md), [database configuration](docs/settings.md#database-configuration), [Profile/INI parsing, directive extensions and variable views](docs/profiles.md), and options integration with `Microsoft.Extensions.Options`.
 - **Data abstractions** _(`Zongsoft.Data`)_

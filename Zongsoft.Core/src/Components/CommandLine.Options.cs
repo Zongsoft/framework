@@ -123,39 +123,47 @@ partial class CommandLine
 
 		#region 公共方法
 		public bool Contains(string name) => name != null && _options.ContainsKey(name);
+
+		/// <summary>读取开关状态，无法转换的显式值按关闭处理。</summary>
+		/// <param name="name">选项名称或短名称。</param>
+		/// <returns>无值的显式开关为真，未指定时使用布尔类型的默认值或假。</returns>
 		public bool Switch(string name)
 		{
 			if(string.IsNullOrEmpty(name))
 				return false;
 
 			if(_options.TryGetValue(name, out var value))
-			{
-				if(value == null)
-					return true;
+				return value == null || Common.Convert.ConvertValue(value, false);
 
-				if(Common.Convert.TryConvertValue<bool>(value, out var result))
-					return result;
+			return _descriptor.Options.TryGetValue(name, out var option) &&
+				option.HasDefaultValue &&
+				option.Type == typeof(bool) &&
+				option.DefaultValue != null &&
+				Common.Convert.ConvertValue<bool>(option.DefaultValue);
+		}
 
-				return value is string text &&
-				(
-					string.Equals(text, "1", StringComparison.OrdinalIgnoreCase) ||
-					string.Equals(text, "on", StringComparison.OrdinalIgnoreCase) ||
-					string.Equals(text, "yes", StringComparison.OrdinalIgnoreCase) ||
-					string.Equals(text, "enable", StringComparison.OrdinalIgnoreCase) ||
-					string.Equals(text, "enabled", StringComparison.OrdinalIgnoreCase)
-				);
-			}
+		/// <summary>通过指定的取值方法读取并严格校验开关状态。</summary>
+		/// <param name="name">选项名称或短名称。</param>
+		/// <param name="resolver">按名称求值，可展开模板或读取外部配置。返回空引用时使用原选项值或声明的默认值。</param>
+		/// <returns>显式无值的开关直接返回真，其余情况根据取值结果判断。</returns>
+		/// <exception cref="CommandOptionValueException">取值结果不是有效的布尔值。</exception>
+		public bool Switch(string name, Func<string, object> resolver)
+		{
+			ArgumentException.ThrowIfNullOrWhiteSpace(name);
+			ArgumentNullException.ThrowIfNull(resolver);
 
-			if(_descriptor.Options.TryGetValue(name, out var option) && option.HasDefaultValue)
-			{
-				if(option.DefaultValue == null)
-					return false;
+			if(_options.TryGetValue(name, out var value) && value == null)
+				return true;
 
-				if(option.Type == typeof(bool))
-					return Common.Convert.ConvertValue<bool>(option.DefaultValue);
-			}
+			value = resolver(name);
 
-			return false;
+			if(value == null && !this.TryGetValue(name, out value))
+				return false;
+
+			if(Common.Convert.TryConvertValue<bool>(value is string text ? text.Trim() : value, out var enabled))
+				return enabled;
+
+			throw new CommandOptionValueException(name, value);
 		}
 
 		public object GetValue(string name)

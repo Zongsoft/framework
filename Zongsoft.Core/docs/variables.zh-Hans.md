@@ -164,6 +164,12 @@ var text = evaluator.Evaluate("${PATH}");
 
 ## 命令选项变量
 
+普通开关可用 `context.Options.Switch("refresh")` 读取。单独指定开关即开启，省略时使用布尔类型的声明默认值或 `false`。单参数方法将无法识别的文本视为 `false`。
+
+如需严格校验或展开模板，可传入按选项名称获取最终值的委托。例如 `context.Options.Switch("refresh", name => settings[name])` 从设置集合读取开关。即使命令行省略选项，委托也会调用一次，便于查询其他来源。委托返回 `null` 时，集合使用原选项值或选项声明的默认值。单独指定开关会直接返回 `true`，跳过委托。
+
+没有可用值或默认值时返回 `false`。字符串会裁剪首尾空白，忽略大小写，支持 `true/false`、`1/0`、`yes/no`、`on/off`、`enable/disable` 和 `enabled/disabled`。空字符串及其他无效文本抛出 `CommandOptionValueException`。含模板的开关应声明为 `typeof(string)`，以便委托先展开文本再转换。
+
 `CommandLine.CmdletOptionCollection` 直接实现 `Zongsoft.Common.IVariables`，可以将 `CommandContext.Options` 注册为模板提供器：
 
 ```csharp

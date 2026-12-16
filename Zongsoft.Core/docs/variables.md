@@ -164,6 +164,12 @@ The view provides only the default namespace. `TryGetValue(name, out value)`, a 
 
 ## Command option variables
 
+Use `context.Options.Switch("refresh")` for a simple switch. A bare switch enables it. An omitted option uses the declared Boolean default or `false`. The single-argument method treats unrecognized text as `false`.
+
+For strict validation or template expansion, pass a resolver that looks up the final value by option name. For example, `context.Options.Switch("refresh", name => settings[name])` reads the value from a settings collection. The resolver runs once even if the option was omitted, so it can consult other sources. When the resolver returns `null`, the collection uses the original option value or its declared default. A bare switch returns `true` without calling the resolver.
+
+The overload returns `false` when no value or default is available. Strings are trimmed and compared without regard to case. Accepted pairs are `true/false`, `1/0`, `yes/no`, `on/off`, `enable/disable` and `enabled/disabled`. Invalid text, including an empty string, raises `CommandOptionValueException`. Declare templated options with `typeof(string)` so that the resolver can expand the text before conversion.
+
 `CommandLine.CmdletOptionCollection` directly implements `Zongsoft.Common.IVariables`. Register `CommandContext.Options` as a template provider:
 
 ```csharp

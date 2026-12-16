@@ -334,6 +334,74 @@ public class CommandLineVariablesTest
 		Assert.Null(value);
 	}
 
+	[Theory]
+	[InlineData("true", true)]
+	[InlineData("FALSE", false)]
+	[InlineData("1", true)]
+	[InlineData("0", false)]
+	[InlineData(" YES ", true)]
+	[InlineData("no", false)]
+	[InlineData("On", true)]
+	[InlineData("OFF", false)]
+	[InlineData("enable", true)]
+	[InlineData("disable", false)]
+	[InlineData("Enabled", true)]
+	[InlineData("Disabled", false)]
+	public void Switch_ConvertsResolvedValues(string value, bool expected)
+	{
+		var options = CreateOptions($"options --custom:{value.Trim()}");
+
+		Assert.Equal(expected, options.Switch("custom"));
+		Assert.Equal(expected, options.Switch("custom", _ => value));
+	}
+
+	[Fact]
+	public void Switch_ResolvesByNameAndHonorsBareOptions()
+	{
+		var options = CreateOptions("options --custom:${flag} --flag:yes -e --optional");
+		var evaluator = new TemplateEvaluator { Providers = { options } };
+		var calls = 0;
+
+		Assert.True(options.Switch("enabled", _ => throw new InvalidOperationException()));
+		Assert.True(options.Switch("E", _ => false));
+		Assert.True(options.Switch("OPTIONAL", _ => false));
+		Assert.True(options.Switch("custom", name =>
+		{
+			calls++;
+			Assert.Equal("custom", name);
+			return evaluator.Evaluate(options.GetValue<string>(name));
+		}));
+		Assert.Equal(1, calls);
+		Assert.True(options.Switch("external", _ => true));
+		Assert.False(options.Switch("missing", _ => null));
+		Assert.Throws<FormatException>(() => options.Switch("external", _ => throw new FormatException()));
+
+		var defaults = CreateOptions("options");
+		Assert.True(defaults.Switch("enabled"));
+		Assert.True(defaults.Switch("e", _ => null));
+		Assert.True(defaults.Switch("templated", _ => null));
+		Assert.False(defaults.Switch("assigned-null", _ => null));
+		Assert.True(options.Switch("flag", _ => null));
+		Assert.False(defaults.Switch("enabled", _ => "off"));
+		Assert.False(defaults.Switch("missing"));
+		Assert.False(defaults.Switch("assigned-null"));
+	}
+
+	[Theory]
+	[InlineData("typo")]
+	[InlineData("2")]
+	[InlineData("")]
+	[InlineData("   ")]
+	public void Switch_RejectsInvalidResolvedValuesAndPreservesLegacyBehavior(string value)
+	{
+		var options = CreateOptions("options --custom:typo");
+		Assert.False(options.Switch("custom"));
+
+		var exception = Assert.Throws<CommandOptionValueException>(() => options.Switch("custom", _ => value));
+		Assert.Equal("custom", exception.OptionName);
+		Assert.Equal(value, exception.OptionValue);
+	}
+
 	private static CommandLine.CmdletOptionCollection CreateOptions(string text) => CreateOptions(CommandLine.Parse(text)[0]);
 	private static CommandLine.CmdletOptionCollection CreateOptions(CommandLine.Cmdlet cmdlet) =>
 		new CommandContext(new CommandExecutor(), cmdlet, new OptionsCommand(), null).Options;
@@ -341,6 +409,7 @@ public class CommandLineVariablesTest
 	[CommandOption("name", 'n', typeof(string), "default name")]
 	[CommandOption("count", 'c', typeof(int), 3)]
 	[CommandOption("enabled", 'e', typeof(bool), true)]
+	[CommandOption("templated", typeof(string), DefaultValue = true)]
 	[CommandOption("optional", typeof(string))]
 	[CommandOption("no-count", 'z', typeof(int))]
 	[CommandOption("no-enabled", typeof(bool))]
