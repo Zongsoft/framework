@@ -60,6 +60,19 @@ The package is intentionally broad: it is the common layer that higher-level _**
 - **Runtime helpers** _(`Zongsoft.Resources`, `Zongsoft.Scheduling`, `Zongsoft.Versioning`, `Zongsoft.Terminals`)_
   > Resource lookup, trigger abstractions, semantic version parsing, and terminal/console command execution.
 
+## Database Value Conversion
+
+Import `System.Data` and `Zongsoft.Data` to use `DbType.ConvertValue(value)`. Both `null` and `DBNull.Value` produce `DBNull.Value`.
+
+```csharp
+var timestamp = new DateTimeOffset(2024, 2, 29, 23, 30, 0, TimeSpan.FromHours(-8));
+var date = (DateOnly)DbType.Date.ConvertValue(timestamp);
+var time = (TimeOnly)DbType.Time.ConvertValue(timestamp);
+var missing = DbType.Date.ConvertValue(null);
+```
+
+For a `DateTimeOffset`, the date and time are taken at the original offset. The example returns `2024-02-29` and `23:30:00`. `DbType.Time` accepts a `TimeSpan` from zero up to, but excluding, 24 hours. Converting a UTC `DateTime` to `DbType.DateTimeOffset` produces a zero offset.
+
 ## Temporal Ranges
 
 `Zongsoft.Data.Range<T>` supports `DateTime`, `DateOnly` and `DateTimeOffset` endpoints, single values and unbounded ranges. Text uses `minimum~maximum`, with an empty endpoint or a standalone `?` or `*` for an unbounded endpoint and one optional matching pair of surrounding parentheses. Both endpoints are inclusive. Reversed endpoints are exchanged automatically.
@@ -156,6 +169,8 @@ criteria.TryGetValue<uint>("BuildingId", out var buildingId); // false: multiple
 ## Asynchronous data operations
 
 IDataAccess and IDataService expose asynchronous database methods. Scalar and write operations return ValueTask; queries return IAsyncEnumerable<T>, with cancellation tokens last. Consume queries with await foreach; leaving enumeration early still releases reader resources. Use await using for accessors you own, and leave shared accessors to their owner.
+
+When executing a named command, pass `new DataExecuteOptions { Strict = true }` to bind parameters by their declared names, directions, and types. `IDataExecuteOptions.Strict` defaults to `false` and is independent of the custom entries in `Parameters`.
 
 InsertManyAsync, UpsertManyAsync, UpdateManyAsync and accessor ImportAsync accept both in-memory collections and IAsyncEnumerable<T>. Event handlers accept a cancellation token and return ValueTask. Await database and network work inside handlers.
 

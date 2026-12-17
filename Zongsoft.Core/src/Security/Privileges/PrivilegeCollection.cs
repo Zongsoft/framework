@@ -15,12 +15,12 @@
  */
 
 using System;
-using System.Collections.Generic;
 using System.Collections.ObjectModel;
 
 namespace Zongsoft.Security.Privileges;
 
-public class PrivilegeCollection(PrivilegeCategory category) : KeyedCollection<string, Privilege>(StringComparer.OrdinalIgnoreCase)
+/// <summary>表示按权限名称检索且忽略名称大小写的权限集合。</summary>
+public class PrivilegeCollection() : KeyedCollection<string, Privilege>(StringComparer.OrdinalIgnoreCase)
 {
 	protected override string GetKeyForItem(Privilege privilege) => privilege.Name;
 }

@@ -27,7 +27,7 @@ public class PrivilegeCategory : CategoryBase<PrivilegeCategory>, IDiscriminator
 	#region 内部构造
 	internal PrivilegeCategory()
 	{
-		this.Privileges = new(this);
+		this.Privileges = new();
 		this.Categories = new(this);
 	}
 	#endregion
@@ -36,7 +36,7 @@ public class PrivilegeCategory : CategoryBase<PrivilegeCategory>, IDiscriminator
 	public PrivilegeCategory(string name, string title = null, string description = null) : this(null, name, title, description) { }
 	public PrivilegeCategory(IResource resource, string name, string title = null, string description = null) : base(resource, name, title, description)
 	{
-		this.Privileges = new(this);
+		this.Privileges = new();
 		this.Categories = new(this);
 	}
 	#endregion

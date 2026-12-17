@@ -60,6 +60,19 @@ dotnet add package Zongsoft.Core
 - **运行时辅助** _(`Zongsoft.Resources`、`Zongsoft.Scheduling`、`Zongsoft.Versioning`、`Zongsoft.Terminals`)_
   > 资源定位、触发器抽象、语义化版本解析，以及终端/控制台命令执行。
 
+## 数据库值转换
+
+引入 `System.Data` 和 `Zongsoft.Data` 后，可以调用 `DbType.ConvertValue(value)` 转换数据库值。传入 `null` 或 `DBNull.Value` 时，结果均为 `DBNull.Value`。
+
+```csharp
+var timestamp = new DateTimeOffset(2024, 2, 29, 23, 30, 0, TimeSpan.FromHours(-8));
+var date = (DateOnly)DbType.Date.ConvertValue(timestamp);
+var time = (TimeOnly)DbType.Time.ConvertValue(timestamp);
+var missing = DbType.Date.ConvertValue(null);
+```
+
+从 `DateTimeOffset` 提取日期和时刻时，使用原偏移量下的值。示例中的结果为 `2024-02-29` 和 `23:30:00`。`DbType.Time` 接受大于或等于零且小于 24 小时的 `TimeSpan`。将 UTC `DateTime` 转为 `DbType.DateTimeOffset` 时，结果的偏移量为零。
+
 ## 时间范围
 
 `Zongsoft.Data.Range<T>` 支持 `DateTime`、`DateOnly` 和 `DateTimeOffset` 的起止值、单值及开放边界。文本使用 `起始值~截止值`，留空、独立的 `?` 或 `*` 表示无边界，允许一层配对的外层圆括号。区间包含两端，起止值反向时自动交换。
@@ -156,6 +169,8 @@ criteria.TryGetValue<uint>("BuildingId", out var buildingId); // false：多个�
 ## 异步数据操作
 
 IDataAccess 和 IDataService 使用异步数据库方法。标量和写入操作返回 ValueTask，查询返回 IAsyncEnumerable<T>；取消令牌位于参数末尾。查询用 await foreach 消费，提前结束也会释放读取资源。自建数据访问器使用 await using，共享访问器由其所有者释放。
+
+执行命名命令时，传入 `new DataExecuteOptions { Strict = true }` 可按声明的参数名称、方向和类型绑定。`IDataExecuteOptions.Strict` 默认为 `false`，与 `Parameters` 中的自定义参数相互独立。
 
 InsertManyAsync、UpsertManyAsync、UpdateManyAsync 和访问层 ImportAsync 支持内存集合与 IAsyncEnumerable<T>。事件处理器接受取消令牌并返回 ValueTask；需要数据库或网络访问的处理器应等待操作完成。
 

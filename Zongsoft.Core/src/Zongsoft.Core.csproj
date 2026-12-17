@@ -10,7 +10,7 @@
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<PackageProjectUrl>https://github.com/Zongsoft/framework</PackageProjectUrl>
 		<RepositoryUrl>https://github.com/Zongsoft/framework/tree/main/Zongsoft.Core</RepositoryUrl>
-		<PackageReleaseNotes>命令开关支持通过委托取值并严格校验布尔值。Zongsoft.Quantities 提供计量单位、可扩展的单位目录、数量换算以及币种、金额和单价。完善 DateOnly、DateTimeOffset 和枚举范围及混合选择；Range、Mixture、Paging、Sorting 支持跨度解析，修复时间表达式、开放边界及无效输入处理。提供独立的 IModelValidator、ModelValidator 和 ModelValidatorContext，支持同步、异步及部分成员验证；DataServiceValidatorBase 在业务准备后统一执行模型验证。 数据映射导航支持 Restricts 行为，可声明存在引用时禁止删除关联目标。</PackageReleaseNotes>
+		<PackageReleaseNotes>命令开关支持通过委托取值并严格校验布尔值。Zongsoft.Quantities 提供计量单位、可扩展的单位目录、数量换算以及币种、金额和单价。完善 DateOnly、DateTimeOffset 和枚举范围及混合选择；Range、Mixture、Paging、Sorting 支持跨度解析，修复时间表达式、开放边界及无效输入处理。提供独立的 IModelValidator、ModelValidator 和 ModelValidatorContext，支持同步、异步及部分成员验证；DataServiceValidatorBase 在业务准备后统一执行模型验证。 数据映射导航支持 Restricts 行为，可声明存在引用时禁止删除关联目标。 支持按 DbType 转换数据库值，保留日期、日内时刻和数据库空值。</PackageReleaseNotes>
 	</PropertyGroup>
 
 	<PropertyGroup>

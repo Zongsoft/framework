@@ -16,6 +16,7 @@
 
 using System;
 using System.Data;
+using System.Data.Common;
 using System.Collections.Generic;
 
 namespace Zongsoft.Data;
@@ -61,15 +62,18 @@ public static class DataRecordExtension
 		RecordGetterTemplate<float>.Get = new Func<IDataRecord, int, float>((record, ordinal) => record.GetFloat(ordinal));
 		RecordGetterTemplate<float?>.Get = new Func<IDataRecord, int, float?>((record, ordinal) => record.IsDBNull(ordinal) ? null : record.GetFloat(ordinal));
 
-		RecordGetterTemplate<DateOnly>.Get = new Func<IDataRecord, int, DateOnly>((record, ordinal) => DateOnly.FromDateTime(record.GetDateTime(ordinal)));
-		RecordGetterTemplate<DateOnly?>.Get = new Func<IDataRecord, int, DateOnly?>((record, ordinal) => record.IsDBNull(ordinal) ? null : DateOnly.FromDateTime(record.GetDateTime(ordinal)));
-		RecordGetterTemplate<TimeOnly>.Get = new Func<IDataRecord, int, TimeOnly>((record, ordinal) => TimeOnly.FromDateTime(record.GetDateTime(ordinal)));
-		RecordGetterTemplate<TimeOnly?>.Get = new Func<IDataRecord, int, TimeOnly?>((record, ordinal) => record.IsDBNull(ordinal) ? null : TimeOnly.FromDateTime(record.GetDateTime(ordinal)));
+		RecordGetterTemplate<DateOnly>.Get = GetDate;
+		RecordGetterTemplate<DateOnly?>.Get = (record, ordinal) => record.IsDBNull(ordinal) ? null : GetDate(record, ordinal);
+		RecordGetterTemplate<TimeOnly>.Get = GetTime;
+		RecordGetterTemplate<TimeOnly?>.Get = (record, ordinal) => record.IsDBNull(ordinal) ? null : GetTime(record, ordinal);
+
+		RecordGetterTemplate<TimeSpan>.Get = GetDuration;
+		RecordGetterTemplate<TimeSpan?>.Get = (record, ordinal) => record.IsDBNull(ordinal) ? null : GetDuration(record, ordinal);
 
 		RecordGetterTemplate<DateTime>.Get = new Func<IDataRecord, int, DateTime>((record, ordinal) => record.GetDateTime(ordinal));
 		RecordGetterTemplate<DateTime?>.Get = new Func<IDataRecord, int, DateTime?>((record, ordinal) => record.IsDBNull(ordinal) ? null : record.GetDateTime(ordinal));
-		RecordGetterTemplate<DateTimeOffset>.Get = new Func<IDataRecord, int, DateTimeOffset>((record, ordinal) => (DateTimeOffset)record.GetDateTime(ordinal));
-		RecordGetterTemplate<DateTimeOffset?>.Get = new Func<IDataRecord, int, DateTimeOffset?>((record, ordinal) => record.IsDBNull(ordinal) ? null : (DateTimeOffset)record.GetDateTime(ordinal));
+		RecordGetterTemplate<DateTimeOffset>.Get = GetDateTimeOffset;
+		RecordGetterTemplate<DateTimeOffset?>.Get = (record, ordinal) => record.IsDBNull(ordinal) ? null : GetDateTimeOffset(record, ordinal);
 
 		RecordGetterTemplate<Guid>.Get = new Func<IDataRecord, int, Guid>((record, ordinal) => record.GetGuid(ordinal));
 		RecordGetterTemplate<Guid?>.Get = new Func<IDataRecord, int, Guid?>((record, ordinal) => record.IsDBNull(ordinal) ? null : record.GetGuid(ordinal));
@@ -80,7 +84,19 @@ public static class DataRecordExtension
 	#endregion
 
 	#region 扩展方法
+	/// <summary>按指定的目标类型读取字段值。</summary>
+	/// <typeparam name="T">目标类型。可空类型在字段为数据库空值时返回 <c>null</c>。</typeparam>
+	/// <param name="record">要读取的数据记录。</param>
+	/// <param name="ordinal">从零开始的字段序号。</param>
+	/// <returns>指定字段的值。</returns>
 	public static T GetValue<T>(this IDataRecord record, int ordinal) => RecordGetterTemplate<T>.Get(record, ordinal);
+
+	/// <summary>按数据库类型读取字段值。</summary>
+	/// <param name="record">要读取的数据记录。</param>
+	/// <param name="ordinal">从零开始的字段序号。</param>
+	/// <param name="type">字段的数据库类型。</param>
+	/// <param name="nullable">指示是否将数据库空值作为 <c>null</c> 返回。</param>
+	/// <returns>指定字段的值。日期和时刻分别返回 <see cref="DateOnly" /> 和 <see cref="TimeOnly" />。</returns>
 	public static object GetValue(this IDataRecord record, int ordinal, DbType type, bool nullable = false)
 	{
 		if(nullable && record.IsDBNull(ordinal))
@@ -105,8 +121,8 @@ public static class DataRecordExtension
 			DbType.Single => record.GetValue<float>(ordinal),
 			DbType.Double => record.GetValue<double>(ordinal),
 			DbType.Decimal or DbType.Currency => record.GetValue<decimal>(ordinal),
-			DbType.Date => record.GetValue<DateTime>(ordinal),
-			DbType.Time => record.GetValue<DateTime>(ordinal),
+			DbType.Date => GetDate(record, ordinal),
+			DbType.Time => GetTime(record, ordinal),
 			DbType.DateTime or DbType.DateTime2 => record.GetValue<DateTime>(ordinal),
 			DbType.DateTimeOffset => record.GetValue<DateTimeOffset>(ordinal),
 			DbType.Binary => record.GetValue<byte[]>(ordinal),
@@ -135,6 +151,39 @@ public static class DataRecordExtension
 		ordinal = -1;
 		return false;
 	}
+	#endregion
+
+	#region 私有方法
+	private static DateOnly GetDate(IDataRecord record, int ordinal) =>
+		record.GetFieldType(ordinal) == typeof(DateOnly) ?
+			Read<DateOnly>(record, ordinal) :
+			DateOnly.FromDateTime(record.GetDateTime(ordinal));
+
+	private static TimeOnly GetTime(IDataRecord record, int ordinal)
+	{
+		var type = record.GetFieldType(ordinal);
+
+		if(type == typeof(TimeOnly))
+			return Read<TimeOnly>(record, ordinal);
+
+		if(type == typeof(TimeSpan))
+			return TimeOnly.FromTimeSpan(Read<TimeSpan>(record, ordinal));
+
+		return TimeOnly.FromDateTime(record.GetDateTime(ordinal));
+	}
+
+	private static DateTimeOffset GetDateTimeOffset(IDataRecord record, int ordinal) =>
+		record.GetFieldType(ordinal) == typeof(DateTime) ?
+			new DateTimeOffset(record.GetDateTime(ordinal)) :
+			Read<DateTimeOffset>(record, ordinal);
+
+	private static TimeSpan GetDuration(IDataRecord record, int ordinal) =>
+		record.GetFieldType(ordinal) == typeof(TimeOnly) ?
+			Read<TimeOnly>(record, ordinal).ToTimeSpan() :
+			Read<TimeSpan>(record, ordinal);
+
+	private static T Read<T>(IDataRecord record, int ordinal) =>
+		record is DbDataReader reader ? reader.GetFieldValue<T>(ordinal) : (T)record.GetValue(ordinal);
 	#endregion
 
 	#region 私有子类

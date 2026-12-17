@@ -44,6 +44,25 @@ public static class DataUtility
 		_ => throw new NotSupportedException(string.Format(Properties.Resources.DataType_InvalidDbType_Message, dbType)),
 	};
 
+	/// <summary>将指定的值转换为数据库类型对应的值。</summary>
+	/// <param name="dbType">目标数据库类型。</param>
+	/// <param name="value">要转换的值。</param>
+	/// <returns>空值返回 <see cref="DBNull.Value"/>。日期和日内时刻分别返回 <see cref="DateOnly"/> 和 <see cref="TimeOnly"/>，其他类型返回相应的转换结果。</returns>
+	/// <remarks>从带偏移量的日期时间提取日期或时刻时，保留其本地日期和时刻。转换为日内时刻的时长必须在一天以内且不为负数。</remarks>
+	public static object ConvertValue(this DbType dbType, object value)
+	{
+		if(value is null or DBNull)
+			return DBNull.Value;
+
+		return dbType switch
+		{
+			DbType.Date => GetDate(value),
+			DbType.Time => GetTime(value),
+			DbType.DateTimeOffset when value is DateTime { Kind: DateTimeKind.Utc } timestamp => new DateTimeOffset(timestamp),
+			_ => Zongsoft.Common.Convert.ConvertValue(value, dbType.AsType()),
+		};
+	}
+
 	public static bool IsNumeric(this DbType dbType) => IsInteger(dbType) || IsFloating(dbType);
 
 	public static bool IsFloating(this DbType dbType) => dbType switch
@@ -88,4 +107,21 @@ public static class DataUtility
 			(qualifiedName[(index + 1)..].Trim().ToString(), qualifiedName[..index].Trim().ToString()) :
 			(qualifiedName.Trim().ToString(), null);
 	}
+
+	private static DateOnly GetDate(object value) => value switch
+	{
+		DateOnly date => date,
+		DateTime date => DateOnly.FromDateTime(date),
+		DateTimeOffset date => DateOnly.FromDateTime(date.DateTime),
+		_ => Zongsoft.Common.Convert.ConvertValue<DateOnly>(value),
+	};
+
+	private static TimeOnly GetTime(object value) => value switch
+	{
+		TimeOnly time => time,
+		TimeSpan time => TimeOnly.FromTimeSpan(time),
+		DateTime time => TimeOnly.FromDateTime(time),
+		DateTimeOffset time => TimeOnly.FromDateTime(time.DateTime),
+		_ => Zongsoft.Common.Convert.ConvertValue<TimeOnly>(value),
+	};
 }
