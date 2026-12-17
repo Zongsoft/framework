@@ -67,6 +67,12 @@ internal static class TDengineUtility
 
 	public static object Convert(object value)
 	{
+		if(value is DateOnly or TimeOnly)
+			throw new NotSupportedException(string.Format(Properties.Resources.ExpressionVisitor_DataTypeUnsupported_Message, value.GetType().Name));
+
+		if(value is null or DBNull)
+			return null;
+
 		if(value is DateTime datetime && datetime.Kind == DateTimeKind.Unspecified)
 			return new DateTime(datetime.Ticks, DateTimeKind.Local);
 

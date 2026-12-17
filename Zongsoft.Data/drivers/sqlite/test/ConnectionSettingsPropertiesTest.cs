@@ -1,4 +1,5 @@
-﻿using System.Data.Common;
+﻿using System;
+using System.Data.Common;
 
 using Microsoft.Data.Sqlite;
 
@@ -6,6 +7,31 @@ namespace Zongsoft.Data.SQLite.Tests;
 
 public class ConnectionSettingsPropertiesTest
 {
+	[Theory]
+	[InlineData("Database")]
+	[InlineData("DataSource")]
+	[InlineData("Data Source")]
+	[InlineData("Filename")]
+	public void DatabaseAliasesPreserveTarget(string key)
+	{
+		var driver = SQLiteDriver.Instance;
+		var text = $"{key}=sample.db";
+		var builder = Assert.IsType<SqliteConnectionStringBuilder>(driver.CreateConnectionBuilder(text));
+		Assert.Equal("sample.db", builder.DataSource);
+		using var connection = driver.CreateConnection(text);
+		Assert.Equal("sample.db", new SqliteConnectionStringBuilder(connection.ConnectionString).DataSource);
+	}
+
+	[Fact]
+	public void RejectAmbiguousOrMissingDatabase()
+	{
+		var driver = SQLiteDriver.Instance;
+		Assert.Throws<ArgumentException>(() => new Configuration.SQLiteConnectionSettings(Configuration.SQLiteConnectionSettingsDriver.Instance, "Database=first.db;Data Source=second.db"));
+		Assert.Throws<ArgumentException>(() => driver.CreateConnectionBuilder("Mode=ReadOnly"));
+		using var connection = driver.CreateConnection("Data Source=sample.db;Database=sample.db");
+		Assert.Equal("sample.db", new SqliteConnectionStringBuilder(connection.ConnectionString).DataSource);
+	}
+
 	[Fact]
 	public void RegisteredFactoryCreatesProviderConnection()
 	{

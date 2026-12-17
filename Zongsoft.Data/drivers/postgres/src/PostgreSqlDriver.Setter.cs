@@ -33,35 +33,36 @@ partial class PostgreSqlDriver
 		{
 			var dbType = type == null ? parameter.DbType : type.DbType;
 
-			switch(dbType)
+			//timestamp without time zone 按字面值存取，不转换时区。
+			if(dbType is DbType.DateTime or DbType.DateTime2 or DbType.DateTimeOffset)
 			{
-				case DbType.UInt16:
-					parameter.DbType = DbType.Int16;
-					parameter.Value = Zongsoft.Common.Convert.ConvertValue(value, typeof(short));
-					break;
-				case DbType.UInt32:
-					parameter.DbType = DbType.Int32;
-					parameter.Value = Zongsoft.Common.Convert.ConvertValue(value, typeof(int));
-					break;
-				case DbType.UInt64:
-					parameter.DbType = DbType.Int64;
-					parameter.Value = Zongsoft.Common.Convert.ConvertValue(value, typeof(long));
-					break;
-				case DbType.DateTime:
-				case DbType.DateTime2:
-					//PostgreSQL 的 timestamp without time zone 列按字面值存取，不做时区转换；
-					//Npgsql 6+ 会强制将非 Utc 的 DateTime 转换（且 Npgsql 10 拒绝写入 Utc 到无时区列），
-					//故此处显式指定 NpgsqlDbType.Timestamp 并剥离 Kind，以保持写入与读取的字面值一致。
-					parameter.DbType = DbType.DateTime;
-					if(parameter is NpgsqlParameter npgsqlParameter)
-						npgsqlParameter.NpgsqlDbType = NpgsqlDbType.Timestamp;
-					parameter.Value = value is DateTime datetime ? DateTime.SpecifyKind(datetime, DateTimeKind.Unspecified) : value;
-					break;
-				default:
-					parameter.DbType = dbType;
-					parameter.Value = Zongsoft.Common.Convert.ConvertValue(value, DataUtility.AsType(dbType));
-					break;
+				if(parameter is NpgsqlParameter timestamp)
+					timestamp.NpgsqlDbType = dbType.GetDataType();
+				else
+					parameter.DbType = dbType == DbType.DateTime2 ? DbType.DateTime : dbType;
+
+				parameter.Value = PostgreSqlUtility.GetTimestamp(value, dbType == DbType.DateTimeOffset);
+				return;
 			}
+
+			if(dbType == DbType.Object && parameter is NpgsqlParameter interval &&
+				(type == null ? interval.NpgsqlDbType == NpgsqlDbType.Interval : string.Equals(type.Name, "interval", StringComparison.OrdinalIgnoreCase)))
+			{
+				interval.NpgsqlDbType = NpgsqlDbType.Interval;
+				interval.Value = value ?? DBNull.Value;
+				return;
+			}
+
+			dbType = dbType switch
+			{
+				DbType.UInt16 => DbType.Int16,
+				DbType.UInt32 => DbType.Int32,
+				DbType.UInt64 => DbType.Int64,
+				_ => dbType,
+			};
+
+			parameter.DbType = dbType;
+			parameter.Value = dbType.ConvertValue(value);
 		}
 	}
 }

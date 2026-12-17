@@ -17,6 +17,8 @@ The [Zongsoft.Data](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Dat
 
 Its core idea is simple: describe the data shape and entity relationships declaratively, and let the engine generate the SQL. Most application code can query, write, and navigate data without hand-written SQL or SQL-like strings.
 
+The data engine requires `Zongsoft.Core` 8.7.0 or later.
+
 <a name="feature"></a>
 ## Features
 
@@ -323,6 +325,14 @@ Common mapping elements:
 - `complexProperty` defines a navigation property. Its `port` points to the target entity, or to a target entity's navigation property such as `ForumUser:User`. `multiplicity` supports `?`（zero-or-one，default）、`!`（exactly one）、`*`（one-to-many）; `link` maps foreign key properties to the current entity（`anchor` specifies the anchor on the current side and defaults to the `port` name when omitted）, and `constraints` add fixed navigation filters（when `actor` is omitted it is inferred from the multiplicity: `Foreign` for one-to-many, otherwise `Principal`）.
 - `command` defines a named SQL command or stored procedure. Commands are executed through `ExecuteAsync`, `ExecuteAsync<T>`, or `ExecuteScalarAsync`. `type` supports `text`（default）and `procedure`; `mutability` declares whether the command reads or writes data. It is not merely descriptive metadata: when read/write splitting is configured, the data source selector uses it as the routing basis—`none` selects a readable source, while `delete`、`insert`、`update`、`upsert` select a writable source. The selector does not infer mutability by analyzing the SQL text. The loader parses these enum values case-insensitively, but use lowercase to pass XSD validation.
 
+Use `type="date"` with `DateOnly` and `type="time"` with `TimeOnly` for times of day. Use `DateOnly?` and `TimeOnly?` for nullable properties. Reads by `DbType.Date` and `DbType.Time`, including mapped dictionary entries, return `DateOnly` and `TimeOnly` respectively. Use `TimeSpan` for durations. Precision and range depend on the driver and column definition.
+
+A mapped command with no `mutability` requires a writable source. Specify `mutability="none"` for read-only commands. Use `datetimeoffset` for timestamps with an offset, subject to database support.
+
+Named commands infer parameter types from the supplied values by default. Pass `new DataExecuteOptions { Strict = true }` to bind parameters by their declared names, directions, and types. `IDataExecuteOptions.Strict` is independent of the custom entries in `Parameters`.
+
+Strict binding compares names case-insensitively. It rejects unknown or duplicate names, mismatched directions, and values exceeding the declared length. Omitted inputs use the mapped `value` and fail if no default is declared. Explicit `null` and `DBNull.Value` bind a database null. Output and return parameters keep their declared positions.
+
 [Zongsoft.Data.xsd](Zongsoft.Data.xsd) defines the mapping XML. Use `type="procedure"` and an alias naming an existing stored procedure. Declare output-parameter directions and read the supplied `Parameter` objects after completing the query or ending enumeration and awaiting enumerator disposal.
 
 
@@ -345,6 +355,10 @@ Common mapping elements:
 Connection settings follow the [Core settings contract](../Zongsoft.Core/docs/settings.md). `Value` contains explicit driver parameters and extension properties such as `CircuitBreaker.Duration`. Database drivers create provider options through `GetOptions()`; pass those native options or their connection string to the provider, rather than the complete framework `Value`.
 
 Each database connection-settings driver registers its ADO.NET factory under its driver name during initialization. Use `DbProviderFactories.GetFactory(settings.Driver.Name)` to retrieve it. The factory exposes the operations supported by its provider. Reading a configuration table with `DatabaseConfigurationProvider` requires synchronous queries and a command builder that quotes identifiers.
+
+Use `DataAccessProvider.Instance.TryGetAccessor(name, out var accessor)` to require a named source. Matching ignores case and includes members with the `name#` prefix. A missing name returns `false`. Invalid settings raise an exception. `GetAccessor` allows fallback to the default connection. The provider owns shared accessors. Acquire one again after configuration changes. For an independent lifetime, supply a nonempty set of connections and use `await using var accessor = DataAccessProvider.Instance.Create(name, options);`.
+
+An ambient transaction pins its first source. Subsequent operations must be compatible with that source, its driver, and its access mode. Independent accessors and incompatible operations raise `DataException` before execution.
 
 The connection name is resolved by [DataAccessProviderBase](../Zongsoft.Core/src/Data/DataAccessProviderBase.cs). Discussions requests its module name; configure that name explicitly instead of accidentally falling back to another module's default connection.
 

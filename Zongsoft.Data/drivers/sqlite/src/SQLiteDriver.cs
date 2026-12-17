@@ -16,8 +16,8 @@
 
 using System;
 using System.Data;
-using System.Data.Common;
 using System.Threading;
+using System.Data.Common;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
@@ -77,13 +77,29 @@ public partial class SQLiteDriver : DataDriverBase
 	};
 
 	public override DbConnection CreateConnection(string connectionString = null) => new SqliteConnector(connectionString);
-	public override DbConnectionStringBuilder CreateConnectionBuilder(string connectionString = null) =>
-		Configuration.SQLiteConnectionSettingsDriver.Instance.GetSettings(connectionString).GetOptions();
+
+	/// <summary>创建 SQLite 连接字符串生成器。</summary>
+	/// <param name="connectionString">用于初始化生成器的连接字符串。</param>
+	/// <returns>返回解析了数据库名称及其别名的连接字符串生成器。</returns>
+	/// <exception cref="ArgumentException">提供了连接字符串，但未指定数据库，或者数据库别名的值互相冲突。</exception>
+	public override DbConnectionStringBuilder CreateConnectionBuilder(string connectionString = null) => GetSettings(connectionString).GetOptions();
 	#endregion
 
 	#region 保护方法
 	protected override IDataImporter CreateImporter() => new SQLiteImporter();
 	protected override ExpressionVisitorBase CreateVisitor() => new SQLiteExpressionVisitor();
+	#endregion
+
+	#region 私有方法
+	private static Configuration.SQLiteConnectionSettings GetSettings(string connectionString)
+	{
+		var settings = Configuration.SQLiteConnectionSettingsDriver.Instance.GetSettings(connectionString);
+
+		if(!string.IsNullOrEmpty(connectionString) && string.IsNullOrWhiteSpace(settings.Database))
+			throw new ArgumentException(null, nameof(connectionString));
+
+		return settings;
+	}
 	#endregion
 
 	#region 嵌套子类
@@ -98,7 +114,7 @@ public partial class SQLiteDriver : DataDriverBase
 				base.ConnectionString = string.Empty;
 			else
 			{
-				var settings = Configuration.SQLiteConnectionSettingsDriver.Instance.GetSettings(connectionString);
+				var settings = GetSettings(connectionString);
 				this.ConnectionString = settings.GetOptions().ConnectionString;
 
 				if(!_pragmas.ContainsKey(this.ConnectionString))

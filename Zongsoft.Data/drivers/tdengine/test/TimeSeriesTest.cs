@@ -13,6 +13,32 @@ public class TimeSeriesTest(DatabaseFixture database)
 	private const string TESTING_DISABLED_REASON = "TDengine integration tests require a debugger or ZONGSOFT_DATA_TESTS=1.";
 	private readonly DatabaseFixture _database = database;
 
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task RejectPartialTimestampWithoutWritingRowsAsync(bool date)
+	{
+		Assert.SkipUnless(Global.IsTestingEnabled, TESTING_DISABLED_REASON);
+
+		IDataAccess accessor = _database.Accessor;
+		var cancellation = TestContext.Current.CancellationToken;
+		var name = nameof(EnvironmentObservation);
+
+		var observation = new
+		{
+			StationCode = Guid.NewGuid().ToString("N"),
+			Region = "Test",
+			Temperature = 15F,
+			Timestamp = date ? (object)new DateOnly(2024, 2, 29) : new TimeOnly(23, 59, 59),
+		};
+
+		await Assert.ThrowsAsync<NotSupportedException>(() => accessor.InsertAsync(name, observation, cancellation).AsTask());
+		await Assert.ThrowsAsync<NotSupportedException>(() => accessor.ImportAsync(name, new[] { observation }, cancellation).AsTask());
+
+		var condition = Condition.Equal(nameof(observation.StationCode), observation.StationCode);
+		Assert.Empty(await Global.ToArrayAsync(accessor.SelectAsync<EnvironmentObservation>(condition, cancellation), cancellation));
+	}
+
 	[Fact]
 	public async Task SmartMetersAtSameTimestampRemainIsolatedByTagsAsync()
 	{

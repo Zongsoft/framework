@@ -31,6 +31,11 @@ namespace Zongsoft.Data.TDengine;
 public class TDengineImporter : DataImporterBase
 {
 	#region 重写方法
+	/// <summary>按标签对记录分组并批量写入 TDengine 子表。</summary>
+	/// <param name="context">当前导入上下文。</param>
+	/// <param name="members">按导入顺序排列的成员集合。</param>
+	/// <param name="cancellation">用于取消导入操作的令牌。</param>
+	/// <returns>表示异步导入操作的任务。</returns>
 	protected override async ValueTask OnImportAsync(DataImportContext context, MemberCollection members, CancellationToken cancellation = default)
 	{
 		var count = 0L;
@@ -50,7 +55,7 @@ public class TDengineImporter : DataImporterBase
 			{
 				var prepared = await tags[i].GetValueAsync(target, cancellation).ConfigureAwait(false);
 				target = prepared.Target;
-				tagValues[i] = prepared.Value;
+				tagValues[i] = TDengineUtility.Convert(prepared.Value);
 			}
 
 			var tableName = TDengineUtility.GetTableName(super, tagValues);

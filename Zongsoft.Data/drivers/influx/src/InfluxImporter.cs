@@ -15,12 +15,10 @@
  */
 
 using System;
-using System.Data;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 
-using InfluxDB3.Client;
 using InfluxDB3.Client.Write;
 
 using Zongsoft.Data.Common;
@@ -31,16 +29,22 @@ namespace Zongsoft.Data.Influx;
 public class InfluxImporter : DataImporterBase
 {
 	#region 重写方法
+	/// <summary>将记录转换为数据点并批量写入 InfluxDB。</summary>
+	/// <param name="context">当前导入上下文。</param>
+	/// <param name="members">按导入顺序排列的成员集合。</param>
+	/// <param name="cancellation">用于取消导入操作的令牌。</param>
+	/// <returns>表示异步导入操作的任务。</returns>
 	protected override async ValueTask OnImportAsync(DataImportContext context, MemberCollection members, CancellationToken cancellation = default)
 	{
 		await using var connection = (Common.InfluxConnection)await context.Session.Connector.ConnectAsync(cancellation);
-		var points = await GetPointsAsync(context, members, connection.Configuration.WriteOptions.Precision, cancellation).ConfigureAwait(false);
+		var points = await GetPointsAsync(context, members, cancellation).ConfigureAwait(false);
 		await connection.Client.WritePointsAsync(points, null, null, null, cancellation).ConfigureAwait(false);
+		context.Count = points.Count;
 	}
 	#endregion
 
 	#region 私有方法
-	private static async ValueTask<List<PointData>> GetPointsAsync(DataImportContext context, MemberCollection members, WritePrecision? precision, CancellationToken cancellation)
+	private static async ValueTask<List<PointData>> GetPointsAsync(DataImportContext context, MemberCollection members, CancellationToken cancellation)
 	{
 		var points = new List<PointData>();
 
@@ -53,51 +57,13 @@ public class InfluxImporter : DataImporterBase
 			{
 				var prepared = await member.GetValueAsync(target, cancellation).ConfigureAwait(false);
 				target = prepared.Target;
-
-				if(member.Property.IsTimestamp())
-				{
-					var timestamp = GetTimestamp(prepared.Value, precision);
-
-					if(timestamp > 0)
-						record.SetTimestamp(timestamp, precision);
-				}
-				else
-				{
-					if(member.Property.IsTagField())
-						record.SetTag(member.Name, prepared.Value.ToString());
-					else
-						record.SetField(member.Name, prepared.Value);
-				}
+				InfluxUtility.SetValue(record, member.Property, prepared.Value);
 			}
 
-			context.Count++;
-			points.Add(record.AsPoint());
+			points.Add(InfluxUtility.GetPoint(record));
 		}
 
 		return points;
-	}
-
-	private static long GetTimestamp(object data, WritePrecision? precision)
-	{
-		var unit = precision.HasValue && precision.Value == WritePrecision.S ? Zongsoft.Common.TimestampUnit.Second : Zongsoft.Common.TimestampUnit.Millisecond;
-
-		var value = data switch
-		{
-			DateTimeOffset timestamp => unit == Zongsoft.Common.TimestampUnit.Second ? timestamp.ToUnixTimeSeconds() : timestamp.ToUnixTimeMilliseconds(),
-			DateTime datetime => Zongsoft.Common.Timestamp.Unix.ToTimestamp(datetime, unit),
-			DateOnly dateonly => Zongsoft.Common.Timestamp.Unix.ToTimestamp(dateonly.ToDateTime(TimeOnly.MinValue), unit),
-			_ => 0,
-		};
-
-		if(value > 0 && precision.HasValue)
-			value = precision.Value switch
-			{
-				WritePrecision.Us => value * 1000,
-				WritePrecision.Ns => value * 1000 * 1000,
-				_ => value,
-			};
-
-		return value;
 	}
 	#endregion
 }

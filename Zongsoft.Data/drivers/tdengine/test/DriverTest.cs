@@ -1,12 +1,15 @@
 using System;
 using System.Data;
-using System.Data.Common;
-using System.Reflection;
 using System.Threading;
+using System.Reflection;
+using System.Data.Common;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 
 using TDengine.Driver;
+
+using Zongsoft.Data.Metadata;
+using Zongsoft.Data.Common.Expressions;
 
 namespace Zongsoft.Data.TDengine.Tests;
 
@@ -14,6 +17,52 @@ namespace Zongsoft.Data.TDengine.Tests;
 public sealed class DriverTest
 {
 	private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(5);
+
+	[Fact]
+	public void BindCompleteTimestamp()
+	{
+		var driver = TDengineDriver.Instance;
+		using var command = driver.CreateCommand();
+		var parameter = command.CreateParameter();
+		var stamp = new DateTime(2024, 2, 29, 12, 34, 56, DateTimeKind.Utc);
+		driver.Setter.SetValue(parameter, stamp, Expression.Parameter(stamp).Type);
+		Assert.Equal(stamp, parameter.Value);
+		var offset = new DateTimeOffset(stamp);
+		driver.Setter.SetValue(parameter, offset, DataType.DateTimeOffset);
+		Assert.Equal(offset, parameter.Value);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void RejectIncompleteTimestamps(bool date)
+	{
+		var driver = TDengineDriver.Instance;
+		using var command = driver.CreateCommand();
+		var parameter = command.CreateParameter();
+		var type = date ? DataType.Date : DataType.Time;
+		object value = date ? new DateOnly(2024, 2, 29) : new TimeOnly(23, 59, 59, 123);
+
+		Assert.Throws<NotSupportedException>(() => driver.Setter.SetValue(parameter, value, type));
+		Assert.Throws<NotSupportedException>(() => driver.Setter.SetValue(parameter, value, DataType.DateTime));
+		Assert.Throws<NotSupportedException>(() => driver.Setter.SetValue(parameter, value, DataType.Object));
+
+		driver.Setter.SetValue(parameter, null, type);
+		Assert.Same(DBNull.Value, parameter.Value);
+
+		driver.Setter.SetValue(parameter, DBNull.Value);
+		Assert.Same(DBNull.Value, parameter.Value);
+
+		var statement = new DeleteStatement(new DataEntity(null, "Series"));
+		var limit = Expression.Parameter(value);
+		statement.Parameters.Add(limit);
+		statement.Where = Expression.GreaterThanOrEqual(new FieldIdentifier("stamp"), limit);
+
+		Assert.Throws<NotSupportedException>(() => driver.Visitor.Visit(statement));
+
+		limit.Value = DBNull.Value;
+		Assert.Contains("NULL", driver.Visitor.Visit(statement));
+	}
 
 	[Fact]
 	public async Task OpenAsync_PreCancelledTokenDoesNotOpenConnection()
@@ -147,11 +196,11 @@ public sealed class DriverTest
 		rowCalls.Callbacks["get_AffectRows"] = _ => 3;
 		rowCalls.Callbacks[nameof(IAsyncDisposable.DisposeAsync)] = _ => Box(stages.EnterAsync("rows-dispose", CancellationToken.None));
 		var statement = SdkProxy.Create<IStmtAsync>(out var statementCalls);
-		statementCalls.Callbacks[nameof(IStmtAsync.PrepareAsync)] = args => StepAsync("prepare", args, "INSERT INTO ? VALUES (?)");
+		statementCalls.Callbacks[nameof(IStmtAsync.PrepareAsync)] = args => StepAsync("prepare", args, "INSERT INTO ? VALUES (?, ?)");
 		statementCalls.Callbacks[nameof(IStmtAsync.IsInsert)] = _ => true;
 		statementCalls.Callbacks[nameof(IStmtAsync.SetTableNameAsync)] = args => StepAsync("table", args, "meter_17");
 		statementCalls.Callbacks[nameof(IStmtAsync.SetTagsAsync)] = args => StepAsync("tags", args, new object[] { "west" });
-		statementCalls.Callbacks[nameof(IStmtAsync.BindRowAsync)] = args => StepAsync("bind", args, new object[] { 17 });
+		statementCalls.Callbacks[nameof(IStmtAsync.BindRowAsync)] = args => StepAsync("bind", args, new object[] { 17, null });
 		statementCalls.Callbacks[nameof(IStmtAsync.AddBatchAsync)] = args => StepAsync("batch", args);
 		statementCalls.Callbacks[nameof(IStmtAsync.ExecAsync)] = args => StepAsync("execute", args);
 		statementCalls.Callbacks[nameof(IStmtAsync.ResultAsync)] = args => ResultAsync(args);
@@ -160,10 +209,11 @@ public sealed class DriverTest
 		clientCalls.Callbacks[nameof(ITDengineClientAsync.StmtInitAsync)] = args => InitAsync(args);
 		await using var connection = CreateOpenConnection(client);
 		var command = connection.CreateCommand();
-		command.CommandText = "INSERT INTO ? VALUES (?)";
+		command.CommandText = "INSERT INTO ? VALUES (?, ?)";
 		AddParameter(command, "#table", "meter_17");
 		AddParameter(command, "$location", "west");
 		AddParameter(command, "@value", 17);
+		AddParameter(command, "@other", DBNull.Value);
 		var operation = ExecuteAsync();
 
 		try

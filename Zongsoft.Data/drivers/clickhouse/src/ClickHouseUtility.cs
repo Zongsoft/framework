@@ -21,6 +21,7 @@ using Zongsoft.Data.Metadata;
 
 namespace Zongsoft.Data.ClickHouse;
 
+/// <summary>提供 ClickHouse 数据类型的映射方法。</summary>
 public static class ClickHouseUtility
 {
 	public static string GetDataType(IDataEntityProperty property) => GetDataType(property as IDataEntitySimplexProperty);

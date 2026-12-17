@@ -10,6 +10,39 @@ namespace Zongsoft.Data.Tests;
 public class MetadataBehaviorsTest
 {
 	[Theory]
+	[InlineData(null, DataCommandMutability.Delete | DataCommandMutability.Insert | DataCommandMutability.Update)]
+	[InlineData("none", DataCommandMutability.None)]
+	[InlineData("update", DataCommandMutability.Update)]
+	public void CommandSchemaAndLoaderAgree(string mutability, DataCommandMutability expected)
+	{
+		var text = $$"""
+			<schema xmlns="http://schemas.zongsoft.com/data">
+				<container name="">
+					<command name="Sample" {{(mutability == null ? "" : $"mutability=\"{mutability}\"")}}>
+						<parameter name="stamp" type="datetimeoffset" />
+						<script driver="sqlite">SELECT @stamp</script>
+					</command>
+				</container>
+			</schema>
+			""";
+		var settings = new XmlReaderSettings { ValidationType = ValidationType.Schema };
+		settings.Schemas.Add("http://schemas.zongsoft.com/data", Path.GetFullPath("../../../../Zongsoft.Data.xsd", AppContext.BaseDirectory));
+		using var input = new StringReader(text);
+		using var reader = XmlReader.Create(input, settings);
+
+		while(reader.Read())
+		{
+			if(reader.NodeType == XmlNodeType.Element && reader.LocalName == "command")
+				Assert.Equal(mutability, reader.GetAttribute("mutability"));
+		}
+
+		using var mapping = new StringReader(text);
+		var command = MetadataFile.Load(mapping).Commands["Sample"];
+		Assert.Equal(expected, command.Mutability);
+		Assert.Equal(DataType.DateTimeOffset, command.Parameters["stamp"].Type);
+	}
+
+	[Theory]
 	[InlineData(null, DataEntityComplexPropertyBehaviors.None)]
 	[InlineData("none", DataEntityComplexPropertyBehaviors.None)]
 	[InlineData("principal", DataEntityComplexPropertyBehaviors.Principal)]

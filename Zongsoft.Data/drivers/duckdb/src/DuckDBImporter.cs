@@ -17,8 +17,8 @@
 using System;
 using System.Data;
 using System.Text;
-using System.Data.Common;
 using System.Threading;
+using System.Data.Common;
 using System.Threading.Tasks;
 
 using DuckDB.NET.Data;
@@ -43,7 +43,12 @@ namespace Zongsoft.Data.DuckDB;
 /// </remarks>
 public class DuckDBImporter : DataImporterBase
 {
-	#region 公共方法
+	#region 重写方法
+	/// <summary>批量写入 DuckDB，无法使用追加器时执行插入语句。</summary>
+	/// <param name="context">当前导入上下文。</param>
+	/// <param name="members">按导入顺序排列的成员集合。</param>
+	/// <param name="cancellation">用于取消导入操作的令牌。</param>
+	/// <returns>表示异步导入操作的任务。</returns>
 	protected override async ValueTask OnImportAsync(DataImportContext context, MemberCollection members, CancellationToken cancellation = default)
 	{
 		if(!CanAppend(members))
@@ -138,7 +143,7 @@ public class DuckDBImporter : DataImporterBase
 
 	private static void Append(IDuckDBAppenderRow row, object value, Member member)
 	{
-		if(value == null || Convert.IsDBNull(value))
+		if(value is null or DBNull)
 		{
 			row.AppendNullValue();
 			return;
@@ -168,7 +173,7 @@ public class DuckDBImporter : DataImporterBase
 				row.AppendValue(Zongsoft.Common.Convert.ConvertValue<sbyte>(value));
 				break;
 			case DbType.Date:
-				((DuckDBAppenderRow)row).AppendValue((DateOnly?)GetDate(value));
+				((DuckDBAppenderRow)row).AppendValue((DateOnly?)DbType.Date.ConvertValue(value));
 				break;
 			case DbType.DateTime:
 			case DbType.DateTime2:
@@ -190,7 +195,7 @@ public class DuckDBImporter : DataImporterBase
 				row.AppendValue(Zongsoft.Common.Convert.ConvertValue<long>(value));
 				break;
 			case DbType.Time:
-				((DuckDBAppenderRow)row).AppendValue((TimeOnly?)GetTime(value));
+				((DuckDBAppenderRow)row).AppendValue((TimeOnly?)DbType.Time.ConvertValue(value));
 				break;
 			case DbType.UInt16:
 				row.AppendValue(Zongsoft.Common.Convert.ConvertValue<ushort>(value));
@@ -215,21 +220,6 @@ public class DuckDBImporter : DataImporterBase
 			default:
 				throw new DataException(string.Format(Properties.Resources.ExpressionVisitor_DataTypeUnsupported_Message, property.Type));
 		}
-
-		static DateOnly GetDate(object value) => value switch
-		{
-			DateOnly date => date,
-			DateTime date => DateOnly.FromDateTime(date),
-			DateTimeOffset date => DateOnly.FromDateTime(date.DateTime),
-			_ => Zongsoft.Common.Convert.ConvertValue<DateOnly>(value),
-		};
-		static TimeOnly GetTime(object value) => value switch
-		{
-			TimeOnly time => time,
-			TimeSpan time => TimeOnly.FromTimeSpan(time),
-			DateTime time => TimeOnly.FromDateTime(time),
-			_ => Zongsoft.Common.Convert.ConvertValue<TimeOnly>(value),
-		};
 	}
 
 	private static async ValueTask InsertAsync(DataImportContext context, MemberCollection members, CancellationToken cancellation)

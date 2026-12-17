@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Version>8.1.0</Version>
-		<PackageReleaseNotes>以类型化特性组合写入返回值、事务与连接共享能力，合并操作上下文与调用方返回请求并独立分发结果。 提供语句执行特性与语句分组，统一执行前检查和成功回调；支持导航引用删除限制、显式级联删除与关联目标不可变性检查。</PackageReleaseNotes>
+		<Version>8.2.0</Version>
+		<PackageReleaseNotes>以类型化特性组合写入返回值、事务与连接共享能力，合并操作上下文与调用方返回请求并独立分发结果。 提供语句执行特性与语句分组，统一执行前检查和成功回调；支持导航引用删除限制、显式级联删除与关联目标不可变性检查。 支持按名称严格选择数据源、按连接配置隔离访问器、校验事务中的数据源，支持命名命令严格绑定和日期、时刻及空值的读写。</PackageReleaseNotes>
 		<Product>Zongsoft Data Library</Product>
 		<Description>This is an Object/Relational Mapping(ORM) data engine.</Description>
 		<RootNamespace>Zongsoft.Data</RootNamespace>
@@ -31,7 +31,7 @@
 		</When>
 		<Otherwise>
 			<ItemGroup>
-				<PackageReference Include="Zongsoft.Core" VersionOverride="8.6.0" />
+				<PackageReference Include="Zongsoft.Core" VersionOverride="8.7.0" />
 			</ItemGroup>
 		</Otherwise>
 	</Choose>

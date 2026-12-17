@@ -70,11 +70,15 @@ The provider is `ClickHouse.Driver` 1.4.0. The `Compression` setting controls bu
 
 ## Runtime Behavior
 
+`DateOnly` and `TimeOnly` parameters map to `Date` and `Time`. `Time` has second precision. Pass `null` or `DBNull.Value` for nullable columns.
+
 Use the asynchronous methods on `IDataAccess` / `IDataService<T>` and consume query results with `await foreach`. Await transaction completion, rollback, and resource disposal. Imports accept in-memory collections and asynchronous sources, and operations propagate cancellation tokens. This driver is incomplete. Asynchronous APIs do not imply support for every query or write operation; unsupported operations fail explicitly. Verify the capabilities required by your application.
 
 🚨 Never commit production connection strings. Use deployment-time configuration or a secret provider, grant the database identity only the required permissions, and verify destructive mutations against a disposable database first.
 
 ## Compatibility and Testing
+
+The host must provide `Zongsoft.Core` 8.7.0 or later and load `Zongsoft.Data` 8.2.0 or later.
 
 Database behavior is not completely portable. Verify identifier casing, null and comparison rules, date/time precision, generated values, transaction semantics, and bulk-import constraints on the same server/provider versions used in production. Connection-settings and command-construction tests run offline. End-to-end query and bulk-import validation requires an explicitly configured disposable ClickHouse database.
 

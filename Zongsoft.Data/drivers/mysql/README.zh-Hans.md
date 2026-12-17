@@ -68,6 +68,8 @@ Console.WriteLine(data.Name);
 
 ## 运行行为
 
+MySQL 的 `DATE` 和日内 `TIME` 分别对应 `DateOnly` 和 `TimeOnly`。批量导入时间最多保留六位小数，实际精度取决于列定义。负值或超过一天的 `TIME` 表示时长，读取时请使用 `TimeSpan`。
+
 数据库操作通过 `IDataAccess` / `IDataService<T>` 的异步方法执行，查询结果使用 `await foreach` 消费；事务提交、回滚和资源释放均需要等待完成。导入支持内存集合与异步数据源，取消令牌传递给实际操作。
 
 🚨 切勿提交生产连接字符串。请使用部署期配置或秘密提供程序、为数据库身份授予最小权限，并先在可丢弃数据库中验证破坏性变更。
@@ -80,6 +82,8 @@ Console.WriteLine(data.Name);
 返回行对应写入前选定的目标，即使更新后的值已不再满足原条件。新值在更新后读取，包含触发器造成的变化。结果遵循[通用返回值契约](../../README.zh-Hans.md#usage-returning)，受影响行数保留 MySqlConnector 配置的匹配行数/实际修改行数行为。此模拟能力不为新增、增改提供通用返回投影。
 
 ## 兼容性与测试
+
+宿主需提供 `Zongsoft.Core` 8.7.0 或更高版本，并加载 `Zongsoft.Data` 8.2.0 或更高版本。
 
 `ReturningSafetyTest` 包含触发器场景，测试账号需要创建触发器的权限。启用二进制日志时，还需允许非管理员创建触发器；随附测试配置设置了 `log_bin_trust_function_creators=1`。
 

@@ -16,8 +16,8 @@
 
 using System;
 using System.Data;
-using System.Reflection;
 using System.Threading;
+using System.Reflection;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 
@@ -37,6 +37,11 @@ public abstract class DataImporterBase : IDataImporter
 	#endregion
 
 	#region 抽象方法
+	/// <summary>将指定成员的数据批量写入目标实体，并更新导入上下文中的记录数。</summary>
+	/// <param name="context">当前导入上下文。</param>
+	/// <param name="members">按导入顺序排列的成员集合。</param>
+	/// <param name="cancellation">用于取消导入操作的令牌。</param>
+	/// <returns>表示异步导入操作的任务。</returns>
 	protected abstract ValueTask OnImportAsync(DataImportContext context, MemberCollection members, CancellationToken cancellation = default);
 	#endregion
 
@@ -176,6 +181,10 @@ public abstract class DataImporterBase : IDataImporter
 			return complex != null;
 		}
 
+		/// <summary>读取待导入的成员值并应用序号、验证和默认值规则。</summary>
+		/// <param name="target">当前导入记录。</param>
+		/// <param name="cancellation">取消令牌。</param>
+		/// <returns>返回更新后的记录和成员值。后续成员应使用返回的记录。</returns>
 		public async ValueTask<MemberValue> GetValueAsync(object target, CancellationToken cancellation = default)
 		{
 			object value;
@@ -183,7 +192,7 @@ public abstract class DataImporterBase : IDataImporter
 			if(!this.IsSimplex(out var property))
 				return new MemberValue { Target = target };
 
-			//判读当前属性是否为Sequence字段
+			//判断当前属性是否使用序号
 			if(CanSequence(property.Sequence))
 			{
 				//获取目标的当前属性值，如果获取失败或其值为空或数字零，则递增该字段序号
@@ -213,10 +222,14 @@ public abstract class DataImporterBase : IDataImporter
 				return new MemberValue { Target = target, Value = ConvertValue(value, property.Type, property.Length, property.Nullable) };
 			}
 
-			if(this.TryGetMemberValue(ref target, out value))
-				return new MemberValue { Target = target, Value = ConvertValue(value == null || value is string text && string.IsNullOrEmpty(text) ? property.DefaultValue : value, property.Type, property.Length, property.Nullable) };
-			else
-				return new MemberValue { Target = target, Value = ConvertValue(property.DefaultValue, property.Type, property.Length, property.Nullable) };
+			if(!this.TryGetMemberValue(ref target, out value))
+				value = property.DefaultValue;
+			else if((value is null or DBNull) && (property.Type.DbType is DbType.Date or DbType.Time))
+				return new MemberValue { Target = target, Value = null };
+			else if(value == null || value is string { Length: 0 })
+				value = property.DefaultValue;
+
+			return new MemberValue { Target = target, Value = ConvertValue(value, property.Type, property.Length, property.Nullable) };
 
 			static object ConvertValue(object value, DbType type, int length, bool nullable)
 			{

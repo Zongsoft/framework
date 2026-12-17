@@ -68,6 +68,8 @@ Console.WriteLine(data.Name);
 
 ## 运行行为
 
+时间戳需包含完整日期和时刻。参数、删除条件和导入数据使用 `DateTime` 或 `DateTimeOffset`。单独传入 `DateOnly` 或 `TimeOnly` 会引发 `NotSupportedException`。
+
 `InsertManyAsync` 和 `UpsertManyAsync` 按输入顺序逐条执行，各记录使用自己的标签确定子表。需要批量吞吐量时可使用 `ImportAsync`。本驱动不支持事务回滚，失败或取消前已完成的写入会保留。
 
 数据库操作通过 `IDataAccess` / `IDataService<T>` 的异步方法执行，查询结果使用 `await foreach` 消费；事务提交、回滚和资源释放均需要等待完成。导入支持内存集合与异步数据源，取消令牌传递给实际操作。 本驱动不支持数据库事务；环境事务不会使 TDengine 写入具备回滚能力。
@@ -75,6 +77,8 @@ Console.WriteLine(data.Name);
 🚨 切勿提交生产连接字符串。请使用部署期配置或秘密提供程序、为数据库身份授予最小权限，并先在可丢弃数据库中验证破坏性变更。
 
 ## 兼容性与测试
+
+宿主需提供 `Zongsoft.Core` 8.7.0 或更高版本，并加载 `Zongsoft.Data` 8.2.0 或更高版本。
 
 连接器依赖为社区维护的 [TDengine.Connector.Async 3.2.1.7](https://www.nuget.org/packages/TDengine.Connector.Async/3.2.1.7)，部署时使用与本驱动匹配的依赖版本。
 

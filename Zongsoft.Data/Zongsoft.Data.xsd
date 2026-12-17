@@ -156,10 +156,10 @@
 			</xs:annotation>
 		</xs:attribute>
 
-		<xs:attribute name="mutability" type="CommandMutability" use="optional" default="none">
+		<xs:attribute name="mutability" type="CommandMutability" use="optional">
 			<xs:annotation>
-				<xs:documentation xml:lang="zh">声明该命令对数据的读写特性，并作为读写分离场景中数据源选择器的路由依据；none 选择可读数据源，其他值选择可写数据源。</xs:documentation>
-				<xs:documentation xml:lang="en">Declares whether the command reads or writes data and provides the routing basis for data source selection in read/write splitting scenarios; none selects a readable source, while other values select a writable source.</xs:documentation>
+				<xs:documentation xml:lang="zh">命令默认允许删除、新增和修改，选择可写数据源。显式指定 none 时选择可读数据源。</xs:documentation>
+				<xs:documentation xml:lang="en">Commands allow delete, insert and update by default and require a writable source. Specify none to select a readable source.</xs:documentation>
 			</xs:annotation>
 		</xs:attribute>
 	</xs:complexType>
@@ -650,6 +650,12 @@
 				<xs:annotation>
 					<xs:documentation xml:lang="zh">时间类型。</xs:documentation>
 					<xs:documentation xml:lang="en">Time type.</xs:documentation>
+				</xs:annotation>
+			</xs:enumeration>
+			<xs:enumeration value="datetimeoffset">
+				<xs:annotation>
+					<xs:documentation xml:lang="zh">带时区偏移量的日期时间。</xs:documentation>
+					<xs:documentation xml:lang="en">Date and time with a UTC offset.</xs:documentation>
 				</xs:annotation>
 			</xs:enumeration>
 			<xs:enumeration value="datetime">

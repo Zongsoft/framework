@@ -11,6 +11,10 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<Compile Include="..\..\..\test\TemporalTestBase.cs" Link="TemporalTestBase.cs" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<Reference Include="Zongsoft.Core">
 			<HintPath>..\..\..\..\Zongsoft.Core\src\bin\$(Configuration)\$(TargetFramework)\Zongsoft.Core.dll</HintPath>
 		</Reference>
@@ -21,6 +25,12 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\src\Zongsoft.Data.ClickHouse.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.Extensions.Caching.Memory" />
+		<PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" />
+		<PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
 	</ItemGroup>
 
 	<ItemGroup>

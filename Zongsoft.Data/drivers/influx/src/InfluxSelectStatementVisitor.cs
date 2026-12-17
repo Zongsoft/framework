@@ -32,6 +32,35 @@ public class InfluxSelectStatementVisitor : SelectStatementVisitor
 	#endregion
 
 	#region 重写方法
+	/// <summary>生成查询列，并为时间戳列保留映射名称。</summary>
+	/// <param name="context">当前表达式访问上下文。</param>
+	/// <param name="clause">查询的投影子句。</param>
+	protected override void VisitSelect(ExpressionVisitorContext context, SelectClause clause)
+	{
+		//仅在投影中为时间戳列设置别名，避免影响查询条件中共用的字段。
+		SelectClause projection = null;
+
+		for(int i = 0; i < clause.Members.Count; i++)
+		{
+			if(clause.Members[i] is not FieldIdentifier field || !field.IsTimestamp() || !string.IsNullOrEmpty(field.Alias) || field.Name == "time")
+				continue;
+
+			if(projection == null)
+			{
+				projection = new SelectClause(clause.IsDistinct);
+
+				foreach(var member in clause.Members)
+					projection.Members.Add(member);
+			}
+
+			projection.Members[i] = field.Table == null ?
+				new FieldIdentifier("time", field.Name) :
+				new FieldIdentifier(field.Table, "time", field.Name);
+		}
+
+		base.VisitSelect(context, projection ?? clause);
+	}
+
 	protected override void OnVisit(ExpressionVisitorContext context, SelectStatement statement)
 	{
 		//调用基类同名方法

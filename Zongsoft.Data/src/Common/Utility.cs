@@ -16,9 +16,9 @@
 
 using System;
 using System.Data;
+using System.Threading;
 using System.Reflection;
 using System.ComponentModel;
-using System.Threading;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
@@ -108,7 +108,11 @@ internal static class Utility
 				return DbType.UInt64;
 		}
 
-		if(type == typeof(DateTimeOffset))
+		if(type == typeof(DateOnly))
+			return DbType.Date;
+		else if(type == typeof(TimeOnly))
+			return DbType.Time;
+		else if(type == typeof(DateTimeOffset))
 			return DbType.DateTimeOffset;
 		else if(type == typeof(Guid))
 			return DbType.Guid;

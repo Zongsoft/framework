@@ -30,25 +30,15 @@ partial class TDengineDriver
 		{
 			var dbType = type == null ? parameter.DbType : type.DbType;
 
-			if(value == null || System.Convert.IsDBNull(value))
-			{
-				parameter.DbType = dbType;
-				parameter.Value = DBNull.Value;
-				return;
-			}
+			parameter.DbType = dbType == DbType.DateTime2 ? DbType.DateTime : dbType;
+			value = TDengineUtility.Convert(value);
 
-			switch(dbType)
-			{
-				case DbType.DateTime:
-				case DbType.DateTime2:
-					parameter.DbType = DbType.DateTime;
-					parameter.Value = TDengineUtility.Convert(value);
-					break;
-				default:
-					parameter.DbType = dbType;
-					parameter.Value = Zongsoft.Common.Convert.ConvertValue(value, DataUtility.AsType(dbType));
-					break;
-			}
+			if(value == null)
+				parameter.Value = DBNull.Value;
+			else if((parameter.DbType is DbType.DateTime or DbType.DateTimeOffset) && (value is DateTime or DateTimeOffset))
+				parameter.Value = value;
+			else
+				parameter.Value = Zongsoft.Common.Convert.ConvertValue(value, DataUtility.AsType(dbType));
 		}
 	}
 }

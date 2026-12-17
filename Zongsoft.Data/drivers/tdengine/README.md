@@ -68,6 +68,8 @@ See the [Data plugin example](../../README.md#plugin-quickstart) for host config
 
 ## Runtime Behavior
 
+Timestamps require both a date and a time. Use `DateTime` or `DateTimeOffset` in parameters, delete conditions, and imports. Passing `DateOnly` or `TimeOnly` alone raises `NotSupportedException`.
+
 `InsertManyAsync` and `UpsertManyAsync` execute records individually in input order, using each record's tags to select its subtable. Use `ImportAsync` when bulk throughput is required. This driver does not support transaction rollback; writes completed before failure or cancellation remain stored.
 
 Use the asynchronous methods on `IDataAccess` / `IDataService<T>` and consume query results with `await foreach`. Await transaction completion, rollback, and resource disposal. Imports accept in-memory collections and asynchronous sources, and operations propagate cancellation tokens. This driver does not support database transactions; ambient transactions cannot roll back TDengine writes.
@@ -75,6 +77,8 @@ Use the asynchronous methods on `IDataAccess` / `IDataService<T>` and consume qu
 🚨 Never commit production connection strings. Use deployment-time configuration or a secret provider, grant the database identity only the required permissions, and verify destructive mutations against a disposable database first.
 
 ## Compatibility and Testing
+
+The host must provide `Zongsoft.Core` 8.7.0 or later and load `Zongsoft.Data` 8.2.0 or later.
 
 The connector dependency is the community-maintained [TDengine.Connector.Async 3.2.1.7](https://www.nuget.org/packages/TDengine.Connector.Async/3.2.1.7). Deploy the dependency version matching this driver.
 

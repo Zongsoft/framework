@@ -411,4 +411,25 @@
   <data name="Schema.MappedTokenPropertyRequired.Message" xml:space="preserve">
     <value>The mapped schema token requires a property.</value>
   </data>
+  <data name="ExecutionStatement.NullParameter.Message" xml:space="preserve">
+    <value>The parameter collection contains a null entry.</value>
+  </data>
+  <data name="ExecutionStatement.UnknownParameter.Message" xml:space="preserve">
+    <value>The command does not declare this parameter.</value>
+  </data>
+  <data name="ExecutionStatement.DuplicateParameter.Message" xml:space="preserve">
+    <value>The parameter was supplied more than once. Parameter names are case-insensitive.</value>
+  </data>
+  <data name="ExecutionStatement.InvalidDirection.Message" xml:space="preserve">
+    <value>The parameter direction must be {0}.</value>
+  </data>
+  <data name="ExecutionStatement.MissingParameter.Message" xml:space="preserve">
+    <value>The command requires an input value because the parameter has no default.</value>
+  </data>
+  <data name="ExecutionStatement.InvalidType.Message" xml:space="preserve">
+    <value>The input cannot be bound to the declared type {0}.</value>
+  </data>
+  <data name="ExecutionStatement.ValueTooLong.Message" xml:space="preserve">
+    <value>The input exceeds the declared maximum length of {0}.</value>
+  </data>
 </root>

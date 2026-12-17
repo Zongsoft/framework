@@ -411,4 +411,25 @@
   <data name="Schema.MappedTokenPropertyRequired.Message" xml:space="preserve">
     <value>映射模式令牌必须包含属性。</value>
   </data>
+  <data name="ExecutionStatement.NullParameter.Message" xml:space="preserve">
+    <value>参数集合中包含空的参数对象。</value>
+  </data>
+  <data name="ExecutionStatement.UnknownParameter.Message" xml:space="preserve">
+    <value>命令未声明该参数。</value>
+  </data>
+  <data name="ExecutionStatement.DuplicateParameter.Message" xml:space="preserve">
+    <value>参数重复，参数名不区分大小写。</value>
+  </data>
+  <data name="ExecutionStatement.InvalidDirection.Message" xml:space="preserve">
+    <value>参数方向必须为 {0}。</value>
+  </data>
+  <data name="ExecutionStatement.MissingParameter.Message" xml:space="preserve">
+    <value>该参数没有默认值，必须提供输入值。</value>
+  </data>
+  <data name="ExecutionStatement.InvalidType.Message" xml:space="preserve">
+    <value>无法将输入值绑定到声明的类型 {0}。</value>
+  </data>
+  <data name="ExecutionStatement.ValueTooLong.Message" xml:space="preserve">
+    <value>输入值超过声明的最大长度 {0}。</value>
+  </data>
 </root>

@@ -43,14 +43,7 @@ partial class MsSqlDriver
 			};
 
 			parameter.DbType = dbType;
-
-			if(value == null || Convert.IsDBNull(value))
-			{
-				parameter.Value = DBNull.Value;
-				return;
-			}
-
-			parameter.Value = Zongsoft.Common.Convert.ConvertValue(value, DataUtility.AsType(dbType));
+			parameter.Value = dbType.ConvertValue(value);
 		}
 	}
 }

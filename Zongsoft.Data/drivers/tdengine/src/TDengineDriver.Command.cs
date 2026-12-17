@@ -16,8 +16,8 @@
 
 using System;
 using System.Data;
-using System.Data.Common;
 using System.Threading;
+using System.Data.Common;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 
@@ -142,10 +142,10 @@ partial class TDengineDriver
 				switch(string.IsNullOrEmpty(parameter.ParameterName) ? '\0' : parameter.ParameterName[0])
 				{
 					case '$':
-						tags.Add(parameter.Value);
+						tags.Add(TDengineUtility.Convert(parameter.Value));
 						break;
 					case '@':
-						data.Add(parameter.Value);
+						data.Add(TDengineUtility.Convert(parameter.Value));
 						break;
 					case '#':
 						if(!string.IsNullOrEmpty(table))

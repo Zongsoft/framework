@@ -17,46 +17,138 @@
 using System;
 using System.Data;
 using System.Threading;
+using System.Globalization;
 using System.Threading.Tasks;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
+
+using Zongsoft.Data.Metadata;
 
 namespace Zongsoft.Data.Common.Expressions;
 
 public class ExecutionStatementBuilder : IStatementBuilder<DataExecuteContext>
 {
 	#region 公共方法
-	public IAsyncEnumerable<IStatementBase> BuildAsync(DataExecuteContext context, CancellationToken cancellation = default) => Collections.Enumerable.EnumerateAsync<IStatementBase>(this.Build(context), cancellation);
-
-	private IEnumerable<IStatementBase> Build(DataExecuteContext context)
-	{
-		var statement = this.CreateStatement(context);
-
-		foreach(var parameter in context.Command.Parameters)
-		{
-			statement.Parameters.Add(Expression.Parameter(parameter));
-		}
-
-		if(statement.Parameters.Count > 0 && context.Parameters != null)
-		{
-			foreach(var entry in context.Parameters)
-			{
-				if(IsInputParameter(entry) && statement.Parameters.TryGetValue(entry.Name, out var parameter))
-					parameter.Value = entry.Value;
-			}
-		}
-
-		yield return statement;
-
-		static bool IsInputParameter(Parameter parameter) => parameter != null &&
-		(
-			parameter.Direction == ParameterDirection.Input ||
-			parameter.Direction == ParameterDirection.InputOutput
-		);
-	}
+	/// <summary>根据执行上下文生成命令语句，并按执行选项绑定参数。</summary>
+	/// <param name="context">命令执行上下文。</param>
+	/// <param name="cancellation">用于取消枚举的令牌。</param>
+	/// <returns>返回已绑定参数的命令语句序列。</returns>
+	public IAsyncEnumerable<IStatementBase> BuildAsync(DataExecuteContext context, CancellationToken cancellation = default) =>
+		Collections.Enumerable.EnumerateAsync<IStatementBase>(this.Build(context), cancellation);
 	#endregion
 
 	#region 虚拟方法
 	protected virtual ExecutionStatement CreateStatement(DataExecuteContext context) => new(context.Command);
+	#endregion
+
+	#region 私有方法
+	private IEnumerable<IStatementBase> Build(DataExecuteContext context)
+	{
+		var statement = this.CreateStatement(context);
+
+		if(context.Options.Strict)
+			BindStrictly(context, statement);
+		else
+			Bind(context, statement);
+
+		yield return statement;
+	}
+
+	private static void Bind(DataExecuteContext context, ExecutionStatement statement)
+	{
+		foreach(var parameter in context.Command.Parameters)
+			statement.Parameters.Add(Expression.Parameter(parameter));
+
+		if(statement.Parameters.Count == 0 || context.Parameters == null)
+			return;
+
+		foreach(var input in context.Parameters)
+		{
+			if(input?.Direction is not (ParameterDirection.Input or ParameterDirection.InputOutput))
+				continue;
+
+			if(statement.Parameters.TryGetValue(input.Name, out var parameter))
+				parameter.Value = input.Value;
+		}
+	}
+
+	private static void BindStrictly(DataExecuteContext context, ExecutionStatement statement)
+	{
+		var inputs = new Dictionary<string, Parameter>(StringComparer.OrdinalIgnoreCase);
+
+		if(context.Parameters != null)
+		{
+			foreach(var input in context.Parameters)
+			{
+				if(input == null)
+					throw new ArgumentException(Properties.Resources.ExecutionStatement_NullParameter_Message, nameof(context.Parameters));
+
+				if(!context.Command.Parameters.TryGetValue(input.Name, out var target))
+					throw new ArgumentException(Properties.Resources.ExecutionStatement_UnknownParameter_Message, input.Name);
+
+				if(input.Direction != target.Direction)
+					throw new ArgumentException(
+						string.Format(CultureInfo.CurrentCulture, Properties.Resources.ExecutionStatement_InvalidDirection_Message, target.Direction),
+						input.Name);
+
+				if(!inputs.TryAdd(input.Name, input))
+					throw new ArgumentException(Properties.Resources.ExecutionStatement_DuplicateParameter_Message, input.Name);
+			}
+		}
+
+		foreach(var target in context.Command.Parameters)
+		{
+			var name = string.IsNullOrEmpty(target.Alias) ? target.Name : target.Alias;
+			var expression = statement.Parameters.Add(name, target.Type, target.Direction);
+
+			if(target.Direction is ParameterDirection.Output or ParameterDirection.ReturnValue)
+				continue;
+
+			if(!inputs.TryGetValue(target.Name, out var input) && target.Value == null)
+				throw new ArgumentException(Properties.Resources.ExecutionStatement_MissingParameter_Message, target.Name);
+
+			//设置实参值时会推断类型，严格绑定以命令声明为准。
+			expression.Value = ConvertValue(target, input == null ? target.Value : input.Value);
+			expression.Type = target.Type;
+		}
+	}
+
+	private static object ConvertValue(IDataCommandParameter target, object value)
+	{
+		if(value is null or DBNull)
+			return DBNull.Value;
+
+		if(target.Type.IsArray || target.Type.DbType == DbType.Object)
+			return value;
+
+		var type = target.Type.DbType switch
+		{
+			DbType.Date => typeof(DateOnly),
+			DbType.Time => typeof(TimeOnly),
+			DbType.DateTime or DbType.DateTime2 when value is DateTimeOffset => throw InvalidType(),
+			_ => target.Type.DbType.AsType(),
+		};
+
+		if(!type.IsInstanceOfType(value))
+		{
+			if(type == typeof(DateTimeOffset) && value is DateTime timestamp)
+			{
+				if(timestamp.Kind == DateTimeKind.Unspecified)
+					throw InvalidType();
+
+				value = new DateTimeOffset(timestamp);
+			}
+			else if(!Zongsoft.Common.Convert.TryConvertValue(value, type, out value))
+				throw InvalidType();
+		}
+
+		if(target.Length > 0 && (value is string text && text.Length > target.Length || value is byte[] bytes && bytes.Length > target.Length))
+			throw new ArgumentOutOfRangeException(target.Name,
+				string.Format(CultureInfo.CurrentCulture, Properties.Resources.ExecutionStatement_ValueTooLong_Message, target.Length));
+
+		return value;
+
+		ArgumentException InvalidType() => new(
+			string.Format(CultureInfo.CurrentCulture, Properties.Resources.ExecutionStatement_InvalidType_Message, target.Type), target.Name);
+	}
 	#endregion
 }

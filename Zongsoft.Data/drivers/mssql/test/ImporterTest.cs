@@ -1,7 +1,7 @@
 using System;
 using System.Data;
-using System.Reflection;
 using System.Threading;
+using System.Reflection;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 
@@ -14,6 +14,56 @@ namespace Zongsoft.Data.MsSql.Tests;
 public class ImporterTest
 {
 	private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(5);
+
+	[Fact]
+	public async Task PrepareTemporalRowsBeforeOpeningConnectionAsync()
+	{
+		var entity = new DataEntity(null, $"Importer{Guid.NewGuid():N}");
+		entity.Properties.Simplex(nameof(TemporalRow.Day), DataType.Date, true);
+		entity.Properties.Simplex(nameof(TemporalRow.Clock), DataType.Time, true);
+
+		var failure = new InvalidOperationException();
+		var cancellation = TestContext.Current.CancellationToken;
+		Mapping.Entities.Add(entity);
+
+		try
+		{
+			await using var accessor = new DataAccess(entity.Name);
+			((DataProvider)accessor.Provider).Multiplexer = new Multiplexer();
+
+			using var context = new DataImportContext(accessor, entity.Name, GetRows(), null);
+			await using var session = context.Session;
+			var importer = new MsSqlImporter();
+
+			var error = await Assert.ThrowsAsync<InvalidOperationException>(() => importer.ImportAsync(context, cancellation).AsTask());
+
+			Assert.Same(failure, error);
+			Assert.Null(session.Connection);
+		}
+		finally
+		{
+			Mapping.Entities.Remove(entity.QualifiedName);
+		}
+
+		IEnumerable<TemporalRow> GetRows()
+		{
+			yield return new TemporalRow
+			{
+				Day = new DateOnly(2024, 2, 29),
+				Clock = new TimeOnly(23, 59, 59).Add(TimeSpan.FromTicks(1234567)),
+			};
+			yield return new TemporalRow();
+
+			//源在首批数据准备完成前失败，导入器不应申请数据库连接。
+			throw failure;
+		}
+	}
+
+	private sealed class TemporalRow
+	{
+		public DateOnly? Day { get; set; }
+		public TimeOnly? Clock { get; set; }
+	}
 
 	[Theory]
 	[InlineData(false)]
@@ -97,8 +147,14 @@ public class ImporterTest
 		{
 			DataEnvironment.Validators = previous;
 
-			try { await ((IAsyncDisposable)accessor).DisposeAsync(); }
-			finally { Mapping.Entities.Remove(entity.QualifiedName); }
+			try
+			{
+				await ((IAsyncDisposable)accessor).DisposeAsync();
+			}
+			finally
+			{
+				Mapping.Entities.Remove(entity.QualifiedName);
+			}
 		}
 	}
 
@@ -148,8 +204,14 @@ public class ImporterTest
 		}
 		finally
 		{
-			try { await ((IAsyncDisposable)accessor).DisposeAsync(); }
-			finally { Mapping.Entities.Remove(entity.QualifiedName); }
+			try
+			{
+				await ((IAsyncDisposable)accessor).DisposeAsync();
+			}
+			finally
+			{
+				Mapping.Entities.Remove(entity.QualifiedName);
+			}
 		}
 
 		IEnumerable<Row> Source()

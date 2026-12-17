@@ -111,7 +111,7 @@ public class TDengineExpressionVisitor : ExpressionVisitorBase
 		if(!parameter.IsChanged)
 			throw new DataException(string.Format(Properties.Resources.DeleteStatement_ParameterValueMissing_Message, parameter.Name));
 
-		switch(parameter.Value)
+		switch(TDengineUtility.Convert(parameter.Value))
 		{
 			case null:
 				context.Write("NULL");

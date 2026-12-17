@@ -15,6 +15,7 @@
  */
 
 using System;
+using System.Linq;
 using System.Collections;
 using System.Collections.Generic;
 
@@ -47,7 +48,7 @@ public class DataExistContext : DataExistContextBase, IDataAccessContext, Common
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
-		this.Session = DataAccessContextUtility.GetSession(() => this.Provider.Multiplexer.GetSource(this));
+		this.Session = DataAccessContextUtility.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
 	#endregion
@@ -75,11 +76,19 @@ public class DataExistContext : DataExistContextBase, IDataAccessContext, Common
 public class DataExecuteContext : DataExecuteContextBase, IDataAccessContext, Common.Expressions.IAliasable
 {
 	#region 构造函数
-	public DataExecuteContext(DataAccess dataAccess, string name, bool isScalar, Type resultType, IEnumerable<Parameter> parameters, IDataExecuteOptions options = null) : base(dataAccess, name, isScalar, resultType, parameters, options)
+	/// <summary>创建命令执行上下文。严格绑定时只枚举一次输入序列，以便使用同一组参数回填输出。</summary>
+	/// <param name="dataAccess">执行命令的数据访问器。</param>
+	/// <param name="name">命令的限定名称。</param>
+	/// <param name="isScalar">指示命令是否返回标量。</param>
+	/// <param name="resultType">命令的结果类型。</param>
+	/// <param name="parameters">调用方提供的命令参数。</param>
+	/// <param name="options">执行选项，省略时使用默认选项。</param>
+	public DataExecuteContext(DataAccess dataAccess, string name, bool isScalar, Type resultType, IEnumerable<Parameter> parameters, IDataExecuteOptions options = null) :
+		base(dataAccess, name, isScalar, resultType, options?.Strict == true ? parameters?.ToArray() : parameters, options)
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
-		this.Session = DataAccessContextUtility.GetSession(() => this.Provider.Multiplexer.GetSource(this));
+		this.Session = DataAccessContextUtility.GetSession(this);
 	}
 	#endregion
 
@@ -110,7 +119,7 @@ public class DataAggregateContext : DataAggregateContextBase, IDataAccessContext
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
-		this.Session = DataAccessContextUtility.GetSession(() => this.Provider.Multiplexer.GetSource(this));
+		this.Session = DataAccessContextUtility.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
 	#endregion
@@ -141,7 +150,7 @@ public class DataImportContext : DataImportContextBase, IDataAccessContext
 	public DataImportContext(DataAccess dataAccess, string name, object data, IEnumerable<string> members, IDataImportOptions options = null) : base(dataAccess, name, data, members, options)
 	{
 		this.Provider = dataAccess.Provider;
-		this.Session = DataAccessContextUtility.GetSession(() => this.Provider.Multiplexer.GetSource(this));
+		this.Session = DataAccessContextUtility.GetSession(this);
 	}
 	#endregion
 
@@ -171,7 +180,7 @@ public class DataDeleteContext : DataDeleteContextBase, IDataMutateContext, Comm
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
-		this.Session = DataAccessContextUtility.GetSession(() => this.Provider.Multiplexer.GetSource(this));
+		this.Session = DataAccessContextUtility.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
 	#endregion
@@ -204,7 +213,7 @@ public class DataInsertContext : DataInsertContextBase, IDataMutateContext, Comm
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
-		this.Session = DataAccessContextUtility.GetSession(() => this.Provider.Multiplexer.GetSource(this));
+		this.Session = DataAccessContextUtility.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
 	#endregion
@@ -237,7 +246,7 @@ public class DataUpdateContext : DataUpdateContextBase, IDataMutateContext, Comm
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
-		this.Session = DataAccessContextUtility.GetSession(() => this.Provider.Multiplexer.GetSource(this));
+		this.Session = DataAccessContextUtility.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
 	#endregion
@@ -270,7 +279,7 @@ public class DataUpsertContext : DataUpsertContextBase, IDataMutateContext, Comm
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
-		this.Session = DataAccessContextUtility.GetSession(() => this.Provider.Multiplexer.GetSource(this));
+		this.Session = DataAccessContextUtility.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
 	#endregion
@@ -303,7 +312,7 @@ public class DataSelectContext : DataSelectContextBase, IDataAccessContext, Comm
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
-		this.Session = DataAccessContextUtility.GetSession(() => this.Provider.Multiplexer.GetSource(this));
+		this.Session = DataAccessContextUtility.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
 	#endregion
@@ -332,14 +341,34 @@ public class DataSelectContext : DataSelectContextBase, IDataAccessContext, Comm
 internal static class DataAccessContextUtility
 {
 	#region 公共方法
-	public static DataSession GetSession(Func<IDataSource> sourceFactory)
+	/// <summary>为当前操作取得会话。活动事务中的所有操作必须与首次选定的数据源兼容。</summary>
+	/// <param name="context">当前数据访问上下文。</param>
+	/// <returns>返回新建的会话或根事务已登记的会话。</returns>
+	/// <exception cref="DataException">当前操作无法使用事务已选定的数据源。</exception>
+	public static DataSession GetSession(IDataAccessContext context)
 	{
+		const string KEY = "Zongsoft.Data:DataSession";
+		var multiplexer = context.Provider.Multiplexer;
 		var ambient = TransactionContext.Current?.Root;
 
 		if(ambient == null || ambient.Status != Transactions.TransactionStatus.Active)
-			return new DataSession(sourceFactory());
+			return new DataSession(multiplexer.GetSource(context));
 
-		return ambient.Parameters.GetOrAdd("Zongsoft.Data:DataSession", _ => new DataSession(sourceFactory(), ambient));
+		//构造会话时即登记事务回调，必须避免并发工厂重复登记。
+		lock(ambient.Parameters)
+		{
+			if(ambient.Parameters[KEY] is not DataSession session)
+			{
+				session = new DataSession(multiplexer.GetSource(context), ambient);
+				ambient.Parameters[KEY] = session;
+				return session;
+			}
+
+			if(!DataProvider.CanUse(multiplexer, context, session.Source))
+				throw new DataException(Properties.Resources.DataProvider_SourceNotMatched_Message);
+
+			return session;
+		}
 	}
 	#endregion
 }

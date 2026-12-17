@@ -17,6 +17,8 @@
 
 它的核心思路很简单：用声明式写法描述要访问的数据形状和实体关系，由数据引擎生成 SQL。这样，大多数查询、写入和导航访问都不需要手写 SQL 或类 SQL 字符串。
 
+运行数据引擎需要 `Zongsoft.Core` 8.7.0 或更高版本。
+
 <a name="feature"></a>
 ## 特性
 
@@ -324,6 +326,14 @@ Department.Manager.FullName,
 - `complexProperty` 定义导航属性。`port` 指向目标实体，也可以指向目标实体的导航属性，譬如 `ForumUser:User`。`multiplicity` 支持 `?`（一对零或一，默认）、`!`（一对一）、`*`（一对多）；`link` 定义外键属性与当前实体的关联（`anchor` 指定本体实体侧的锚点，省略时与 `port` 同名）；`constraints` 可添加固定的导航过滤条件（`actor` 省略时按多重性推断：一对多默认为 `Foreign`，其余为 `Principal`）。
 - `command` 定义命名 SQL 命令或存储过程，可通过 `ExecuteAsync`、`ExecuteAsync<T>`、`ExecuteScalarAsync` 调用。`type` 支持 `text`（默认）与 `procedure`；`mutability` 用来声明命令对数据的读写特性，它不只是描述性元数据，也是配置读写分离后数据源选择器的路由依据：`none` 选择可读数据源，`delete`、`insert`、`update`、`upsert` 选择可写数据源。选择器不会通过分析 SQL 文本来推断读写特性。加载器对枚举值的解析不区分大小写，但为通过 XSD 校验，建议统一使用小写。
 
+日期使用 `type="date"` 和 `DateOnly`，日内时刻使用 `type="time"` 和 `TimeOnly`。允许空值的属性使用 `DateOnly?` 和 `TimeOnly?`。按 `DbType.Date` 或 `DbType.Time` 读取的值（包括按映射填充的字典项）分别是 `DateOnly` 和 `TimeOnly`。时长使用 `TimeSpan`，精度和范围取决于驱动及列定义。
+
+命名命令省略 `mutability` 时使用可写来源。只读命令应显式指定 `mutability="none"`。带偏移量的日期时间可声明为 `datetimeoffset`，具体存储语义由数据库决定。
+
+命名命令默认根据实参推断类型。传入 `new DataExecuteOptions { Strict = true }` 可按映射声明的名称、方向和类型绑定参数。`IDataExecuteOptions.Strict` 独立于 `Parameters` 中的自定义参数。
+
+严格绑定时，参数名忽略大小写。未知参数、重复名称、方向不匹配或超过声明长度的值都会导致调用失败。省略输入时使用映射声明的 `value`，没有默认值则调用失败。显式传入 `null` 或 `DBNull.Value` 会绑定数据库空值。输出参数和返回值按声明顺序保留。
+
 [Zongsoft.Data.xsd](Zongsoft.Data.xsd) 定义映射 XML 格式。存储过程使用 `type="procedure"`，并将 alias 指向已有过程；输出参数声明对应方向，通过传入的 `Parameter` 对象返回。完整消费查询，或结束枚举并等待枚举器释放后，再读取输出参数。
 
 
@@ -345,6 +355,10 @@ Department.Manager.FullName,
 连接设置（`ConnectionSettings`）遵循 [Core 设置契约](../Zongsoft.Core/docs/settings.zh-Hans.md)。`Value` 包含显式驱动参数和 `CircuitBreaker.Duration` 等扩展属性。数据库驱动通过 `GetOptions()` 生成提供程序选项；调用提供程序时传递原生选项或其连接字符串，完整框架设置文本（`Value`）用于保存和重建。
 
 数据库连接设置驱动初始化时，以驱动名注册 ADO.NET 工厂。代码可通过 `DbProviderFactories.GetFactory(settings.Driver.Name)` 取得工厂，具体可用操作取决于底层提供程序。使用 `DatabaseConfigurationProvider` 读取配置表还需要同步查询和可引用标识符的命令构建器。
+
+指定来源时，可调用 `DataAccessProvider.Instance.TryGetAccessor(name, out var accessor)`。名称匹配不区分大小写，包含以 `名称#` 开头的同组来源。未找到时返回 `false`，配置无效时抛出异常。`GetAccessor` 仍允许回退到默认连接。共享访问器由提供程序管理，配置改变后请重新获取。若需要独立的使用期，传入非空连接设置并使用 `await using var accessor = DataAccessProvider.Instance.Create(name, options);`。
+
+环境事务固定首次选中的数据源。后续操作必须能使用该来源及其驱动和读写权限。独立访问器或不兼容的操作会在执行前抛出 `DataException`。
 
 连接名称由 [DataAccessProviderBase](../Zongsoft.Core/src/Data/DataAccessProviderBase.cs) 解析。Discussions 请求自身模块名，应显式配置同名连接，避免意外回退到其他模块的默认连接。
 

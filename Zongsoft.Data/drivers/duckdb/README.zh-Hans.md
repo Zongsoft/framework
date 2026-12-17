@@ -14,6 +14,8 @@
 
 [**Z**ongsoft.**D**ata.**D**uckDB](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/duckdb) 是 [_**Z**ongsoft_](https://github.com/Zongsoft/framework) 开源框架中的数据引擎的底层驱动，提供了 [_**D**uckDB_](https://duckdb.org) 数据库访问的相关功能，对上层应用透明，只需将该插件库部署到应用程序的插件目录中即可。
 
+宿主需提供 `Zongsoft.Core` 8.7.0 或更高版本，并加载 `Zongsoft.Data` 8.2.0 或更高版本。
+
 ## 批量导入
 
 导入支持选择字段，并保留目标表中未指定列的默认值。设置 `IDataImportOptions.ConstraintIgnored` 可忽略支持的约束冲突。导入默认加入 Zongsoft 环境事务，`TransactionSuppressed` 用于退出该事务；没有环境事务时，单次导入批次保持原子性。

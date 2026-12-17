@@ -16,6 +16,7 @@
 
 using System;
 using System.Data;
+using System.Text;
 
 using Zongsoft.Data.Common;
 using Zongsoft.Data.Common.Expressions;
@@ -110,38 +111,17 @@ public class MySqlExpressionVisitor : ExpressionVisitorBase
 		base.VisitFunction(context, expression);
 	}
 
+	/// <summary>生成 MySQL 参数占位符，必要时为条件参数指定排序规则。</summary>
+	/// <param name="context">当前表达式访问上下文。</param>
+	/// <param name="parameter">待输出的参数表达式。</param>
 	protected override void VisitParameter(ExpressionVisitorContext context, ParameterExpression parameter)
 	{
 		base.VisitParameter(context, parameter);
 
-		/*
-		 * 注意：如果
-		 *   参数类型是 非Unicode 字符，且
-		 *   参数值包含 Unicode 字符，且
-		 *   参数位于条件内，则需要为参数添加 COLLATE 字符集说明，以免 MySQL 执行错误！
-		 */
-		if(IsAnsiString(parameter.Type) && IsNonAnsiString(parameter.Value) && context.Find<ConditionExpression>() != null)
-			context.Write($" COLLATE utf8mb4_0900_ai_ci");
-
-		static bool IsAnsiString(DbType type) => type == DbType.AnsiString || type == DbType.AnsiStringFixedLength;
-		static bool IsNonAnsiString(object value)
-		{
-			if(value == null || Convert.IsDBNull(value))
-				return false;
-
-			if(value is string text)
-			{
-				var span = text.AsSpan();
-
-				for(int i = 0; i < span.Length; i++)
-				{
-					if(!char.IsAscii(span[i]))
-						return true;
-				}
-			}
-
-			return false;
-		}
+		//条件中的 ANSI 字符串参数含非 ASCII 字符时，指定兼容的排序规则。
+		if((parameter.Type.DbType is DbType.AnsiString or DbType.AnsiStringFixedLength) &&
+			parameter.Value is string text && !Ascii.IsValid(text) && context.Find<ConditionExpression>() != null)
+			context.Write(" COLLATE utf8mb4_0900_ai_ci");
 	}
 	#endregion
 

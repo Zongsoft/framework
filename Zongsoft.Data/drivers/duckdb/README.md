@@ -14,6 +14,8 @@
 
 [**Z**ongsoft.**D**ata.**D**uckDB](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/duckdb) is a low-level data engine driver in the [_**Z**ongsoft_](https://github.com/Zongsoft/framework) open-source framework. It provides access to [_**D**uckDB_](https://duckdb.org) and is transparent to upper-layer applications; deploy this plugin library to the application plugin directory to enable it.
 
+The host must provide `Zongsoft.Core` 8.7.0 or later and load `Zongsoft.Data` 8.2.0 or later.
+
 ## Bulk Imports
 
 Imports accept selected fields and preserve defaults for omitted target columns. Set `IDataImportOptions.ConstraintIgnored` to ignore supported constraint conflicts. Imports join the ambient Zongsoft transaction by default; `TransactionSuppressed` opts out. Without an ambient transaction, each import batch is atomic.

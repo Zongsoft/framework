@@ -115,7 +115,7 @@ public class ParameterExpression : Expression
 	public DataType Type { get; set; }
 
 	/// <summary>获取或设置参数值。</summary>
-	/// <remarks>注意：设置该属性值会导致 <see cref="IsChanged"/> 属性为真。</remarks>
+	/// <remarks>赋值后 <see cref="IsChanged" /> 为真。空值保留已声明的类型。</remarks>
 	public object Value
 	{
 		get => _value;
@@ -123,12 +123,14 @@ public class ParameterExpression : Expression
 		{
 			_value = value;
 
-			if(value != null)
+			if(value is not null and not DBNull)
 			{
 				if(value.GetType().IsEnum)
 					_value = System.Convert.ChangeType(value, Enum.GetUnderlyingType(value.GetType()));
 
-				this.Type = Utility.GetDbType(_value);
+				//时长没有独立的 DbType，保留调用方声明的时间或驱动专用类型。
+				if(value is not TimeSpan || this.Type?.DbType is not (DbType.Time or DbType.Object))
+					this.Type = Utility.GetDbType(_value);
 			}
 
 			_isChanged = true;

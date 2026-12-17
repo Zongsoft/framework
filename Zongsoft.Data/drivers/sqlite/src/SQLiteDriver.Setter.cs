@@ -30,33 +30,21 @@ partial class SQLiteDriver
 		{
 			var dbType = type == null ? parameter.DbType : type.DbType;
 
-			switch(dbType)
+			dbType = dbType switch
 			{
-				case DbType.UInt16:
-					parameter.DbType = DbType.Int16;
-					parameter.Value = Zongsoft.Common.Convert.ConvertValue(value, typeof(short));
-					break;
-				case DbType.UInt32:
-					parameter.DbType = DbType.Int32;
-					parameter.Value = Zongsoft.Common.Convert.ConvertValue(value, typeof(int));
-					break;
-				case DbType.UInt64:
-					parameter.DbType = DbType.Int64;
-					parameter.Value = Zongsoft.Common.Convert.ConvertValue(value, typeof(long));
-					break;
-				case DbType.DateTime:
-				case DbType.DateTime2:
-					parameter.DbType = DbType.DateTime;
-					if(value is DateTime datetime && datetime.Kind != DateTimeKind.Utc)
-						parameter.Value = datetime.ToUniversalTime();
-					else
-						parameter.Value = value;
-					break;
-				default:
-					parameter.DbType = dbType;
-					parameter.Value = Zongsoft.Common.Convert.ConvertValue(value, DataUtility.AsType(dbType));
-					break;
-			}
+				DbType.UInt16 => DbType.Int16,
+				DbType.UInt32 => DbType.Int32,
+				DbType.UInt64 => DbType.Int64,
+				DbType.DateTime2 => DbType.DateTime,
+				_ => dbType,
+			};
+
+			parameter.DbType = dbType;
+
+			if(dbType == DbType.DateTime)
+				parameter.Value = value is DateTime datetime ? datetime.ToUniversalTime() : value ?? DBNull.Value;
+			else
+				parameter.Value = dbType.ConvertValue(value);
 		}
 	}
 }

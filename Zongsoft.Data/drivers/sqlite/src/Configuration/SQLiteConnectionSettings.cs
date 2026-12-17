@@ -35,6 +35,8 @@ public sealed class SQLiteConnectionSettings : ConnectionSettingsBase<SQLiteConn
 	[Category("Connection")]
 	[ConnectionSetting(true)]
 	[Alias(nameof(SqliteConnectionStringBuilder.DataSource))]
+	[Alias("Data Source")]
+	[Alias("Filename")]
 	public string Database
 	{
 		get => this.GetValue<string>();
@@ -103,6 +105,19 @@ public sealed class SQLiteConnectionSettings : ConnectionSettingsBase<SQLiteConn
 	#endregion
 
 	#region 重写方法
+	/// <summary>检查数据库名称及其别名是否指定了相同的值。</summary>
+	/// <param name="key">连接设置项的名称。</param>
+	/// <param name="value">连接设置项的值。</param>
+	/// <exception cref="ArgumentException">同一连接的数据库名称互相冲突。</exception>
+	protected override void OnEntryChanged(string key, string value)
+	{
+		if(this.Driver.Descriptors.TryGetValue(key, out var descriptor) && descriptor.Name == nameof(this.Database) &&
+			this.Entries.TryGetValue(nameof(this.Database), out var database) && !string.Equals(database, value, StringComparison.Ordinal))
+			throw new ArgumentException(null, nameof(this.Database));
+
+		base.OnEntryChanged(key, value);
+	}
+
 	protected override SqliteConnectionStringBuilder CreateOptions() => new(string.Empty);
 	protected override void Populate(SqliteConnectionStringBuilder options)
 	{

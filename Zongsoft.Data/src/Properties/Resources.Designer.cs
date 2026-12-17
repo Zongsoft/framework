@@ -19,7 +19,7 @@ namespace Zongsoft.Data.Properties {
     // 类通过类似于 ResGen 或 Visual Studio 的工具自动生成的。
     // 若要添加或移除成员，请编辑 .ResX 文件，然后重新运行 ResGen
     // (以 /str 作为命令选项)，或重新生成 VS 项目。
-    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("System.Resources.Tools.StronglyTypedResourceBuilder", "18.0.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("System.Resources.Tools.StronglyTypedResourceBuilder", "4.0.0.0")]
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
     [global::System.Runtime.CompilerServices.CompilerGeneratedAttribute()]
     internal class Resources {
@@ -47,8 +47,8 @@ namespace Zongsoft.Data.Properties {
         }
         
         /// <summary>
-        ///   重写当前线程的 CurrentUICulture 属性，对
-        ///   使用此强类型资源类的所有资源查找执行重写。
+        ///   使用此强类型资源类，为所有资源查找
+        ///   重写当前线程的 CurrentUICulture 属性。
         /// </summary>
         [global::System.ComponentModel.EditorBrowsableAttribute(global::System.ComponentModel.EditorBrowsableState.Advanced)]
         internal static global::System.Globalization.CultureInfo Culture {
@@ -501,6 +501,69 @@ namespace Zongsoft.Data.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 The parameter was supplied more than once. Parameter names are case-insensitive. 的本地化字符串。
+        /// </summary>
+        internal static string ExecutionStatement_DuplicateParameter_Message {
+            get {
+                return ResourceManager.GetString("ExecutionStatement.DuplicateParameter.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 The parameter direction must be {0}. 的本地化字符串。
+        /// </summary>
+        internal static string ExecutionStatement_InvalidDirection_Message {
+            get {
+                return ResourceManager.GetString("ExecutionStatement.InvalidDirection.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 The input cannot be bound to the declared type {0}. 的本地化字符串。
+        /// </summary>
+        internal static string ExecutionStatement_InvalidType_Message {
+            get {
+                return ResourceManager.GetString("ExecutionStatement.InvalidType.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 The command requires an input value because the parameter has no default. 的本地化字符串。
+        /// </summary>
+        internal static string ExecutionStatement_MissingParameter_Message {
+            get {
+                return ResourceManager.GetString("ExecutionStatement.MissingParameter.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 The parameter collection contains a null entry. 的本地化字符串。
+        /// </summary>
+        internal static string ExecutionStatement_NullParameter_Message {
+            get {
+                return ResourceManager.GetString("ExecutionStatement.NullParameter.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 The command does not declare this parameter. 的本地化字符串。
+        /// </summary>
+        internal static string ExecutionStatement_UnknownParameter_Message {
+            get {
+                return ResourceManager.GetString("ExecutionStatement.UnknownParameter.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 The input exceeds the declared maximum length of {0}. 的本地化字符串。
+        /// </summary>
+        internal static string ExecutionStatement_ValueTooLong_Message {
+            get {
+                return ResourceManager.GetString("ExecutionStatement.ValueTooLong.Message", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 The specified &apos;{0}&apos; field is associated with a composite(navigation) property and cannot perform arithmetic or logical operations on it. 的本地化字符串。
         /// </summary>

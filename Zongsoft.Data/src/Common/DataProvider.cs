@@ -62,6 +62,12 @@ public class DataProvider : IDataProvider
 	/// <param name="sourceProvider">指定的数据源提供程序。</param>
 	/// <returns>返回创建的数据提供程序。</returns>
 	public static DataProvider Create(string name, IDataSourceProvider sourceProvider) => new(name, sourceProvider);
+
+	//校验事务中已选定的数据源，不重复触发加权选择。
+	internal static bool CanUse(IDataMultiplexer multiplexer, IDataAccessContextBase context, IDataSource source) =>
+		multiplexer is DataMultiplexer standard ?
+			standard.Selector is DataSourceSelector selector && selector.CanUse(context, source) :
+			ReferenceEquals(multiplexer.GetSource(context), source);
 	#endregion
 
 	#region 公共属性

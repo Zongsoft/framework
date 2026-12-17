@@ -17,6 +17,9 @@ description: 开发、重构、测试或审查 Zongsoft.Data ORM 数据引擎及
 ## 插件、容器与首次数据访问
 
 - [DataAccessProvider](src/DataAccessProvider.cs) 通过 ServiceAttribute 的 Members 注册静态 Instance；其基类 `DataAccessProviderBase<TDataAccess>` 还声明了 `IDataAccessProvider` 与 `IServiceProvider<IDataAccess>` 契约，服务扫描会读取继承的特性，因此不能仅看派生类特性推断注册契约。创建具名访问器后优先使用同名模块容器注入，缺少模块时回到应用容器。
+- `DataAccessProvider.TryGetAccessor` 只选择精确名称及其 `#` 分组，独立访问器通过 `Create` 创建并由调用者释放。缓存按名称保留当前连接设置、模块服务和过滤器对应的访问器。环境事务只登记一个会话，复用时核对来源实例、驱动和访问模式。
+- 命名命令通过 `IDataExecuteOptions.Strict` 启用严格绑定，默认关闭。选项构建器将 `Strict` 复制到执行选项，`Parameters` 只保存自定义参数。严格模式下，执行上下文保留参数对象供绑定与输出回填使用。未提供输入时使用声明的默认值，显式空值以数据库空值绑定。
+- SQL Server、PostgreSQL、SQLite 和 DuckDB 按需使用 [DataUtility.ConvertValue](../Zongsoft.Core/src/Data/DataUtility.cs) 转换参数或导入值。驱动用 `value is null or DBNull` 识别空值，并按提供程序要求写入。方言特有的精度、时区和时长规则保留在驱动中。
 - [MetadataFileLoader](src/Metadata/Profiles/MetadataFileLoader.cs) 默认递归搜索 ApplicationPath 的 `.mapping`；别把部署了映射等同于创建物理表。命名命令由 container 与 name 组成限定名，mutability 控制读写源选择。
 - 驱动清单分别注册数据驱动与连接设置驱动；两者之一缺失都会影响首次查询。README 的[真实插件用例](README.zh-Hans.md#plugin-quickstart)以 Discussions 模块说明公共接口与数据服务的消费方式，不代表全新部署已经通过集成验证。
 - 手工调试部署要核对最终 SDK/原生依赖。Windows x64 SQLite 在插件内仅保留嵌套 runtimes 时可能找不到 e_sqlite3，隔离验证采用匹配架构原生 DLL 与托管包装器同目录。不要把构建输出复制成功作为原生库可加载的证明。
@@ -93,7 +96,7 @@ sorting ::= "(" { ["~"|"-"|"+"]identifier } [,...n] ")"
 
 - 保持「`SchemaParserBase`（通用文本解析）→ `SchemaParser`（元数据解析）→ 语句构建器（SQL 生成）」的分层，不要把元数据逻辑下沉到基类。
 - 状态机位于 `SchemaParserBase.StateContext`（包括普通成员、点路径、排除、限量与排序状态），重构词法或语法时先跑 `Zongsoft.Core/test/unit/Data/SchemaTest.cs` 中的回归用例。
-- `complexProperty` 的 `immutable` 在 XSD 和加载器中均缺省为 `false`。`command` 的 `mutability` 仍存在定义差异：XSD 缺省 `none`，加载器缺省 `Delete|Insert|Update`。
+- `complexProperty` 的 `immutable` 在 XSD 和加载器中均缺省为 `false`。`command` 的 `mutability` 在 XSD 中可省略。省略时加载器使用 `Delete|Insert|Update`，只读命令须声明 `none`。
 - 通配符只展开映射中的简单属性，不自动枚举模型计算成员，也不要在解析后的 Schema 中保留 `*` 来源。
 - `Schema.Text` 保留原始表达式，`Schema.ToString()` 输出当前成员树的规范化花括号文本；空的映射导航输出 `{}` 以避免再次解析时被当作裸导航自动展开。
 - `SchemaMember.Ignored` 是唯一的持久化判别属性，由 `Property == null` 推导；不要再引入与它重叠的成员种类枚举。
@@ -183,7 +186,7 @@ DuckDB 的标准 Appender 必须匹配全部物理列；选择字段导入通过
 - SQLite 底层 Open 和命令执行受 Microsoft.Data.Sqlite 的同步限制；SqliteConnector.OpenAsync 等待 PRAGMA 完成后通知 Open，PRAGMA 缓存策略保持按连接字符串使用。DuckDB 命令读取和释放向提供程序异步入口转发，标准 Appender 的本地写入及释放仍同步。不要以 Task.Run 或阻塞等待包装这些限制。
 - TDengine 使用社区维护的 TDengine.Connector.Async 3.2.1.7，默认且只接受 WebSocket。SDK 的 ADO.NET 类型仍以同步客户端执行；TDengineDriver 内部 Connection、Command、Reader 直接调用 ITDengineClientAsync、IStmtAsync、IRowsAsync。命令拥有预备语句，读取器拥有结果集，连接拥有客户端；改变命令文本只标记重新准备，旧语句在下一次异步执行或释放时清理。重复释放等待同一清理任务，同步执行/读取和未完成清理时的同步释放明确拒绝。Database 与 ServerVersion 在 OpenAsync 中异步读取并缓存，ChangeDatabaseAsync 更新数据库名称；属性读取不发起网络请求。
 - TDengine 导入通过 DataSession.Connector.ConnectAsync 打开独立 SDK 客户端，保持按子表聚合和每批最多 1000 行的原生语句提交；所有准备、绑定、提交与释放均等待并传递取消。事务仍明确不受支持。
-- ClickHouse 的批量写入使用 ClickHouseClient.InsertBinaryAsync，采用租约连接的设置及当前数据库，Compression 同时控制批量压缩。ClickHouse、InfluxDB 尚未完整实现；只维护受影响异步接口，不以接口存在推断业务能力。InfluxDataReader 只异步读取与释放，取消令牌传入源枚举器；InfluxDB3.Client 1.0.0 仅提供同步 Dispose，其本地客户端释放保留该 SDK 边界。
+- ClickHouse 的批量写入使用 ClickHouseClient.InsertBinaryAsync，采用租约连接的设置及当前数据库，Compression 同时控制批量压缩。ClickHouse、InfluxDB 尚未完整实现；只维护受影响异步接口，不以接口存在推断业务能力。InfluxDB 的映射新增和导入通过 `InfluxUtility.SetValue` 组装数据点。查询使用 `QueryBatches` 返回的列定义映射字段，避免遗漏首行为空的列。InfluxDataReader 只异步读取与释放，取消令牌传入源枚举器；InfluxDB3.Client 1.0.0 仅提供同步 Dispose，其本地客户端释放保留该 SDK 边界。
 
 ## 数据连接与故障保护
 
@@ -382,7 +385,7 @@ rg --files Zongsoft.Data/drivers | rg -- "-pod\.yaml$|Tests\.csproj$"
 - `name` 必填。
 - `alias` 可用于指定存储过程、函数或视图名称。
 - `type` 可以是 `text` 或 `procedure`；样例项目中省略的命令都是 SQL 文本。
-- `mutability` 声明命令对数据的读写特性，也是读写分离场景中的数据源路由依据。`DataSourceSelector.DataSourceWeighter.Get` 对 `Execute` 上下文直接读取 `Command.Mutability`：`none` 选择可读数据源，`insert`、`update`、`delete`、`upsert` 选择可写数据源，不会分析 SQL 脚本来推断。注意：XSD 声明的缺省值为 `none`，但映射加载器 `MetadataFileResolver` 对未声明 `mutability` 的命令实际按 `Delete|Insert|Update`（可写）处理，因此**显式声明 `mutability`**，只读命令务必写 `mutability="none"`。加载器对 `type`/`mutability` 的解析不区分大小写，但为通过 XSD 校验应统一使用小写。
+- `mutability` 声明命令对数据的读写特性，也是读写分离场景中的数据源路由依据。`DataSourceSelector.GetMode` 按 `Command.Mutability` 选择读写模式。`none` 选择可读数据源，`insert`、`update`、`delete`、`upsert` 选择可写数据源，不会分析 SQL 脚本来推断。未声明 `mutability` 时加载器按 `Delete|Insert|Update` 处理。只读命令须写 `mutability="none"`。加载器对 `type`/`mutability` 的解析不区分大小写，但为通过 XSD 校验应统一使用小写。
 - 添加 `parameter` 子节点，必填 `name` 和 `type`；`direction` 使用 `input`（默认）、`output`、`both`、`return`（加载器也接受 `in`、`out`、`result` 等简写，但 XSD 校验只认标准写法）。
 - 添加一个或多个 `script` 子节点，必填 `driver`；为提升可读性并避免转义问题，将 SQL 包在 CDATA 中。也可以不写 `script`，而在映射文件同目录提供名为 `{命令名}-{驱动名}.sql` 的脚本文件（加载器自动装载）。
 

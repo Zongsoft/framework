@@ -26,6 +26,15 @@ namespace Zongsoft.Data.PostgreSql;
 
 internal static class PostgreSqlUtility
 {
+	internal static object GetTimestamp(object value, bool withTimeZone) => value switch
+	{
+		null or DBNull => DBNull.Value,
+		DateTime timestamp when !withTimeZone => DateTime.SpecifyKind(timestamp, DateTimeKind.Unspecified),
+		DateTime timestamp => timestamp.ToUniversalTime(),
+		DateTimeOffset timestamp when withTimeZone => timestamp.UtcDateTime,
+		_ => value,
+	};
+
 	public static NpgsqlDbType GetDataType(this DbType dbType) => dbType switch
 	{
 		DbType.AnsiString => NpgsqlDbType.Varchar,
@@ -38,13 +47,13 @@ internal static class PostgreSqlUtility
 		DbType.SByte => NpgsqlDbType.Smallint,
 		DbType.Date => NpgsqlDbType.Date,
 		DbType.DateTime => NpgsqlDbType.Timestamp,
-		DbType.DateTime2 => NpgsqlDbType.TimestampTz,
+		DbType.DateTime2 => NpgsqlDbType.Timestamp,
 		DbType.DateTimeOffset => NpgsqlDbType.TimestampTz,
 		DbType.Guid => NpgsqlDbType.Uuid,
 		DbType.Int16 => NpgsqlDbType.Smallint,
 		DbType.Int32 => NpgsqlDbType.Integer,
 		DbType.Int64 => NpgsqlDbType.Bigint,
-		DbType.Time => NpgsqlDbType.Interval,
+		DbType.Time => NpgsqlDbType.Time,
 		DbType.UInt16 => NpgsqlDbType.Smallint,
 		DbType.UInt32 => NpgsqlDbType.Integer,
 		DbType.UInt64 => NpgsqlDbType.Bigint,
@@ -130,11 +139,11 @@ internal static class PostgreSqlUtility
 
 		if(dbType == NpgsqlDbType.Cidr)
 		{
-			#if NET8_0_OR_GREATER
+#if NET8_0_OR_GREATER
 			return typeof(System.Net.IPAddress);
-			#else
+#else
 			return typeof(ValueTuple<System.Net.IPAddress, int>);
-			#endif
+#endif
 		}
 
 		/*
@@ -174,7 +183,7 @@ internal static class PostgreSqlUtility
 			NpgsqlDbType.Citext => typeof(string),   // Extension type
 			NpgsqlDbType.InternalChar => typeof(byte),
 
-			NpgsqlDbType.Date => typeof(DateTime),
+			NpgsqlDbType.Date => typeof(DateOnly),
 			NpgsqlDbType.Time => typeof(TimeOnly),
 			NpgsqlDbType.Timestamp => typeof(DateTime),
 			NpgsqlDbType.TimestampTz => typeof(DateTimeOffset),

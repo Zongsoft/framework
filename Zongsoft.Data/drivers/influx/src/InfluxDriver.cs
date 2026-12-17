@@ -16,17 +16,13 @@
 
 using System;
 using System.Data;
-using System.Data.Common;
 using System.Threading;
+using System.Data.Common;
 using System.Threading.Tasks;
 
-using InfluxDB3.Client;
-using InfluxDB3.Client.Config;
-
 using Zongsoft.Data.Common;
-using Zongsoft.Data.Common.Expressions;
-
 using Zongsoft.Data.Features;
+using Zongsoft.Data.Common.Expressions;
 
 namespace Zongsoft.Data.Influx;
 
@@ -62,6 +58,17 @@ public class InfluxDriver : DataDriverBase
 		CommandText = text,
 		CommandType = commandType,
 	};
+
+	/// <summary>根据指定的语句创建命令，插入命令保留构造数据点所需的字段和值。</summary>
+	/// <param name="context">当前数据访问上下文。</param>
+	/// <param name="statement">待执行的数据语句。</param>
+	/// <returns>返回生成的 InfluxDB 命令。</returns>
+	public override DbCommand CreateCommand(IDataAccessContextBase context, IStatementBase statement)
+	{
+		var command = (Common.InfluxCommand)base.CreateCommand(context, statement);
+		command.Insertion = statement as InsertStatement;
+		return command;
+	}
 
 	public override DbConnection CreateConnection(string connectionString = null) =>
 		new Common.InfluxConnection(Configuration.InfluxConnectionSettingsDriver.Instance.GetSettings(connectionString).GetOptions().ConnectionString);

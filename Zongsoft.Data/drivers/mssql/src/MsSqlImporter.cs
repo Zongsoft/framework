@@ -35,7 +35,12 @@ public class MsSqlImporter : DataImporterBase
 	private const int BATCH_SIZE = 1024;
 	#endregion
 
-	#region 公共方法
+	#region 重写方法
+	/// <summary>将记录分批写入 SQL Server。</summary>
+	/// <param name="context">当前导入上下文。</param>
+	/// <param name="members">按导入顺序排列的成员集合。</param>
+	/// <param name="cancellation">用于取消导入操作的令牌。</param>
+	/// <returns>表示异步导入操作的任务。</returns>
 	protected override async ValueTask OnImportAsync(DataImportContext context, MemberCollection members, CancellationToken cancellation = default)
 	{
 		await using var batches = GetBatchesAsync(context, members, cancellation).GetAsyncEnumerator(cancellation);
@@ -76,7 +81,10 @@ public class MsSqlImporter : DataImporterBase
 		var columns = members.Where(member => member.IsSimplex(out _)).ToArray();
 
 		foreach(var member in columns)
-			table.Columns.Add(member.Property.GetFieldName(out _), GetDbType(((IDataEntitySimplexProperty)member.Property).Type).AsType());
+		{
+			var type = GetDbType(((IDataEntitySimplexProperty)member.Property).Type);
+			table.Columns.Add(member.Property.GetFieldName(out _), type == DbType.Time ? typeof(TimeSpan) : type.AsType());
+		}
 
 		await foreach(var item in GetRecordsAsync(context).WithCancellation(cancellation).ConfigureAwait(false))
 		{
@@ -94,8 +102,14 @@ public class MsSqlImporter : DataImporterBase
 				target = prepared.Target;
 				var value = prepared.Value;
 
-				row[i] = value == null || Convert.IsDBNull(value) ? DBNull.Value :
-					Zongsoft.Common.Convert.ConvertValue(value, table.Columns[i].DataType);
+				row[i] = value switch
+				{
+					null or DBNull => DBNull.Value,
+					_ when columns[i].Property is IDataEntitySimplexProperty { Type.DbType: DbType.Date } =>
+						((DateOnly)DbType.Date.ConvertValue(value)).ToDateTime(TimeOnly.MinValue),
+					_ when table.Columns[i].DataType == typeof(TimeSpan) => ((TimeOnly)DbType.Time.ConvertValue(value)).ToTimeSpan(),
+					_ => Zongsoft.Common.Convert.ConvertValue(value, table.Columns[i].DataType),
+				};
 			}
 
 			table.Rows.Add(row);

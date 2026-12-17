@@ -2,14 +2,14 @@ using System;
 using System.Data;
 using System.Linq;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Collections;
+using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 
 using Zongsoft.Data.Common;
-using Zongsoft.Data.Common.Expressions;
 using Zongsoft.Data.Metadata;
+using Zongsoft.Data.Common.Expressions;
 
 namespace Zongsoft.Data.Tests;
 
@@ -392,7 +392,8 @@ public sealed class DataEngineTest
 		scope.Driver.Read = token =>
 		{
 			Assert.Equal(cancellation.Token, token);
-			// A provider may return already buffered rows even when the token is cancelled.
+
+			//即使令牌已取消，提供程序也可能返回已缓冲的记录。
 			return Task.FromResult(++reads <= 2);
 		};
 		await using var iterator = result.GetAsyncEnumerator(cancellation.Token);
@@ -424,6 +425,27 @@ public sealed class DataEngineTest
 			commandCleanup.Release.TrySetResult();
 			await Record.ExceptionAsync(() => operation.WaitAsync(Timeout));
 		}
+	}
+
+	[Theory]
+	[InlineData(DbType.Date)]
+	[InlineData(DbType.Time)]
+	public async Task ExplicitTemporalNullDoesNotUseDefaultAsync(DbType type)
+	{
+		await using var scope = new Scope();
+		scope.Entity.Properties.Simplex(nameof(TemporalRow.Stamp), type, true).DefaultValue = new DateTime(2024, 2, 29, 12, 30, 0);
+		var rows = new[] { new TemporalRow(), new TemporalRow { Stamp = DBNull.Value } };
+
+		var count = await scope.Access.ImportAsync(scope.Name, rows, [nameof(TemporalRow.Stamp)], null, TestContext.Current.CancellationToken);
+
+		Assert.Equal(2, count);
+		Assert.Equal(2, scope.Driver.Rows.Count);
+		Assert.All(scope.Driver.Rows, Assert.Null);
+	}
+
+	private sealed class TemporalRow
+	{
+		public object Stamp { get; init; }
 	}
 
 	[Fact]
@@ -671,8 +693,14 @@ public sealed class DataEngineTest
 		public Driver Driver { get; } = new();
 		public async ValueTask DisposeAsync()
 		{
-			try { await this.Access.DisposeAsync(); }
-			finally { Mapping.Entities.Remove(this.Entity.Name); }
+			try
+			{
+				await this.Access.DisposeAsync();
+			}
+			finally
+			{
+				Mapping.Entities.Remove(this.Entity.Name);
+			}
 		}
 	}
 

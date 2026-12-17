@@ -33,20 +33,11 @@ public class InfluxExpressionVisitor : ExpressionVisitorBase
 	#endregion
 
 	#region 重写方法
-	protected override void VisitParameter(ExpressionVisitorContext context, ParameterExpression parameter)
-	{
-		/*
-		 * 注意：Influx 对参数名的首字符有不同的含义：
-		 *    $ 打头表示标签字段对应的参数；
-		 *    @ 打头表示数据字段对应的参数。
-		 */
-		if(parameter.Field.IsTagField())
-			parameter.Name = '$' + parameter.Name;
-		else
-			parameter.Name = '@' + parameter.Name;
-
-		context.Write('?');
-	}
+	/// <summary>生成带美元符号前缀的 InfluxDB 查询参数。</summary>
+	/// <param name="context">当前表达式访问上下文。</param>
+	/// <param name="parameter">待输出的参数表达式。</param>
+	protected override void VisitParameter(ExpressionVisitorContext context, ParameterExpression parameter) =>
+		context.Write("$" + InfluxUtility.GetParameterName(parameter.Name));
 
 	protected override void VisitStatement(ExpressionVisitorContext context, IStatementBase statement)
 	{
@@ -115,10 +106,10 @@ public class InfluxExpressionVisitor : ExpressionVisitorBase
 		#endregion
 
 		#region 公共方法
-		public string GetAlias(string alias) => $"""{alias}""";
+		public string GetAlias(string alias) => this.GetIdentifier(alias);
 		public string GetSymbol(Operator @operator) => null;
-		public string GetIdentifier(string name) => $"""{name}""";
-		public string GetIdentifier(IIdentifier identifier) => this.GetIdentifier(identifier.Name);
+		public string GetIdentifier(string name) => $"\"{name.Replace("\"", "\"\"")}\"";
+		public string GetIdentifier(IIdentifier identifier) => this.GetIdentifier(identifier is FieldIdentifier field && field.IsTimestamp() ? "time" : identifier.Name);
 		public string GetIdentifier(ReturningKind kind) => throw new NotSupportedException();
 
 		public string GetDataType(DataType type, int length, byte precision, byte scale) => type.DbType switch

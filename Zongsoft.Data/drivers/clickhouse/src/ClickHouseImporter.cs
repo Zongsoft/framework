@@ -32,7 +32,12 @@ namespace Zongsoft.Data.ClickHouse;
 
 public class ClickHouseImporter : DataImporterBase
 {
-	#region 公共方法
+	#region 重写方法
+	/// <summary>以二进制格式批量写入 ClickHouse。</summary>
+	/// <param name="context">当前导入上下文。</param>
+	/// <param name="members">按导入顺序排列的成员集合。</param>
+	/// <param name="cancellation">用于取消导入操作的令牌。</param>
+	/// <returns>表示异步导入操作的任务。</returns>
 	protected override async ValueTask OnImportAsync(DataImportContext context, MemberCollection members, CancellationToken cancellation = default)
 	{
 		var records = await GetRecordsAsync(context, members, cancellation).ConfigureAwait(false);
@@ -70,7 +75,7 @@ public class ClickHouseImporter : DataImporterBase
 			{
 				var prepared = await members[i].GetValueAsync(target, cancellation).ConfigureAwait(false);
 				target = prepared.Target;
-				record[i] = prepared.Value;
+				record[i] = prepared.Value is null or DBNull ? null : prepared.Value;
 			}
 
 			records.Add(record);

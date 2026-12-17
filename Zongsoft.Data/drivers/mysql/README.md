@@ -68,6 +68,8 @@ See the [Data plugin example](../../README.md#plugin-quickstart) for host config
 
 ## Runtime Behavior
 
+Use `DateOnly` for `DATE` and `TimeOnly` for a time of day in `TIME`. Bulk imports preserve up to six fractional digits, subject to column precision. Read negative durations and durations of 24 hours or more as `TimeSpan`.
+
 Use the asynchronous methods on `IDataAccess` / `IDataService<T>` and consume query results with `await foreach`. Await transaction completion, rollback, and resource disposal. Imports accept in-memory collections and asynchronous sources, and operations propagate cancellation tokens.
 
 🚨 Never commit production connection strings. Use deployment-time configuration or a secret provider, grant the database identity only the required permissions, and verify destructive mutations against a disposable database first.
@@ -80,6 +82,8 @@ Use the asynchronous methods on `IDataAccess` / `IDataService<T>` and consume qu
 The returned rows belong to the targets selected before the mutation, even when updated values no longer satisfy the original condition. Newer values are read after the update, including trigger changes. Results follow the [shared returning contract](../../README.md#usage-returning); affected-row counts retain MySqlConnector's configured matched/changed-row behavior. Insert/upsert do not provide general returning projections through this emulation.
 
 ## Compatibility and Testing
+
+The host must provide `Zongsoft.Core` 8.7.0 or later and load `Zongsoft.Data` 8.2.0 or later.
 
 `ReturningSafetyTest` includes trigger scenarios and requires permission to create triggers. When binary logging is enabled, non-administrative trigger creation must also be allowed; the supplied test configuration sets `log_bin_trust_function_creators=1`.
 

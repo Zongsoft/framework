@@ -33,6 +33,9 @@ public class ClickHouseExpressionVisitor : ExpressionVisitorBase
 	#endregion
 
 	#region 重写方法
+	/// <summary>生成 ClickHouse 参数占位符，按字段或参数类型标注数据类型。</summary>
+	/// <param name="context">当前表达式访问上下文。</param>
+	/// <param name="parameter">待输出的参数表达式。</param>
 	protected override void VisitParameter(ExpressionVisitorContext context, ParameterExpression parameter)
 	{
 		if(context.Find<InsertStatement>() != null)
@@ -48,7 +51,7 @@ public class ClickHouseExpressionVisitor : ExpressionVisitorBase
 
 		context.Write(parameter.Field?.Token.Property is Metadata.IDataEntitySimplexProperty property ?
 			ClickHouseUtility.GetDataType(property) :
-			ClickHouseUtility.GetDataType(parameter.Type, 0, 18, 2, parameter.Value == null));
+			ClickHouseUtility.GetDataType(parameter.Type, 0, 18, 2, parameter.Value is null or DBNull));
 
 		context.Write("}");
 	}

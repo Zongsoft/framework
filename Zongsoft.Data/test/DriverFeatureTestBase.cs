@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Data;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Security.Claims;
@@ -13,6 +14,94 @@ namespace Zongsoft.Data.Tests;
 
 public abstract class DriverFeatureTestBase(IDataDriver driver, bool updateOlder, bool multitable, bool insertReturning = true, bool connectionSharing = false)
 {
+	[Fact]
+	public void BindDateOnlyAndTimeOnly()
+	{
+		var day = new DateOnly(2024, 2, 29);
+		var time = new TimeOnly(23, 59, 59, 123, 456);
+
+		var statement = new SelectStatement();
+		var dateParameter = statement.Parameters.Add("day", DataType.Date);
+		var timeParameter = statement.Parameters.Add("time", DataType.Time);
+		dateParameter.Value = day;
+		timeParameter.Value = time;
+
+		statement.Select.Members.Add(dateParameter);
+		statement.Select.Members.Add(timeParameter);
+
+		using var command = driver.CreateCommand(null, statement);
+
+		Assert.Equal(DbType.Date, command.Parameters[0].DbType);
+		Assert.Equal(DbType.Time, command.Parameters[1].DbType);
+		Assert.Equal(day, command.Parameters[0].Value);
+		Assert.Equal(time, command.Parameters[1].Value);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void BindNullValues(bool databaseNull)
+	{
+		var statement = new SelectStatement();
+		var types = new[] { DataType.Date, DataType.Time, DataType.DateTime, DataType.UInt32, DataType.String };
+
+		foreach(var type in types)
+		{
+			var parameter = statement.Parameters.Add($"p{statement.Parameters.Count}", type);
+			parameter.Value = databaseNull ? DBNull.Value : null;
+			Assert.Equal(type, parameter.Type);
+			statement.Select.Members.Add(parameter);
+		}
+
+		using var command = driver.CreateCommand(null, statement);
+
+		for(int i = 0; i < types.Length; i++)
+		{
+			var parameter = command.Parameters[i];
+			Assert.Same(DBNull.Value, parameter.Value);
+
+			if(driver.Setter != null)
+			{
+				driver.Setter.SetValue(parameter, databaseNull ? null : DBNull.Value);
+				Assert.Same(DBNull.Value, parameter.Value);
+			}
+		}
+	}
+
+	protected async Task ReadDateAndTimeAsync()
+	{
+		var cancellation = TestContext.Current.CancellationToken;
+		var day = new DateOnly(2024, 2, 29);
+		var time = new TimeOnly(23, 59, 59, 123, 456);
+
+		var statement = new SelectStatement();
+		var dateParameter = statement.Parameters.Add("day", DataType.Date);
+		var timeParameter = statement.Parameters.Add("clock", DataType.Time);
+		statement.Select.Members.Add(dateParameter);
+		statement.Select.Members.Add(timeParameter);
+
+		await using var connection = driver.CreateConnection();
+		connection.ConnectionString = "Data Source=:memory:";
+		await connection.OpenAsync(cancellation);
+
+		foreach(var empty in new[] { false, true })
+		{
+			dateParameter.Value = empty ? null : day;
+			timeParameter.Value = empty ? DBNull.Value : time;
+
+			await using var command = driver.CreateCommand(null, statement);
+			command.Connection = connection;
+
+			await using var reader = await command.ExecuteReaderAsync(cancellation);
+
+			Assert.True(await reader.ReadAsync(cancellation));
+			Assert.Equal(empty, reader.IsDBNull(0));
+			Assert.Equal(empty, reader.IsDBNull(1));
+			Assert.Equal(empty ? null : day, reader.GetValue<DateOnly?>(0));
+			Assert.Equal(empty ? null : time, reader.GetValue<TimeOnly?>(1));
+		}
+	}
+
 	[Fact]
 	public void ReturningDeclaresOperationAndValueKinds()
 	{
