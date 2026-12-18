@@ -27,6 +27,8 @@ The package is intentionally broad: it is the common layer that higher-level _**
 
 - **Common utilities** _(`Zongsoft.Common`)_
   > Conversion helpers, random generation, sequences, predicates, timers, bit vectors, string/type/URI extensions, timestamps, locking helpers, and validation contracts. Variable sources include the [`IVariables` contract](docs/variables.md#variable-contract), the case-insensitive in-memory `Variables` dictionary, [live dictionary views through `Variables.Wrap()` / `ToVariables()`](docs/variables.md#dictionary-variable-views), and [live environment variables through `Variables.Environments()`](docs/variables.md#environment-variable-views).
+  >
+  > [DecimalUtility.TryParseExact](src/Common/DecimalUtility.cs) parses decimal numbers using invariant culture. It accepts scientific notation and returns false with a zero result when the input is invalid, overflows or would lose significant digits.
 - **Quantities** _(`Zongsoft.Quantities`)_
   > Look up units and currencies, convert quantities, parse amounts and calculate totals from unit prices. [Quantities, money and unit prices](docs/quantities.md)
 - **Collections** _(`Zongsoft.Collections`)_

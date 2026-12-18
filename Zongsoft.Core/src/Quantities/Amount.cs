@@ -137,7 +137,7 @@ public readonly partial struct Amount : IEquatable<Amount>, IEqualityOperators<A
 			token = token[1..^1].Trim();
 		}
 
-		if(!Common.Convert.TryParseDecimalExact(number, out var value) ||
+		if(!Common.DecimalUtility.TryParseExact(number, out var value) ||
 		   !Currency.TryResolve(token, provider, out var currency))
 			return false;
 

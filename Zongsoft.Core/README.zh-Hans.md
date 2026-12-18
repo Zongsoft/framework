@@ -27,6 +27,8 @@ dotnet add package Zongsoft.Core
 
 - **通用工具** _(`Zongsoft.Common`)_
   > 类型转换、随机数、序列、断言谓词、计时器、位向量、字符串/类型/URI 扩展、时间戳、异步锁和验证接口。变量来源包括契约 [`IVariables`](docs/variables.zh-Hans.md#变量契约)、忽略大小写的内存变量字典 `Variables`、[通过 `Variables.Wrap()` / `ToVariables()` 获取的字典实时视图](docs/variables.zh-Hans.md#字典变量视图)，以及[环境变量实时视图 `Variables.Environments()`](docs/variables.zh-Hans.md#环境变量视图)。
+  >
+  > [DecimalUtility.TryParseExact](src/Common/DecimalUtility.cs) 按固定区域格式解析十进制数，支持科学计数法。输入无效、溢出或需要舍弃有效数字时，返回 false 并将结果置零。
 - **数量与金额** _(`Zongsoft.Quantities`)_
   > 查找单位与币种、换算数量、解析金额，并按单价计算总额。[数量、金额与单价](docs/quantities.zh-Hans.md)
 - **集合** _(`Zongsoft.Collections`)_

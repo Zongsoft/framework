@@ -204,7 +204,7 @@ partial struct Quantity
 			"ul" or "lu" => ulong.TryParse(value, INTEGER, culture, out var number) ? number : null,
 			"f" => float.TryParse(value, REAL, culture, out var number) && float.IsFinite(number) ? number : null,
 			"d" => double.TryParse(value, REAL, culture, out var number) && double.IsFinite(number) ? number : null,
-			"m" when preferDecimal => Common.Convert.TryParseDecimalExact(value, out var number) ? number : null,
+			"m" when preferDecimal => Common.DecimalUtility.TryParseExact(value, out var number) ? number : null,
 			"m" => decimal.TryParse(value, REAL, culture, out var number) ? number : null,
 			"" when value.IndexOfAny('.', 'e', 'E') >= 0 =>
 				double.TryParse(value, REAL, culture, out var number) && double.IsFinite(number) ? number : null,
