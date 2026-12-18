@@ -30,13 +30,12 @@ internal class Program
 {
 	public static ITerminalExecutor Executor => Terminal.Console.Executor;
 
-	public static async Task Main(string[] args)
+	public static async Task<int> Main(string[] args)
 	{
 		if(args == null || args.Length == 0)
 		{
 			Terminal.WriteLine(CommandOutletColor.DarkRed, Properties.Resources.CommandLineEmpty_Message);
-			Environment.ExitCode = -1;
-			return;
+			return -1;
 		}
 
 		//初始化
@@ -50,17 +49,17 @@ internal class Program
 			var expression = GetCommandLine(args);
 			if(string.IsNullOrEmpty(expression))
 			{
-				Environment.ExitCode = -2;
-				return;
+				return -2;
 			}
 
 			//执行命令
-			await Executor.ExecuteAsync(expression);
+			return await Executor.ExecuteAsync(expression) is null or false ? 1 : 0;
 		}
 		catch(Exception ex)
 		{
 			//打印异常消息
 			Terminal.WriteLine(CommandOutletColor.DarkRed, ex.Message + Environment.NewLine + ex.StackTrace);
+			return 1;
 		}
 
 		static string GetCommandLine(string[] args)

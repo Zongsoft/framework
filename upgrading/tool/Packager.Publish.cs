@@ -60,22 +60,18 @@ partial class Packager
 			switch(context.Options.GetValue<string>(CHANNEL_OPTION)?.ToLowerInvariant())
 			{
 				case "web":
-					await PublishToWebAsync(context, cancellation);
-					break;
+					return await PublishToWebAsync(context, cancellation);
 				case "s3":
 				case "amazon.s3":
-					await PublishToAmazonS3Async(context, cancellation);
-					break;
+					return await PublishToAmazonS3Async(context, cancellation);
 				default:
 					throw new CommandOptionValueException(CHANNEL_OPTION, context.Options.GetValue<string>(CHANNEL_OPTION));
 			}
-
-			return null;
 		}
 		#endregion
 
 		#region 发布方法
-		private static async ValueTask PublishToWebAsync(CommandContext context, CancellationToken cancellation)
+		private static async ValueTask<bool> PublishToWebAsync(CommandContext context, CancellationToken cancellation)
 		{
 			const string URL_OPTION = "url";
 
@@ -87,19 +83,12 @@ partial class Packager
 
 			var endpoint = GetReleasesEndpoint(url);
 
+			var succeeded = true;
 			foreach(var argument in context.Arguments)
 			{
-				var packagePath = GetPackagePath(argument);
-				if(!File.Exists(packagePath))
+				if(!TryGetFiles(argument, out var packagePath, out var manifestPath))
 				{
-					Terminal.WriteLine(CommandOutletColor.Red, string.Format(Properties.Resources.FileNotExist_Message, packagePath));
-					continue;
-				}
-
-				var manifestPath = GetManifestPath(argument);
-				if(!File.Exists(manifestPath))
-				{
-					Terminal.WriteLine(CommandOutletColor.Red, string.Format(Properties.Resources.FileNotExist_Message, manifestPath));
+					succeeded = false;
 					continue;
 				}
 
@@ -117,9 +106,11 @@ partial class Packager
 				foreach(var release in releases)
 					await PublishReleaseAsync(client, endpoint, release.ReleaseId, cancellation);
 			}
+
+			return succeeded;
 		}
 
-		private static async ValueTask PublishToAmazonS3Async(CommandContext context, CancellationToken cancellation)
+		private static async ValueTask<bool> PublishToAmazonS3Async(CommandContext context, CancellationToken cancellation)
 		{
 			const string SERVER_OPTION = "server";
 			const string REGION_OPTION = "region";
@@ -142,19 +133,12 @@ partial class Packager
 			destination = destination.Trim('/');
 			using var client = new AmazonS3(server, access, secret, context.Options.GetValue<string>(REGION_OPTION, null));
 
+			var succeeded = true;
 			foreach(var argument in context.Arguments)
 			{
-				var packagePath = GetPackagePath(argument);
-				if(!File.Exists(packagePath))
+				if(!TryGetFiles(argument, out var packagePath, out var manifestPath))
 				{
-					Terminal.WriteLine(CommandOutletColor.Red, string.Format(Properties.Resources.FileNotExist_Message, packagePath));
-					continue;
-				}
-
-				var manifestPath = GetManifestPath(argument);
-				if(!File.Exists(manifestPath))
-				{
-					Terminal.WriteLine(CommandOutletColor.Red, string.Format(Properties.Resources.FileNotExist_Message, manifestPath));
+					succeeded = false;
 					continue;
 				}
 
@@ -172,6 +156,8 @@ partial class Packager
 				//显示清单文件发布成功
 				Terminal.WriteLine(CommandOutletColor.DarkGreen, string.Format(Properties.Resources.ManifestPublishedSuccessfully_Message, Path.GetFileName(manifestPath)));
 			}
+
+			return succeeded;
 		}
 		#endregion
 
@@ -269,6 +255,21 @@ partial class Packager
 				builder.Path = path + "/Upgrading/Releases/";
 
 			return builder.Uri;
+		}
+
+		private static bool TryGetFiles(string argument, out string package, out string manifest)
+		{
+			package = GetPackagePath(argument);
+			manifest = GetManifestPath(argument);
+
+			if(!File.Exists(package))
+				Terminal.WriteLine(CommandOutletColor.Red, string.Format(Properties.Resources.FileNotExist_Message, package));
+			else if(!File.Exists(manifest))
+				Terminal.WriteLine(CommandOutletColor.Red, string.Format(Properties.Resources.FileNotExist_Message, manifest));
+			else
+				return true;
+
+			return false;
 		}
 
 		static string GetPackagePath(string path)

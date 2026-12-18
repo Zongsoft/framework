@@ -95,6 +95,9 @@ partial class Packager
 				Terminal.WriteLine(CommandOutletColor.DarkGreen, string.Format(Properties.Resources.ChecksumSuccessfully_Message, path, result[i]));
 			}
 
+			if(Array.IndexOf(result, null) >= 0)
+				return null;
+
 			return result.Length == 1 ? result[0] : result;
 		}
 		#endregion

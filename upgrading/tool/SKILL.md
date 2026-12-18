@@ -74,7 +74,7 @@ dotnet-upgrade publish [options] <package-file...>
 - 保留重复 ZIP 条目行为：警告并跳过，不要静默覆盖。
 - 在 Windows 自动化中传 `--source`、`--output` 等路径时，优先使用正斜杠或双反斜杠，避免 `\t` 等片段被命令行层解析成转义字符。
 - `--exclude` 是以分号分隔的目录、文件或通配符规则；排除运行中 terminal 的运行数据和日志时使用 `--exclude:".garnet/;logs/;"`，不要假设支持 `**/.garnet/**` 这类 globstar 语法。
-- pack 命令遇到文件锁等错误时可能已创建不完整 zip 且进程退出码仍为 0；验证时必须同时检查目标 `.zip` 和配对 `.manifest` 存在，并查看日志是否出现错误文本。
+- 命令失败必须返回非零退出码。文件锁等错误可能留下不完整的 ZIP，验证时同时检查退出码、ZIP 条目和配对的 `.manifest`。使用 `dotnet test test/Zongsoft.Tools.Upgrader.Tests.csproj -c Release` 验证可选参数、失败状态和跨平台 ZIP 路径。
 
 执行器选项保留 `--executor.<name>@<event>:"command"` 格式。缺少事件名的执行器定义应警告并忽略。保持执行器名称兼容共享 deployer 命令：`Copy`、`Move`、`Link`、`Delete`。
 

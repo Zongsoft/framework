@@ -74,10 +74,13 @@ partial class Packager
 		protected override async ValueTask<object> OnExecuteAsync(CommandContext context, CancellationToken cancellation)
 		{
 			var name = context.Options.GetValue<string>(NAME_OPTION);
-			var edition = context.Options.GetValue<string>(EDITION_OPTION);
+			var edition = context.Options.GetValue<string>(EDITION_OPTION, null);
 			var version = context.Options.GetValue<Version>(VERSION_OPTION);
 			var platform = context.Options.GetValue<Platform>(PLATFORM_OPTION);
 			var architecture = context.Options.GetValue<Architecture>(ARCHITECTURE_OPTION);
+
+			if(!context.Options.TryGetValue<string>(FRAMEWORK_OPTION, out var framework) || string.IsNullOrWhiteSpace(framework))
+				throw new CommandOptionMissingException(FRAMEWORK_OPTION);
 
 			if(version.IsZero())
 			{
@@ -89,7 +92,7 @@ partial class Packager
 			var variables = GetVariables(context);
 
 			//规范化来源路径
-			if(!Normalizer.TryNormalize(context.Options.GetValue<string>(SOURCE_OPTION), variables, out var source))
+			if(!Normalizer.TryNormalize(context.Options.GetValue<string>(SOURCE_OPTION, null), variables, out var source))
 				return null;
 
 			if(string.IsNullOrEmpty(source) || !Path.IsPathFullyQualified(source))
@@ -102,7 +105,7 @@ partial class Packager
 			}
 
 			//规范化目标路径
-			if(!Normalizer.TryNormalize(context.Options.GetValue<string>(OUTPUT_OPTION), variables, out var output))
+			if(!Normalizer.TryNormalize(context.Options.GetValue<string>(OUTPUT_OPTION, null), variables, out var output))
 				return null;
 
 			if(!string.IsNullOrEmpty(output) && IsFile(output, out var filename))
@@ -126,6 +129,15 @@ partial class Packager
 			if(exclusions == null)
 				return null;
 
+			//覆盖已有包之前先解析全部输入路径
+			var entries = new string[context.Arguments.Count];
+
+			for(int i = 0; i < entries.Length; i++)
+			{
+				if(!Normalizer.TryNormalize(context.Arguments[i], variables, out entries[i]))
+					return null;
+			}
+
 			//输出打包中的信息
 			Terminal.WriteLine(CommandOutletColor.DarkCyan, Properties.Resources.Packing_Message);
 			Terminal.WriteLine();
@@ -138,7 +150,7 @@ partial class Packager
 			}
 
 			//生成发布包文件
-			GeneratePackage(source, output, context.Arguments, variables, exclusions);
+			GeneratePackage(source, output, entries, exclusions);
 			//生成发布元文件
 			GenerateRelease(name, edition, version, platform, architecture, output, context.Options, variables);
 
@@ -181,13 +193,13 @@ partial class Packager
 			return !string.IsNullOrEmpty(name) && name != "." && name != "..";
 		}
 
-		static void GeneratePackage(string source, string output, IReadOnlyCollection<string> entries, IDictionary<string, string> variables, PackageExclusions exclusions)
+		static void GeneratePackage(string source, string output, string[] entries, PackageExclusions exclusions)
 		{
-			Predicate<string> excluded = path => IsGeneratedFile(path, output) || exclusions != null && exclusions.Contains(path);
+			Predicate<string> excluded = path => IsGeneratedFile(path, output) || exclusions.Contains(path);
 
-			if(entries == null || entries.Count == 0)
+			if(entries.Length == 0)
 			{
-				if(exclusions == null || exclusions.IsEmpty)
+				if(exclusions.IsEmpty && !IsInsideSource(source, output))
 					ZipFile.CreateFromDirectory(source, output);
 				else
 				{
@@ -203,11 +215,8 @@ partial class Packager
 
 			using var packager = new Packager(output);
 
-			foreach(var entry in entries)
+			foreach(var text in entries)
 			{
-				if(!Normalizer.TryNormalize(entry, variables, out var text))
-					continue;
-
 				var index = text.LastIndexOf(':');
 
 				//处理 Windows 平台绝对路径中含盘符的情况
@@ -223,6 +232,12 @@ partial class Packager
 
 			//输出文件生成成功信息
 			Terminal.WriteLine(CommandOutletColor.DarkGreen, string.Format(Properties.Resources.PackageGeneratedSuccessfully_Message, output));
+
+			static bool IsInsideSource(string source, string output)
+			{
+				var path = Path.GetRelativePath(source, output);
+				return !Path.IsPathRooted(path) && !path.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+			}
 
 			static bool IsGeneratedFile(string path, string output)
 			{

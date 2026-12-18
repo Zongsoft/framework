@@ -66,6 +66,8 @@ public partial class Packager : IDisposable
 					.Trim(Path.AltDirectorySeparatorChar);
 		}
 
+		entryName = entryName.Replace(Path.DirectorySeparatorChar, '/');
+
 		if(_entries.TryGetValue(entryName, out var entry))
 		{
 			Terminals.Terminal.WriteLine(Components.CommandOutletColor.Cyan, string.Format(Properties.Resources.PackingConflict_Message, source, entry, entryName));

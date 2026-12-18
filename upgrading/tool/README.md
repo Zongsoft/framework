@@ -29,7 +29,11 @@ dotnet-upgrade publish [options] <package-file...>
 
 -----
 
+Commands return zero on success and a nonzero exit code for invalid arguments or execution failures. When `checksum` or `publish` encounters a missing ZIP or manifest, it continues with the remaining inputs and returns a nonzero exit code.
+
 ## Pack
+
+Omit `--edition` or pass `--edition:` for the default edition. The source defaults to the current directory. Without `--output`, the tool writes the ZIP and matching `.manifest` to the source directory. Packing the entire directory excludes both output files. ZIP entries use `/` so that packages built on Windows retain their directory structure when extracted on Linux.
 
 ### Command Options
 
