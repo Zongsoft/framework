@@ -182,7 +182,7 @@ SQL Server、PostgreSQL、ClickHouse 和 DuckDB 导入器各自在驱动内管�
 
 只在本连接的提供程序调用处判定失效，包括已绑定会话主连接的命令准备、执行命令、访问 `HasRows`、读取、切换结果集和关闭读取器。标量通过读取器取得首行首列，关闭前显式遍历剩余结果，避免转换失败时丢失后续语句错误。释放资源时传入的业务异常不参与判定，外部连接和独立租约的故障不影响会话事务。
 
-MySQL 驱动按 InnoDB 默认配置识别 `1213` 和 `1206`，保留 `1205` 的语句级超时语义。仅执行引擎命令时无需发送探测请求。原生租约在借出前设置保存点，复用或提交前以 `RELEASE SAVEPOINT` 核实事务连续性。再次借出或仍有借用者时，驱动通过 `Func<DbTransaction, string, ValueTask>` 在一次请求中依次释放和重建保存点。未登记此操作的驱动分开执行。提交始终单独执行。保存点操作发出后等待其完成，在登记借用者之前重新检查取消。保存点缺失或检查失败会阻止后续借用和提交，沿用提交前失败的回滚与状态规则。显式或隐式回滚均不验证保存点。原生连接内的操作限制见 [MySQL 驱动说明](drivers/mysql/README.zh-Hans.md)。`DeadlockTest`、`ImportLeaseTest` 和 `ReturningLeaseTest` 使用真实 MySqlConnector 与本机协议回环，覆盖并发提交、提前处置读取器、导入和返回值操作的原生租约。交付验证应使用配套的 Core、Data 与 MySQL 驱动候选包。
+MySQL 驱动按 InnoDB 默认配置识别 `1213` 和 `1206`，保留 `1205` 的语句级超时语义。仅执行引擎命令时无需发送探测请求。原生租约在借出前设置保存点，复用或提交前以 `RELEASE SAVEPOINT` 核实事务连续性。再次借出或仍有借用者时，驱动通过 `Func<DbTransaction, string, ValueTask>` 在一次请求中依次释放和重建保存点。未登记此操作的驱动分开执行。提交始终单独执行。保存点操作发出后等待其完成，在登记借用者之前重新检查取消。保存点缺失或检查失败会阻止后续借用和提交，沿用提交前失败的回滚与状态规则。显式或隐式回滚均不验证保存点。原生连接内的操作限制见 [MySQL 驱动说明](drivers/mysql/README.zh-Hans.md)。`DeadlockTest`、`ImportLeaseTest` 和 `ReturningLeaseTest` 使用真实 MySqlConnector 与本机协议回环，覆盖并发提交、提前处置读取器、导入和返回值操作的原生租约。交付验证时，核对实际加载的 Core、Data 与 MySQL 驱动程序集是否与各自的 Release 包一致。
 
 PostgreSQL 失败事务的 COMMIT 可返回 ROLLBACK 标签。Npgsql 10.0.3 的 CommitAsync 可能正常返回。PostgreSqlDriver 通过原连接和事务执行一次 `SELECT 1`，每次实际提交增加一次往返。失败事务会返回 25P02，回退至保存点后已恢复的事务可以继续提交。连接的 Open 状态和历史语句异常均不能代替提交前验证。真实数据库回归入口为 PostgreSql.Tests 的 CommitValidationTest。
 
@@ -294,7 +294,7 @@ DataExecuteExecutor 对非标量命令以 ResultType 为 null 表示非查询。
 
 每个驱动独立与 Core、Data 组成一组。按目标框架检查实际包标识与版本、Data 对 Core 及驱动对 Core、Data 的直接依赖。每项依赖必须包含编译和运行时资产，版本范围不可浮动，并以引用项目 `VersionOverride` 指定的版本为包含式下限。测试宿主和第三方依赖来自对应的 Debug 输出。在隔离目录中核对实际加载的程序集路径与包内 DLL 的 SHA-256。运行 DuckDB 和 PostgreSQL 的 `LoadedPackageAssembliesMatch` 时，通过 `ZONGSOFT_DATA_TEST_PACKAGE_HASHES` 按 Core、Data、驱动的顺序传入三个大写十六进制哈希，以逗号分隔。测试跳过、缺少关键用例或哈希不符均视为失败。
 
-交付时使用 Release 配置，按依赖顺序生成候选包。Data 和 Web 各自声明 Core 的最低兼容版本，各驱动独立声明 Core 和 Data 的最低兼容版本。用隔离缓存验证声明的下限。依赖同批候选版本时，从本地候选包源还原并核对包哈希。Data、各驱动、Web 和 Plugins.Web 的 Debug 配置引用本地程序集，仅用于编译和测试，不生成 NuGet 包。
+按依赖顺序生成 Release 包，在独立的空包缓存中验证各项目声明的依赖下限。验证本地构建产物时，核对还原包与原包的 SHA-256。Data、各驱动、Web 和 Plugins.Web 的 Debug 配置引用本地程序集，仅用于编译和测试，不生成 NuGet 包。
 
 Core 必须提供 `IDataExecuteOptions.Strict` 及其实现，Data 必须在提交前调用驱动登记的验证器。已分发的包应保持内容不变，契约变化时使用新版本并调整受影响项目的依赖下限。
 

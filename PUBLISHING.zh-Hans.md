@@ -75,9 +75,9 @@
 
 ### 事务相关包的配套检查
 
-1. 先生成 Core 8.8.0，再生成 Data 8.3.0 和 Web 8.3.0。基于 Core 和 Data 生成[配套驱动](Zongsoft.Data/README.zh-Hans.md)。Plugins.Web 8.2.0 还需要 Web 8.3.0 和 Plugins 8.2.0。
-2. 每轮验证使用空的包缓存目录，核对 `net10.0`、`net11.0` 的依赖组和程序集、双语 README、符号包及适用的插件文件。比较还原包与候选包的 SHA-256。
-3. 用只直接引用 Plugins.Web 和 Data 的消费项目确认传递解析出配套的 Web 和 Core。在两个目标框架验证 Discussions 和 Discussions.Web 1.1.0。在 .NET 11 下以包引用模式验证 Hosting，使用精确版本的 Core、Data 及 SQLite 4.2.0 候选包验证 Reporting。共享基础程序集由宿主统一提供。
+1. 按项目声明的依赖顺序生成 Release 包。例如，先生成 Core，再生成 Data 和 Web。生成[数据库驱动](Zongsoft.Data/README.zh-Hans.md)前核对 Core 和 Data，生成 Plugins.Web 前核对 Core、Web 和 Plugins。
+2. 每轮验证使用独立的空包缓存。按目标框架核对依赖组和程序集，检查双语 README、符号包及适用的插件文件。验证本地构建产物时，比较还原的 `.nupkg` 与本地原包的 SHA-256。
+3. 用仅直接引用 Plugins.Web 和 Data 的项目验证 Web 和 Core 的传递依赖。根据改动范围选择下游项目。在 .NET 10 和 .NET 11 下验证 Discussions 及其 Web 插件。在 .NET 11 下以 NuGet 引用模式构建 Hosting，运行 Reporting 回归测试。核对实际解析的版本，确认共享基础程序集由宿主统一提供。
 
 ### Zongsoft.Data 本地 Cake 命令
 

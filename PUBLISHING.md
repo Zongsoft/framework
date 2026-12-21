@@ -75,9 +75,9 @@ When a project depends on another package being released in the same batch, publ
 
 ### Checking the transaction packages together
 
-1. Build Core 8.8.0 first, then Data 8.3.0 and Web 8.3.0. Build the [matching drivers](Zongsoft.Data/README.md) against Core and Data. Plugins.Web 8.2.0 also requires Web 8.3.0 and Plugins 8.2.0.
-2. Use an empty package directory for each verification run. Check the dependency groups and assemblies for `net10.0` and `net11.0`, both READMEs, the symbol packages and the applicable plugin files. Compare the SHA-256 hashes of restored packages with the candidates.
-3. Restore a consumer that directly references only Plugins.Web and Data. Check that it resolves compatible Web and Core versions. Verify Discussions and Discussions.Web 1.1.0 on both targets. On .NET 11, use Hosting in package mode and check Reporting against the exact Core, Data and SQLite 4.2.0 candidates. Keep the shared framework assemblies in the host.
+1. Build Release packages in dependency order. For example, build Core before Data and Web. Check Core and Data before building the [database drivers](Zongsoft.Data/README.md), and Core, Web, and Plugins before building Plugins.Web.
+2. Use a separate, empty package cache for each verification run. Check the dependency groups and assemblies for each target framework, both READMEs, symbol packages, and any plugin files. When testing local builds, compare the SHA-256 hash of each restored `.nupkg` with that of the original local package.
+3. Verify that a project referencing only Plugins.Web and Data resolves Web and Core transitively. For downstream checks, select the projects affected by the change. Test Discussions and its Web plugin on .NET 10 and .NET 11. On .NET 11, build Hosting with NuGet references and run the Reporting regression suite. Check the resolved versions and verify that the host supplies the shared framework assemblies.
 
 ### Local Cake commands for Zongsoft.Data
 
