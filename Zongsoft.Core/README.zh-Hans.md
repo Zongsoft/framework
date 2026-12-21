@@ -116,6 +116,28 @@ var sorting = Zongsoft.Data.Sorting.Parse("-CreatedTime".AsSpan());
 
 `Range<T>` 和 `Sorting` 的 `Parse` 对空引用或空文本抛出 `ArgumentNullException`。`Mixture<T>.Parse` 对空引用抛出 `ArgumentNullException`，对空文本或非法文本抛出 `FormatException`。这些输入使相应 `TryParse` 返回 `false` 并输出默认值。
 
+## 压缩与解压
+
+`Zongsoft.IO.Compression.Compressor` 支持 Brotli（别名 `br`）、GZip、ZLib 和 Deflate。算法名称忽略大小写和首尾空白。数组操作和向流压缩时，省略算法或传入 `null`、空字符串会使用 Brotli。压缩级别默认为 `CompressionLevel.Optimal`。
+
+`Compressor.Options` 使用 `算法名:起压字节数` 格式。默认值、空白文本和 `none` 禁用压缩。阈值为零时，任何非空输入都达到起压条件。解析只检查语法，用 `IsSupported(name)` 检查数组和流操作，用 `IsSupported(name, blocked: true)` 检查整块操作。发送消息时，`MessageEnqueueOptions.Compression` 使用相同文本格式的 `MessageCompression`。
+
+```csharp
+var options = Compressor.Options.Parse("br:4096");
+
+if(options.CanCompress(data.Length) && Compressor.IsSupported(options.Name, blocked: true))
+{
+	var status = Compressor.Compress(options.Name, data, buffer, out int written);
+
+	if(status == OperationStatus.Done)
+		output.Write(buffer.AsSpan(0, written));
+}
+```
+
+示例中的 `data` 和 `buffer` 是互不重叠的字节数组。带 `out written` 的整块重载仅支持 Brotli，压缩时不接受 `NoCompression`。解压只接受一个完整编码单元，拒绝尾随数据和拼接。仅在返回 `OperationStatus.Done` 时使用输出前缀，有预期原长时还需核对 `written`。其余状态下 `written` 为零。
+
+写流方法返回本次写入的字节数，保持调用者的流打开。成功时可定位目标恢复到原位置，保留未覆盖的尾部，不可定位目标只向前写。`Decompress(name, source, destination, maximumLength)` 要求明确指定算法、不同的源流和目标流以及非负的输出上限。超限抛出 `InvalidDataException`，已写入的数据不会回滚。解码器可能预读，请预先限定源流范围。
+
 ## 密码哈希
 
 [`Password`](src/Security/Password.cs) 使用 PBKDF2，默认哈希算法为 SHA256。`Factor` 的范围为 `0～255`，默认值为 `10`。因子为零时关闭额外迭代，仅执行一次 PBKDF2；正值对应 `Factor × 65,535` 次迭代。默认因子 `10` 对应 655,350 次，因子 `127` 对应 8,322,945 次。实际耗时取决于硬件、哈希算法和负载。

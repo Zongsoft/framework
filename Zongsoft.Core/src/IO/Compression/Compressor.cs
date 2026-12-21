@@ -20,19 +20,9 @@ using System.IO.Compression;
 
 namespace Zongsoft.IO.Compression;
 
-public static class Compressor
+/// <summary>提供数组、流和整块数据的压缩与解压操作。</summary>
+public static partial class Compressor
 {
-	#region 静态方法
-	/// <summary>确定指定名称的压缩算法是否受支持。</summary>
-	/// <param name="name">指定的压缩算法名称。</param>
-	/// <returns>如果指定算法受支持则返回真，否则返回假。</returns>
-	public static bool IsSupported(string name) => name?.Trim().ToLowerInvariant() switch
-	{
-		"br" or "brotli" or "gzip" or "zlib" or "deflate" => true,
-		_ => false,
-	};
-	#endregion
-
 	#region 常量定义
 	public const string Brotli = nameof(Brotli);
 	public const string GZip = nameof(GZip);
@@ -41,6 +31,16 @@ public static class Compressor
 	#endregion
 
 	#region 公共方法
+	/// <summary>确定指定的压缩算法是否支持所需的操作。</summary>
+	/// <param name="name">指定的压缩算法名称。</param>
+	/// <param name="blocked">是否检查整块压缩和解压能力。默认为假，检查数组和流操作。</param>
+	/// <returns>如果指定算法支持所需操作则返回真，否则返回假。</returns>
+	public static bool IsSupported(string name, bool blocked = false)
+	{
+		var algorithm = GetAlgorithm(name);
+		return blocked ? algorithm == Brotli : algorithm != null;
+	}
+
 	public static byte[] Compress(byte[] data, CompressionLevel level = CompressionLevel.Optimal) => Compress(null, data, level);
 	public static byte[] Compress(string compressor, byte[] data, CompressionLevel level = CompressionLevel.Optimal)
 	{
@@ -48,27 +48,12 @@ public static class Compressor
 			return data;
 
 		using var destination = new MemoryStream();
-		var count = Compress(compressor, data, destination, level);
-		return count > 0 ? destination.ToArray() : [];
+		Encode(compressor, data, destination, level);
+		return destination.ToArray();
 	}
 
 	public static long Compress(byte[] data, Stream destination, CompressionLevel level = CompressionLevel.Optimal) => Compress(null, data, destination, level);
-	public static long Compress(string compressor, byte[] data, Stream destination, CompressionLevel level = CompressionLevel.Optimal)
-	{
-		if(destination == null)
-			throw new ArgumentNullException(nameof(destination));
-
-		if(data == null || data.Length == 0)
-			return 0;
-
-		var position = Math.Max(destination.Position, 0);
-		using var source = new MemoryStream(data);
-		using var compression = CreateCompressor(compressor, destination, level);
-		source.CopyTo(compression);
-		compression.Close();
-		destination.Seek(position, SeekOrigin.Begin);
-		return destination.Length - position;
-	}
+	public static long Compress(string compressor, byte[] data, Stream destination, CompressionLevel level = CompressionLevel.Optimal) => Compress(compressor, data.AsSpan(), destination, level);
 
 	public static byte[] Decompress(byte[] data) => Decompress(null, data);
 	public static byte[] Decompress(string compressor, byte[] data)
@@ -76,58 +61,44 @@ public static class Compressor
 		if(data == null || data.Length == 0)
 			return data;
 
+		using var source = new MemoryStream(data, false);
 		using var destination = new MemoryStream();
-		var count = Decompress(compressor, data, destination);
-		return count > 0 ? destination.ToArray() : [];
+		using(var decoder = CreateDecompressor(string.IsNullOrEmpty(compressor) ? Brotli : compressor, source))
+			Copy(decoder, destination, long.MaxValue);
+
+		return destination.ToArray();
 	}
 
 	public static long Decompress(byte[] data, Stream destination) => Decompress(null, data, destination);
 	public static long Decompress(string compressor, byte[] data, Stream destination)
 	{
-		if(destination == null)
-			throw new ArgumentNullException(nameof(destination));
+		ArgumentNullException.ThrowIfNull(destination);
 
 		if(data == null || data.Length == 0)
 			return 0;
 
-		var position = Math.Max(destination.Position, 0);
-		using var source = new MemoryStream(data);
-		using var compression = CreateDecompressor(compressor, source);
-		compression.CopyTo(destination);
-		destination.Seek(position, SeekOrigin.Begin);
-		return destination.Length - position;
+		using var source = new MemoryStream(data, false);
+		return Decompress(string.IsNullOrEmpty(compressor) ? Brotli : compressor, source, destination, long.MaxValue);
 	}
 	#endregion
 
 	#region 私有方法
-	private static Stream CreateCompressor(string name, Stream destination, CompressionLevel level = CompressionLevel.Optimal)
+	private static string GetAlgorithm(string name)
 	{
-		if(string.IsNullOrEmpty(name))
-			return new BrotliStream(destination, level, true);
+		var text = name.AsSpan().Trim();
 
-		return name.ToLowerInvariant() switch
-		{
-			"br" or "brotli" => new BrotliStream(destination, level, true),
-			"gzip" => new GZipStream(destination, level, true),
-			"zlib" => new ZLibStream(destination, level, true),
-			"deflate" => new DeflateStream(destination, level, true),
-			_ => throw Common.OperationException.Unsupported(string.Format(Properties.Resources.Compressor_Undefined_Message, name)),
-		};
+		if(text.Equals("br", StringComparison.OrdinalIgnoreCase) || text.Equals(Brotli, StringComparison.OrdinalIgnoreCase))
+			return Brotli;
+		if(text.Equals(GZip, StringComparison.OrdinalIgnoreCase))
+			return GZip;
+		if(text.Equals(ZLib, StringComparison.OrdinalIgnoreCase))
+			return ZLib;
+		if(text.Equals(Deflate, StringComparison.OrdinalIgnoreCase))
+			return Deflate;
+
+		return null;
 	}
 
-	private static Stream CreateDecompressor(string name, Stream source)
-	{
-		if(string.IsNullOrEmpty(name))
-			return new BrotliStream(source, CompressionMode.Decompress);
-
-		return name.ToLowerInvariant() switch
-		{
-			"br" or "brotli" => new BrotliStream(source, CompressionMode.Decompress),
-			"gzip" => new GZipStream(source, CompressionMode.Decompress),
-			"zlib" => new ZLibStream(source, CompressionMode.Decompress),
-			"deflate" => new DeflateStream(source, CompressionMode.Decompress),
-			_ => throw Common.OperationException.Unsupported(string.Format(Properties.Resources.Compressor_Undefined_Message, name)),
-		};
-	}
+	private static Common.OperationException Unsupported(string name) => Common.OperationException.Unsupported(string.Format(Properties.Resources.Compressor_Undefined_Message, name));
 	#endregion
 }

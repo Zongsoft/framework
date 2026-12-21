@@ -443,7 +443,22 @@
 		<value>{0}: The specified '{1}' message queue is not defined.</value>
 	</data>
   <data name="Compressor.Undefined.Message" xml:space="preserve">
-		<value>The specified '{0}' message compression algorithm is not supported.</value>
+		<value>The compression algorithm '{0}' is not supported.</value>
+	</data>
+  <data name="Compressor.BlockUnsupported.Message" xml:space="preserve">
+		<value>The compression algorithm '{0}' does not support single-block operations.</value>
+	</data>
+  <data name="Compressor.InvalidName.Message" xml:space="preserve">
+		<value>The compression algorithm name cannot contain a colon.</value>
+	</data>
+  <data name="Compressor.Overlap.Message" xml:space="preserve">
+		<value>The source and destination buffers must not overlap.</value>
+	</data>
+  <data name="Compressor.SameStream.Message" xml:space="preserve">
+		<value>The source and destination must be different streams.</value>
+	</data>
+  <data name="Compressor.LengthExceeded.Message" xml:space="preserve">
+		<value>The decompressed data exceeds the limit of {0} bytes.</value>
 	</data>
   <data name="ErrorOccurred.Message" xml:space="preserve">
 		<value>An error occurred.</value>

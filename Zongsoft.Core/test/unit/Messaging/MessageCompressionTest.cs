@@ -1,7 +1,10 @@
 using System;
 using System.Text;
 
+using Microsoft.Extensions.Configuration;
+
 using Zongsoft.Common;
+using Zongsoft.Configuration;
 
 namespace Zongsoft.Messaging.Tests;
 
@@ -100,6 +103,37 @@ public class MessageCompressionTest
 		var exception = Assert.Throws<OperationException>(() => compression.Compress([1, 2, 3]));
 
 		Assert.Equal(nameof(OperationException.Unsupported), exception.Reason);
+	}
+
+	[Fact]
+	public void CompressionConfigurationBindsToBothTypes()
+	{
+		using var configuration = new ConfigurationManager();
+		configuration["Enqueue:Compression"] = " BR : 0008 ";
+		var options = new MessageEnqueueOptions();
+		Configuration.ConfigurationBinder.Bind(configuration, "Enqueue", options);
+
+		Assert.True(Common.Convert.TryConvertValue<MessageCompression>("BR:8", out var message));
+		Assert.Equal(message, options.Compression);
+		Assert.Equal("BR", options.Compression.Name);
+		Assert.Equal(8, options.Compression.Value);
+		Assert.Equal("BR:8", configuration.GetOption<IO.Compression.Compressor.Options>("/Enqueue/Compression").ToString());
+		Assert.Equal("custom:name", new MessageCompression(" custom:name ", 1).Name);
+	}
+
+	[Fact]
+	public void DirectCompressionUsesOnlyTheSliceAndBypassesThreshold()
+	{
+		byte[] data = [0, 1, 2, 3, 4];
+		var compression = new MessageCompression("br", 4096);
+		Assert.False(compression.CanCompress(3));
+		Assert.Empty(compression.Compress([]));
+		var payload = compression.Compress(data.AsSpan(1, 3));
+		var fallback = default(MessageCompression).Compress(data.AsSpan(1, 3));
+		data.AsSpan().Clear();
+
+		Assert.Equal([1, 2, 3], MessageCompression.Decompress("Brotli", payload));
+		Assert.Equal([1, 2, 3], IO.Compression.Compressor.Decompress("br", fallback));
 	}
 
 	private static T Parse<T>(string text) where T : IParsable<T> => T.Parse(text, null);

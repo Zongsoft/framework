@@ -437,7 +437,22 @@
 		<value>{0}：未定义指定的“{1}”消息队列。</value>
 	</data>
   <data name="Compressor.Undefined.Message" xml:space="preserve">
-		<value>不支持指定的“{0}”消息压缩算法。</value>
+		<value>不支持指定的“{0}”压缩算法。</value>
+	</data>
+  <data name="Compressor.BlockUnsupported.Message" xml:space="preserve">
+		<value>压缩算法“{0}”不支持整块操作。</value>
+	</data>
+  <data name="Compressor.InvalidName.Message" xml:space="preserve">
+		<value>压缩算法名称不能包含冒号。</value>
+	</data>
+  <data name="Compressor.Overlap.Message" xml:space="preserve">
+		<value>源缓冲区和目标缓冲区不能重叠。</value>
+	</data>
+  <data name="Compressor.SameStream.Message" xml:space="preserve">
+		<value>源流和目标流不能是同一个实例。</value>
+	</data>
+  <data name="Compressor.LengthExceeded.Message" xml:space="preserve">
+		<value>解压后的数据超出 {0} 字节的上限。</value>
 	</data>
   <data name="ErrorOccurred.Message" xml:space="preserve">
 		<value>发生错误。</value>

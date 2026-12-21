@@ -15,6 +15,7 @@
  */
 
 using System;
+using System.IO;
 using System.Globalization;
 
 namespace Zongsoft.Messaging;
@@ -69,7 +70,15 @@ public readonly struct MessageCompression : IEquatable<MessageCompression>, IPar
 	/// <param name="data">指定要压缩的消息负载。</param>
 	/// <returns>返回压缩后的消息负载。</returns>
 	/// <exception cref="Common.OperationException">指定的压缩算法不受支持。</exception>
-	public byte[] Compress(ReadOnlySpan<byte> data) => IO.Compression.Compressor.Compress(_name, data.ToArray());
+	public byte[] Compress(ReadOnlySpan<byte> data)
+	{
+		if(data.IsEmpty)
+			return [];
+
+		using var destination = new MemoryStream();
+		IO.Compression.Compressor.Compress(_name, data, destination);
+		return destination.ToArray();
+	}
 
 	/// <summary>使用指定算法解压消息负载。</summary>
 	/// <param name="name">指定的压缩算法名称。</param>
@@ -84,38 +93,23 @@ public readonly struct MessageCompression : IEquatable<MessageCompression>, IPar
 	/// <param name="text">指定格式为“算法名称:字节数阈值”的文本。</param>
 	/// <returns>返回解析成功的压缩设置；空文本返回默认值。</returns>
 	/// <exception cref="FormatException"><paramref name="text"/> 不是有效格式。</exception>
-	public static MessageCompression Parse(ReadOnlySpan<char> text) => TryParse(text, out var result) ? result : throw new FormatException();
+	public static MessageCompression Parse(ReadOnlySpan<char> text) => TryParse(text, out var result) ? result : throw new FormatException(Properties.Resources.InvalidFormat_Message);
 
 	/// <summary>尝试解析指定的压缩设置文本。</summary>
 	/// <param name="text">指定格式为“算法名称:字节数阈值”的文本。</param>
 	/// <param name="result">输出解析成功的压缩设置。</param>
 	/// <returns>如果解析成功则为真，否则为假。</returns>
+	public static bool TryParse(string text, out MessageCompression result) => TryParse(text.AsSpan(), out result);
+
+	/// <summary>尝试解析压缩设置文本，失败时输出默认值。</summary>
+	/// <param name="text">指定的压缩设置文本。</param>
+	/// <param name="result">输出解析得到的压缩设置。</param>
+	/// <returns>如果解析成功则返回真，否则返回假。</returns>
 	public static bool TryParse(ReadOnlySpan<char> text, out MessageCompression result)
 	{
-		text = text.Trim();
-		if(text.IsEmpty || text.Equals("none", StringComparison.OrdinalIgnoreCase))
-		{
-			result = default;
-			return true;
-		}
-
-		var separator = text.IndexOf(':');
-		if(separator <= 0 || separator == text.Length - 1 || text[(separator + 1)..].IndexOf(':') >= 0 ||
-		   !int.TryParse(text[(separator + 1)..].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var threshold) || threshold < 0)
-		{
-			result = default;
-			return false;
-		}
-
-		var name = text[..separator].Trim();
-		if(name.IsEmpty)
-		{
-			result = default;
-			return false;
-		}
-
-		result = new MessageCompression(name.ToString(), threshold);
-		return true;
+		var success = IO.Compression.Compressor.Options.TryParse(text, out var options);
+		result = options.IsEmpty ? default : new MessageCompression(options.Name, options.Threshold);
+		return success;
 	}
 
 	static MessageCompression IParsable<MessageCompression>.Parse(string text, IFormatProvider provider) => Parse(text);

@@ -116,6 +116,28 @@ The framework JSON serializer uses the same string parsing rules for `Mixture<T>
 
 `Range<T>.Parse` and `Sorting.Parse` throw `ArgumentNullException` for null or empty text. `Mixture<T>.Parse` throws `ArgumentNullException` for null text and `FormatException` for empty or invalid text. The corresponding `TryParse` methods return `false` with a default result for these inputs.
 
+## Compression
+
+`Zongsoft.IO.Compression.Compressor` supports Brotli (also `br`), GZip, ZLib, and Deflate. Names are case-insensitive and ignore surrounding whitespace. Array operations and compression to a stream default to Brotli when the name is omitted, null, or empty. The default compression level is `CompressionLevel.Optimal`.
+
+`Compressor.Options` accepts `algorithm:threshold` with the threshold in bytes. The default value, blank text, and `none` disable compression. A zero threshold allows any nonempty input. Parsing checks syntax only. Use `IsSupported(name)` for arrays and streams or `IsSupported(name, blocked: true)` for block operations. For messaging, `MessageEnqueueOptions.Compression` takes a `MessageCompression` value with the same text format.
+
+```csharp
+var options = Compressor.Options.Parse("br:4096");
+
+if(options.CanCompress(data.Length) && Compressor.IsSupported(options.Name, blocked: true))
+{
+	var status = Compressor.Compress(options.Name, data, buffer, out int written);
+
+	if(status == OperationStatus.Done)
+		output.Write(buffer.AsSpan(0, written));
+}
+```
+
+Here `data` and `buffer` are non-overlapping byte arrays. The block overloads with `out written` support only Brotli and reject `NoCompression` when encoding. Decoding requires one complete unit and rejects trailing bytes and concatenated units. Use the output prefix only on `OperationStatus.Done` and check `written` against the expected original length if known. All other statuses set `written` to zero.
+
+Stream operations return the bytes written and leave caller-owned streams open. On success, seekable destinations return to their starting position and retain any untouched suffix. Non-seekable destinations only advance. `Decompress(name, source, destination, maximumLength)` requires an explicit algorithm, separate streams, and a nonnegative output limit. Exceeding the limit throws `InvalidDataException` and leaves any previous writes in place. Bound the input stream before decoding because the decoder may read ahead.
+
 ## Password Hashing
 
 [`Password`](src/Security/Password.cs) uses PBKDF2 with SHA256 by default. Its `Factor` ranges from `0` to `255` and defaults to `10`. Zero disables additional iterations by performing PBKDF2 once; positive factors map to `Factor × 65,535` iterations. The default factor `10` means 655,350 iterations; factor `127` means 8,322,945 iterations. Execution time depends on the hardware, hash algorithm, and load.
