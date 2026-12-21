@@ -64,16 +64,26 @@ partial class DataAccessBase
 		//创建数据访问上下文对象
 		using var context = this.CreateImportContext(name, data, members, options);
 
-		//处理数据访问操作前的回调
-		if(importing != null && await importing(context, cancellation))
-			return context.Count;
+		bool interrupted;
 
-		//激发“Importing”事件，如果被中断则返回
-		if(await this.OnImportingAsync(context, cancellation))
-			return context.Count;
+		try
+		{
+			interrupted = (importing != null && await importing(context, cancellation)) || await this.OnImportingAsync(context, cancellation);
 
-		//调用数据访问过滤器前事件
-		await this.OnFilteringAsync(context, cancellation);
+			if(!interrupted)
+				await this.OnFilteringAsync(context, cancellation);
+		}
+		catch(Exception cause)
+		{
+			await ReleaseAsync(context, cause);
+			throw;
+		}
+
+		if(interrupted)
+		{
+			await ReleaseAsync(context);
+			return context.Count;
+		}
 
 		//执行数据导入操作
 		await this.OnImportAsync(context, cancellation);

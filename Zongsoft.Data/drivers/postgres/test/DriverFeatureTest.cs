@@ -9,6 +9,15 @@ namespace Zongsoft.Data.PostgreSql.Tests;
 
 public class DriverFeatureTest() : Zongsoft.Data.Tests.DriverFeatureTestBase(PostgreSqlDriver.Instance, true, false)
 {
+	[Fact]
+	public void LoadedPackageAssembliesMatch() => AssertPackageAssemblies<PostgreSqlDriver>();
+
+	[Fact]
+	public void DriverRegistersCommitValidation()
+	{
+		Assert.NotNull(PostgreSqlDriver.Instance.Features.Get<Zongsoft.Common.IValidator<System.Data.Common.DbTransaction>>());
+	}
+
 	[Theory]
 	[InlineData("中文")]
 	[InlineData("Title")]

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Collections.Generic;
 
 using Zongsoft.Data.Common;
+using Zongsoft.Data.Features;
 using Zongsoft.Data.Metadata;
 
 namespace Zongsoft.Data.MsSql.Tests;
@@ -14,6 +15,30 @@ namespace Zongsoft.Data.MsSql.Tests;
 public class ImporterTest
 {
 	private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(5);
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task IndependentImportBorrowsBeforeReadingInputAsync(bool direct)
+	{
+		await using var accessor = new DataAccess($"Import{Guid.NewGuid():N}");
+		var multiplexer = new Multiplexer();
+		((DataProvider)accessor.Provider).Multiplexer = multiplexer;
+		multiplexer.GetSource(null).Features.Set<ITransactionFeature>(new TransactionFeature(suppressed: true));
+		await Zongsoft.Data.Tests.ImportFailure.VerifyIndependentLeaseAsync(accessor, direct);
+	}
+
+	[Theory]
+	[InlineData(true, true)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(false, false)]
+	public async Task ImportPreservesOperationAndDisposalFailuresAsync(bool failRead, bool direct)
+	{
+		await using var accessor = new DataAccess($"Import{Guid.NewGuid():N}");
+		((DataProvider)accessor.Provider).Multiplexer = new Multiplexer();
+		await Zongsoft.Data.Tests.ImportFailure.VerifyAsync(accessor, DataType.Int32, failRead, direct);
+	}
 
 	[Fact]
 	public async Task PrepareTemporalRowsBeforeOpeningConnectionAsync()
@@ -257,7 +282,7 @@ public class ImporterTest
 		public string Name { get; } = $"Importer{Guid.NewGuid():N}";
 		public string ConnectionString => throw new NotSupportedException();
 		public DataAccessMode Mode { get; set; } = DataAccessMode.All;
-		public IDataDriver Driver => throw new NotSupportedException();
+		public IDataDriver Driver => MsSqlDriver.Instance;
 		public FeatureCollection Features { get; } = new();
 		public IDictionary<string, object> Properties { get; } = new Dictionary<string, object>();
 		public ValueTask<DataTable> GetSchemaAsync(string name, bool refresh, CancellationToken cancellation = default) => throw new NotSupportedException();

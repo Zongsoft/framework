@@ -31,6 +31,8 @@
 dotnet add package Zongsoft.Web
 ```
 
+`Zongsoft.Web` 8.3.0 需要 `Zongsoft.Core` 8.8.0 或更高版本。批量删除会调用事务终结接口。请同步更新宿主加载的 Web 和 Core，插件式 Web 宿主还须使用 `Zongsoft.Plugins.Web` 8.2.0 或更高版本。
+
 ## 真实控制器：Discussions 论坛
 
 [ForumController](../../discussions/api/Controllers/ForumController.cs) 将论坛领域服务暴露为 HTTP；下面是其类声明及版主查询动作的摘录，不是新建模型或完整源文件：
@@ -41,9 +43,9 @@ public class ForumController : ServiceController<Forum, ForumService>
 {
 	[ActionName("Moderators")]
 	[HttpGet("{id}/[action]")]
-	public IEnumerable<UserProfile> GetModerators(ushort id)
+	public IAsyncEnumerable<UserProfile> GetModerators(ushort id, CancellationToken cancellation = default)
 	{
-		return this.DataService.GetModerators(id, this.Request.Headers.GetDataSchema());
+		return this.DataService.GetModeratorsAsync(id, this.Request.Headers.GetDataSchema(), cancellation);
 	}
 }
 ```
@@ -56,7 +58,7 @@ public class ForumController : ServiceController<Forum, ForumService>
 
 ## HTTP 约定
 
-标准服务写入口支持明确声明模型验证归属（需要 Zongsoft.Core 8.5.0 或更高版本）。服务验证器同时实现 `IDataServiceValidator` 和 `Zongsoft.Data.IModelValidator` 时，由服务在准备写入数据后执行模型规则；否则使用 MVC 模型验证。部分写入可通过 `ModelValidatorContext.Members` 明确指定需要验证的成员。JSON 语法、类型转换和必需请求体的绑定错误仍然有效。派生控制器可调用 `TryValidateModel(model, out result)`，或等待返回 `(IsValid, Result)` 的 `TryValidateModelAsync(model, cancellation)`。可等待版本默认同步完成检查，异步模型规则在服务写入阶段执行；检查通过表示允许进入服务调用，不表示延后的规则已执行。这些辅助方法不会关闭 Action 之前的自动验证；标准服务写入口已为请求体参数配置延后验证。
+标准服务写入口支持明确声明模型验证归属（需要 Zongsoft.Core 8.8.0 或更高版本）。服务验证器同时实现 `IDataServiceValidator` 和 `Zongsoft.Data.IModelValidator` 时，由服务在准备写入数据后执行模型规则；否则使用 MVC 模型验证。部分写入可通过 `ModelValidatorContext.Members` 明确指定需要验证的成员。JSON 语法、类型转换和必需请求体的绑定错误仍然有效。派生控制器可调用 `TryValidateModel(model, out result)`，或等待返回 `(IsValid, Result)` 的 `TryValidateModelAsync(model, cancellation)`。可等待版本默认同步完成检查，异步模型规则在服务写入阶段执行；检查通过表示允许进入服务调用，不表示延后的规则已执行。这些辅助方法不会关闭 Action 之前的自动验证；标准服务写入口已为请求体参数配置延后验证。
 
 普通 `ControllerBase` 控制器可通过 `WebUtility` 扩展方法调用 `this.TryValidateModel(model, service, out result)` 或 `this.TryValidateModelAsync(model, service, cancellation)`，显式传入实际执行写入的 `IDataService`。服务为空或其验证器未实现 `Zongsoft.Data.IModelValidator` 时回退到 MVC 验证。验证失败沿用 `ApiBehaviorOptions.InvalidModelStateResponseFactory`；关闭自动模型状态筛选器时返回 422。
 

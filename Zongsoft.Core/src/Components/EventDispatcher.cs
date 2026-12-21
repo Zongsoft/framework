@@ -26,7 +26,7 @@ namespace Zongsoft.Components;
 
 /// <summary>在调用环境允许时执行事件；拥有有界的延期工作及其生命周期。</summary>
 /// <remarks>启动后才能调度。停止时放弃尚未就绪的工作，等待已就绪的投递结束。延期数据只保存在内存中。</remarks>
-public class EventDispatcher : WorkerBase, IEventDispatcher
+public partial class EventDispatcher : WorkerBase, IEventDispatcher
 {
 	#region 成员字段
 	private Session _session;
@@ -77,6 +77,7 @@ public class EventDispatcher : WorkerBase, IEventDispatcher
 	/// <param name="executor">环境允许后执行远程投递的执行器。</param>
 	/// <param name="cancellation">取消本次等待及投递的令牌。</param>
 	/// <returns>立即执行完成或延期接收完成的任务。</returns>
+	/// <remarks>停止和释放会等待本次投递。条件、策略管线和执行器不得在回调内等待所属调度器停止或释放。</remarks>
 	public ValueTask DispatchAsync(EventContext argument, IExecutor<EventContext> executor, CancellationToken cancellation = default)
 	{
 		ArgumentNullException.ThrowIfNull(argument);
@@ -86,22 +87,25 @@ public class EventDispatcher : WorkerBase, IEventDispatcher
 		var session = Volatile.Read(ref _session) ?? throw new InvalidOperationException(Properties.Resources.EventDispatcher_Closed_Message);
 
 		//必须在原调用流捕获环境，后台工作只使用绑定后的特性。
-		var features = (_provider.GetFeatures() ?? [])
-			.Distinct<IFeature>(ReferenceEqualityComparer.Instance)
-			.ToArray();
+		var features = _provider is FeatureProvider provider ?
+			provider.Capture() :
+			(_provider.GetFeatures() ?? []).Distinct<IFeature>(ReferenceEqualityComparer.Instance).ToArray();
 
 		return session.DispatchAsync(argument, executor, features, cancellation);
 	}
 	#endregion
 
 	#region 扩展方法
-	/// <summary>通过 <see cref="IPredication"/> 求值执行条件；派生类可扩展环境能力，未知特性不能静默忽略。</summary>
+	/// <summary>取得共享条件结果或通过 <see cref="IPredication"/> 求值执行条件。</summary>
 	/// <param name="feature">已捕获的运行时特性。</param>
 	/// <param name="argument">待调度的事件上下文，其参数集同时传给条件求值方法。</param>
 	/// <param name="cancellation">条件求值的取消令牌；调度器使用 <see cref="CancellationToken.None"/>，单次事件的取消作用于结果等待。</param>
 	/// <returns>允许执行返回 <see langword="true"/>，放弃执行返回 <see langword="false"/>。</returns>
+	/// <remarks>派生类应将未完成的条件交给调度器等待，避免在产生结果的调用流中等待该条件。</remarks>
 	protected virtual ValueTask<bool> PredicateAsync(IFeature feature, EventContext argument, CancellationToken cancellation) => feature switch
 	{
+		//只有显式包装的共享条件才交给投递会话稍后等待。直接求值仍检查反向等待。
+		Feature.Condition condition => new(condition.Operation.WaitAsync(cancellation)),
 		IPredication predicate => predicate.PredicateAsync(argument, argument.Parameters, cancellation),
 		_ => throw new NotSupportedException(string.Format(Properties.Resources.EventDispatcher_FeatureUnsupported_Message, feature?.GetType())),
 	};
@@ -128,242 +132,6 @@ public class EventDispatcher : WorkerBase, IEventDispatcher
 		{
 			await session.StopAsync().ConfigureAwait(false);
 			Interlocked.CompareExchange(ref _session, null, session);
-		}
-	}
-	#endregion
-
-	#region 嵌套子类
-	private sealed class Session(EventDispatcher owner, IFeaturePipeline<EventContext> pipeline)
-	{
-		private bool _closed;
-		private readonly HashSet<Work> _works = [];
-		private readonly Dictionary<IFeature, List<Work>> _queues = new(ReferenceEqualityComparer.Instance);
-
-		public async ValueTask DispatchAsync(EventContext argument, IExecutor<EventContext> executor, IFeature[] features, CancellationToken cancellation)
-		{
-			Work work;
-
-			lock(_works)
-			{
-				if(_closed)
-					throw new InvalidOperationException(Properties.Resources.EventDispatcher_Closed_Message);
-				if(_works.Count >= owner.Capacity)
-					throw new InvalidOperationException(Properties.Resources.EventDispatcher_CapacityExceeded_Message);
-
-				var previous = features
-					.Where(_queues.ContainsKey)
-					.Select(feature => _queues[feature][^1].Finished.Task)
-					.Distinct()
-					.ToArray();
-
-				work = new Work(this, argument, executor, pipeline, features, previous, cancellation);
-				_works.Add(work);
-
-				foreach(var feature in features)
-				{
-					if(!_queues.TryGetValue(feature, out var queue))
-						_queues.Add(feature, queue = []);
-
-					queue.Add(work);
-				}
-			}
-
-			try
-			{
-				//提供者回调和负载序列化不持有会话锁。
-				await work.PrepareAsync(owner).ConfigureAwait(false);
-			}
-			catch
-			{
-				this.Release(work);
-				throw;
-			}
-
-			if(!work.Deferred)
-			{
-				await work.ExecuteAsync().ConfigureAwait(false);
-				return;
-			}
-
-			//不把原调用流的环境事务、请求服务等带入后台投递。
-			if(ExecutionContext.IsFlowSuppressed())
-				_ = Task.Run(work.ExecuteAsync);
-			else
-			{
-				using(ExecutionContext.SuppressFlow())
-					_ = Task.Run(work.ExecuteAsync);
-			}
-		}
-
-		public async Task StopAsync()
-		{
-			Work[] works;
-
-			lock(_works)
-			{
-				_closed = true;
-				works = [.. _works];
-			}
-
-			foreach(var work in works)
-				work.CancelWaiting();
-
-			await Task.WhenAll(works.Select(work => work.Finished.Task)).ConfigureAwait(false);
-		}
-
-		public void Release(Work work)
-		{
-			work.Dispose();
-
-			lock(_works)
-			{
-				foreach(var feature in work.Features)
-				{
-					var queue = _queues[feature];
-					queue.Remove(work);
-
-					if(queue.Count == 0)
-						_queues.Remove(feature);
-				}
-
-				_works.Remove(work);
-				work.Finished.TrySetResult();
-			}
-		}
-	}
-
-	private sealed class Work(Session session, EventContext argument, IExecutor<EventContext> executor, IFeaturePipeline<EventContext> pipeline, IFeature[] features, Task[] previous, CancellationToken cancellation) : IDisposable
-	{
-		private byte[] _data;
-		private Task<bool> _decision;
-		private bool _prepared, _stopping, _disposed;
-		private readonly object _sync = new();
-		private readonly List<Task<bool>> _conditions = [];
-		private readonly CancellationTokenSource _waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-
-		public IFeature[] Features => features;
-		public bool Deferred { get; private set; }
-		public TaskCompletionSource Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-		public async ValueTask PrepareAsync(EventDispatcher owner)
-		{
-			_decision = this.WaitAsync(owner);
-			_ = _decision.ContinueWith(failed =>
-				_ = failed.Exception,
-				CancellationToken.None,
-				TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-
-			lock(_sync)
-			{
-				_prepared = true;
-
-				if(_stopping)
-					this.CancelWaiting();
-			}
-
-			//只观察已完成的决定；未完成时接收快照，不能在调用流等待环境。
-			this.Deferred = !_decision.IsCompleted || (await _decision.ConfigureAwait(false) && previous.Any(task => !task.IsCompleted));
-			if(this.Deferred)
-				_data = Events.Marshaler.Marshal(argument);
-		}
-
-		public void CancelWaiting()
-		{
-			lock(_sync)
-			{
-				_stopping = true;
-
-				if(!_disposed && _prepared && _conditions.Any(task => !task.IsCompletedSuccessfully || !task.Result))
-					_waiting.Cancel();
-			}
-		}
-
-		public async Task ExecuteAsync()
-		{
-			try
-			{
-				if(!await _decision.ConfigureAwait(false))
-					return;
-
-				await Task.WhenAll(previous)
-					.WaitAsync(cancellation)
-					.ConfigureAwait(false);
-
-				cancellation.ThrowIfCancellationRequested();
-				var context = argument;
-
-				if(this.Deferred)
-				{
-					var (argumentType, value, eventParameters) = Events.Marshaler.Unmarshal(argument.Registry[argument.Name], _data);
-					context = argument.Registry.GetContext(argumentType, argument.Name, value, eventParameters);
-				}
-
-				var parameters = new Collections.Parameters();
-
-				if(pipeline == null)
-					await InvokeAsync(context, parameters, cancellation).ConfigureAwait(false);
-				else
-					await pipeline.ExecuteAsync(InvokeAsync, context, parameters, cancellation).ConfigureAwait(false);
-			}
-			catch(OperationCanceledException) when(this.Deferred && _waiting.IsCancellationRequested) { }
-			catch(Exception exception) when(this.Deferred)
-			{
-				try
-				{
-					Diagnostics.Logging.GetLogging(typeof(EventDispatcher)).Error(exception);
-				}
-				catch { /*日志后端失败不能产生未观察的后台异常。*/ }
-			}
-			finally
-			{
-				session.Release(this);
-			}
-
-			ValueTask InvokeAsync(EventContext context, Collections.Parameters parameters, CancellationToken token) =>
-				((IExecutor)executor).ExecuteAsync(new ExecutorContext<EventContext>(executor, context, parameters, features), token);
-		}
-
-		private async Task<bool> WaitAsync(EventDispatcher owner)
-		{
-			var tasks = new List<Task<bool>>(features.Length);
-			var token = _waiting.Token;
-
-			foreach(var feature in features)
-			{
-				//条件可以返回共享完成任务；取消仅作用于本次调度对结果的等待。
-				var task = owner.PredicateAsync(feature, argument, CancellationToken.None).AsTask();
-
-				//任一条件否决后，仍观察其它等待可能发生的故障。
-				_ = task.ContinueWith(failed =>
-					_ = failed.Exception,
-					CancellationToken.None,
-					TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-
-				tasks.Add(task);
-				_conditions.Add(task);
-			}
-
-			while(tasks.Count > 0)
-			{
-				var completed = await Task.WhenAny(tasks).WaitAsync(token).ConfigureAwait(false);
-
-				if(!await completed.ConfigureAwait(false))
-					return false;
-
-				tasks.Remove(completed);
-			}
-
-			return true;
-		}
-
-		public void Dispose()
-		{
-			lock(_sync)
-			{
-				_waiting.Cancel();
-				_waiting.Dispose();
-				_disposed = true;
-			}
 		}
 	}
 	#endregion

@@ -128,7 +128,7 @@ public class MsSqlUpsertStatementVisitor : UpsertStatementVisitor
 
 			foreach(var field in statement.Fields)
 			{
-				if(field.Token.Property is Metadata.IDataEntitySimplexProperty simplex && simplex.Sequence != null)
+				if(field.Token.Property is Metadata.IDataEntitySimplexProperty simplex && (simplex.Immutable || simplex.Sequence != null))
 					continue;
 
 				if(index++ == 0)

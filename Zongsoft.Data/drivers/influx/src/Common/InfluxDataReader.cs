@@ -164,6 +164,14 @@ public class InfluxDataReader : DbDataReader
 
 	public override bool Read() => throw new NotSupportedException();
 
+	// 所有批次属于同一个结果集。
+	public override Task<bool> NextResultAsync(CancellationToken cancellation)
+	{
+		ObjectDisposedException.ThrowIf(this.IsClosed, this);
+		cancellation.ThrowIfCancellationRequested();
+		return Task.FromResult(false);
+	}
+
 	/// <summary>异步读取下一行，自动跳过空批次。</summary>
 	/// <param name="cancellation">用于取消读取操作的令牌。</param>
 	/// <returns>成功读取一行则返回真，到达结果末尾则返回假。</returns>
@@ -246,7 +254,6 @@ public class InfluxDataReader : DbDataReader
 
 	public override void Close() => this.Dispose(true);
 	public override Task CloseAsync() => this.DisposeAsync().AsTask();
-	public override Task<bool> NextResultAsync(CancellationToken cancellation) => throw new NotSupportedException();
 	#endregion
 
 	#region 私有方法

@@ -23,10 +23,15 @@ description: 在 Zongsoft framework 仓库中进行修改、审查或排障前�
 ## 依赖与兼容
 
 - Core 是底层契约；先检查目标项目的 `Choose`：很多 Debug 构建通过 HintPath 引用本机 Core 输出，Release 使用 NuGet；不能把重新编译插件当成已同步宿主公共程序集。
-- 默认目标框架由 `Directory.Build.props` 定义，项目可覆盖；样例和宿主可能仅使用 net10.0。版本核对同时读取项目 Version、PackageReference 的 Version/VersionOverride、中央 PackageVersion、部署清单和 packages；Debug 的 HintPath 构建不能证明 Release 的包依赖已同步。仅调整受影响项目及其直接依赖，保留未改动项目的兼容最低版本。
+- 默认目标框架由 `Directory.Build.props` 定义，项目可覆盖。样例和宿主可能仅使用 `net10.0`。核对版本时检查项目 `Version`、`PackageReference`、中央 `PackageVersion`、部署清单和 `packages`。
+- `Zongsoft.Core`、`Zongsoft.Data`、`Zongsoft.Web`、`Zongsoft.Plugins` 和 `Zongsoft.Plugins.Web` 的最低兼容版本由引用项目的 `PackageReference` 通过 `VersionOverride` 独立声明。只调整受影响的依赖，保留现有 Debug `HintPath` 和 Release 包引用。按目标框架核对实际 Release 包的 `.nuspec` 依赖下限，在隔离缓存中还原并验证下游项目。
 - `Zongsoft.CodeAnalysis` 为集中版本管理的 NuGet 分析器包，源码与规则在 guidelines 维护；接入与检查方式详见 [代码规范检查](README.zh-Hans.md#code-analysis)。
 - `Zongsoft.Diagnostics/proto` 是外部子模块，除非任务明确要求，否则不修改上游协议内容。
 - 双语 README、资源文件和插件清单属于用户可见契约；行为变化时检查同步需要。
+
+### 事务契约的联动检查
+
+从 [Core 事务生命周期](Zongsoft.Core/SKILL.md#事务生命周期) 追踪到 [Data 会话](Zongsoft.Data/SKILL.md#会话与资源所有权) 和 [Web 宿主](Zongsoft.Plugins/SKILL.md#生命周期与-web)。变更登记或终结签名后，分别验证独立会话、环境会话、Web 批量删除及嵌套范围的外部资源处理。用[发布清单](PUBLISHING.zh-Hans.md)核对包内依赖、实际装载的程序集和插件部署清单。
 
 ## 技能路由
 

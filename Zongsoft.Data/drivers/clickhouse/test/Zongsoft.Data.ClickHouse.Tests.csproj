@@ -11,6 +11,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<Compile Include="..\..\..\test\ImportFailure.cs" Link="ImportFailure.cs" />
 		<Compile Include="..\..\..\test\TemporalTestBase.cs" Link="TemporalTestBase.cs" />
 	</ItemGroup>
 

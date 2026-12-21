@@ -32,7 +32,7 @@ description: 开发、审查、调试或测试 Zongsoft.Web 及其 OpenAPI、gRP
 - OpenAPI 和 gRPC 为可选包；主库不得引入其依赖。配置或插件变化同步 `.plugin`、`.option`、`.deploy`。
 - `.deploy` 不引用 Zongsoft.Core、Zongsoft.Web、Zongsoft.Plugins、Zongsoft.Plugins.Web；这四个基础库由宿主统一提供，编译依赖保留在项目文件中。
 
-WebUtility.Paginate 订阅 IPageable.Paginated 的可等待委托，收到分页结果后先解除订阅，再写入分页响应头，返回已完成的 ValueTask。数据库结果在分页通知完成后才输出首条记录。服务控制器的批量删除使用 await using 管理事务，并等待 CommitAsync；响应状态与事务范围保持既定约定。
+WebUtility.Paginate 订阅 IPageable.Paginated 的可等待委托，收到分页结果后先解除订阅，再写入分页响应头，返回已完成的 ValueTask。数据库结果在分页通知完成后才输出首条记录。[服务控制器](src/ServiceController.cs) 在批量删除时以 `await using` 管理同一事务，逐项等待 `OnDeleteAsync`，所有项完成后才等待 `CommitAsync(cancellation)`。中途失败时检查原异常、回滚结果和环境恢复，见 [Web 宿主回归](../Zongsoft.Plugins.Web/test/unit/TransactionTest.cs)。
 
 WebFileAccessor.Write 使用 IFile.OpenAsync 打开目标流，等待内容复制及自有目标流的异步释放后才输出 FileInfo；S3 上传在释放流时完成，不能以复制完成代替远端写入完成。表单源流仍由 ASP.NET 所有。服务控制器的上传回调返回 null 时等待异步删除刚写入的文件，清理使用 CancellationToken.None，删除失败保持既有吞错语义。
 

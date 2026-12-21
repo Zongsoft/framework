@@ -38,46 +38,85 @@ public class PostgreSqlImporter : DataImporterBase
 	/// <returns>表示异步导入操作的任务。</returns>
 	protected override async ValueTask OnImportAsync(DataImportContext context, MemberCollection members, CancellationToken cancellation = default)
 	{
-		await using var lease = await context.Session.AcquireLeaseAsync(context.Options.TransactionSuppressed, cancellation);
+		var options = context.GetFeature<DataImportOptions>() ?? throw new InvalidOperationException();
+		var acquire = context.GetFeature<Func<bool, CancellationToken, ValueTask<DataSession.ConnectionLease>>>() ?? throw new InvalidOperationException();
+		await using var lease = await acquire(options.TransactionSuppressed, cancellation);
 
-		await using var bulker = await GetBulkerAsync(
+		var bulker = await GetBulkerAsync(
 			context.Entity.GetTableName(),
 			members,
 			(NpgsqlConnection)lease.Connection,
 			cancellation);
 
-		await foreach(var item in GetRecordsAsync(context).WithCancellation(cancellation).ConfigureAwait(false))
+		try
 		{
-			var target = item;
-			if(target is null)
-				continue;
-
-			await bulker.StartRowAsync(cancellation).ConfigureAwait(false);
-
-			for(int i = 0; i < members.Count; i++)
-			{
-				if(members[i].Property.IsSimplex(out var simplex))
-				{
-					var prepared = await members[i].GetValueAsync(target, cancellation).ConfigureAwait(false);
-					target = prepared.Target;
-					var value = prepared.Value;
-
-					if(value is null or DBNull)
-						await bulker.WriteNullAsync(cancellation);
-					else
-					{
-						var pgType = PostgreSqlUtility.GetDataType(simplex.Type);
-						await bulker.WriteAsync(ConvertValue(value, pgType), pgType, cancellation);
-					}
-				}
-			}
+			await WriteAsync(context, members, bulker, cancellation).ConfigureAwait(false);
+			context.Count = (int)await bulker.CompleteAsync(cancellation).ConfigureAwait(false);
+		}
+		catch(Exception error)
+		{
+			await DisposeAsync(bulker, error).ConfigureAwait(false);
+			throw;
 		}
 
-		context.Count = (int)await bulker.CompleteAsync(cancellation);
+		await bulker.DisposeAsync().ConfigureAwait(false);
 	}
 	#endregion
 
 	#region 私有方法
+	private static async ValueTask DisposeAsync(IAsyncDisposable resource, Exception error)
+	{
+		try
+		{
+			await resource.DisposeAsync().ConfigureAwait(false);
+		}
+		catch(Exception cleanup) when(!ReferenceEquals(error, cleanup))
+		{
+			throw new AggregateException(error, cleanup);
+		}
+	}
+
+	private static async ValueTask WriteAsync(DataImportContext context, MemberCollection members, NpgsqlBinaryImporter bulker, CancellationToken cancellation)
+	{
+		var input = GetRecordsAsync(context).GetAsyncEnumerator(cancellation);
+
+		try
+		{
+			while(await input.MoveNextAsync().ConfigureAwait(false))
+			{
+				var target = input.Current;
+				if(target is null)
+					continue;
+
+				await bulker.StartRowAsync(cancellation).ConfigureAwait(false);
+
+				for(int i = 0; i < members.Count; i++)
+				{
+					if(!members[i].Property.IsSimplex(out var simplex))
+						continue;
+
+					var prepared = await members[i].GetValueAsync(target, cancellation).ConfigureAwait(false);
+					target = prepared.Target;
+
+					if(prepared.Value is null or DBNull)
+						await bulker.WriteNullAsync(cancellation).ConfigureAwait(false);
+					else
+					{
+						var pgType = PostgreSqlUtility.GetDataType(simplex.Type);
+						await bulker.WriteAsync(ConvertValue(prepared.Value, pgType), pgType, cancellation).ConfigureAwait(false);
+					}
+				}
+			}
+		}
+		catch(Exception error)
+		{
+			await DisposeAsync(input, error).ConfigureAwait(false);
+			throw;
+		}
+
+		await input.DisposeAsync().ConfigureAwait(false);
+	}
+
 	private static object ConvertValue(object value, NpgsqlDbType type) => type switch
 	{
 		NpgsqlDbType.Date => DbType.Date.ConvertValue(value),

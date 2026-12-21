@@ -20,6 +20,8 @@ using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Zongsoft.Common;
+
 namespace Zongsoft.Data.Common;
 
 /// <summary>管理指定数据源的数据连接及其连接故障保护。</summary>
@@ -35,6 +37,7 @@ public sealed partial class DataConnector
 	private readonly IDataSource _source;
 	private readonly CircuitBreaker _breaker;
 	private readonly SemaphoreSlim _semaphore;
+	private readonly Scoper _connecting = new();
 	#endregion
 
 	#region 构造函数
@@ -59,6 +62,9 @@ public sealed partial class DataConnector
 
 	#region 内部属性
 	internal CircuitBreaker Breaker => _breaker;
+
+	// 连接回调不能等待另一个已排队申请此连接器的会话。
+	internal bool IsConnecting => _connecting.IsEntered;
 	#endregion
 
 	#region 内部方法
@@ -69,10 +75,15 @@ public sealed partial class DataConnector
 	/// <summary>异步创建并打开当前数据源的数据连接。</summary>
 	/// <param name="cancellation">指定的取消标记。</param>
 	/// <returns>返回表示异步操作的任务，其结果为已打开的数据连接。</returns>
-	public async Task<DbConnection> ConnectAsync(CancellationToken cancellation = default)
+	public Task<DbConnection> ConnectAsync(CancellationToken cancellation = default) => this.ConnectAsync(null, cancellation);
+	internal async Task<DbConnection> ConnectAsync(DbCommand command, CancellationToken cancellation)
 	{
 		cancellation.ThrowIfCancellationRequested();
 		_breaker.EnsureAvailable();
+
+		if(this.IsConnecting)
+			throw new InvalidOperationException(Properties.Resources.DataSession_SelfWait_Message);
+
 		var connection = this.CreateConnection();
 
 		try
@@ -80,10 +91,10 @@ public sealed partial class DataConnector
 			await this.OpenAsync(connection, cancellation).ConfigureAwait(false);
 			return connection;
 		}
-		catch
+		catch(Exception exception)
 		{
 			if(connection != null)
-				await connection.DisposeAsync().ConfigureAwait(false);
+				await DataSession.ReleaseAfterFailureAsync(connection, exception, command).ConfigureAwait(false);
 
 			throw;
 		}
@@ -94,6 +105,7 @@ public sealed partial class DataConnector
 	/// <param name="connector">指定的异步连接函数。</param>
 	/// <param name="cancellation">指定的取消标记。</param>
 	/// <returns>返回表示异步操作的任务，其结果为建立的原生数据连接。</returns>
+	/// <remarks>连接函数执行期间占用当前连接器。函数内不得等待仍可能通过该连接器取得连接的会话或事务终结。</remarks>
 	public async Task<TResult> ConnectAsync<TResult>(Func<CancellationToken, Task<TResult>> connector, CancellationToken cancellation = default)
 	{
 		if(connector == null)
@@ -101,16 +113,12 @@ public sealed partial class DataConnector
 
 		cancellation.ThrowIfCancellationRequested();
 		_breaker.EnsureAvailable();
-		await _semaphore.WaitAsync(cancellation).ConfigureAwait(false);
 
-		try
-		{
-			return await _breaker.ExecuteAsync(connector, cancellation).ConfigureAwait(false);
-		}
-		finally
-		{
-			_semaphore.Release();
-		}
+		if(this.IsConnecting)
+			throw new InvalidOperationException(Properties.Resources.DataSession_SelfWait_Message);
+
+		using var scope = _connecting.Enter();
+		return await _breaker.ExecuteAsync(_semaphore, connector, cancellation).ConfigureAwait(false);
 	}
 
 	/// <summary>异步打开指定的数据连接。</summary>
@@ -159,9 +167,12 @@ public sealed partial class DataConnector
 			}
 		}
 
-		if(failure.ExceptionHandled)
-			return;
+		if(!failure.ExceptionHandled)
+			await TransactionContext.SuppressAsync(() => ReportAsync(failure, cancellation)).ConfigureAwait(false);
+	}
 
+	private static async ValueTask ReportAsync(DataConnectionFailureEventArgs failure, CancellationToken cancellation)
+	{
 		try
 		{
 			var format = failure.IsSuspended ?

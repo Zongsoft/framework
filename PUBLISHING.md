@@ -62,6 +62,9 @@ Open the GitHub repository and go to **Settings** → **Environments** → **rel
    ```
 
 3. Confirm that the package ID, version, dependencies, README, license, and symbols are correct.
+
+   Each project sets its own minimum versions for `Zongsoft.Core`, `Zongsoft.Data`, `Zongsoft.Web`, `Zongsoft.Plugins`, and `Zongsoft.Plugins.Web` using `VersionOverride` on each `PackageReference`. Raise a minimum only when the project requires a newer version. For each target framework, check the dependency ranges in the Release package’s `.nuspec` and test downstream projects with an isolated NuGet cache. Debug builds may use local assemblies newer than the declared minimum.
+
 4. Push the release commit and wait for continuous integration to pass.
 
 The selected Cake script builds its solution and publishes every applicable `.nupkg` produced under that project directory. Some selections may therefore publish multiple related packages.
@@ -69,6 +72,12 @@ The selected Cake script builds its solution and publishes every applicable `.nu
 > 💡 Tip: `Zongsoft.Data` is handled specially. Selecting `Zongsoft.Data` publishes only the core data package and never includes a driver; each data driver is a separate workflow option and must be selected and published independently.
 
 When a project depends on another package being released in the same batch, publish the dependency first and wait until its version is available from nuget.org. For example, the `Zongsoft.Diagnostics` version specified by the `Zongsoft.Diagnostics.Web` project must be available before publishing the latter.
+
+### Checking the transaction packages together
+
+1. Build Core 8.8.0 first, then Data 8.3.0 and Web 8.3.0. Build the [matching drivers](Zongsoft.Data/README.md) against Core and Data. Plugins.Web 8.2.0 also requires Web 8.3.0 and Plugins 8.2.0.
+2. Use an empty package directory for each verification run. Check the dependency groups and assemblies for `net10.0` and `net11.0`, both READMEs, the symbol packages and the applicable plugin files. Compare the SHA-256 hashes of restored packages with the candidates.
+3. Restore a consumer that directly references only Plugins.Web and Data. Check that it resolves compatible Web and Core versions. Verify Discussions and Discussions.Web 1.1.0 on both targets. On .NET 11, use Hosting in package mode and check Reporting against the exact Core, Data and SQLite 4.2.0 candidates. Keep the shared framework assemblies in the host.
 
 ### Local Cake commands for Zongsoft.Data
 

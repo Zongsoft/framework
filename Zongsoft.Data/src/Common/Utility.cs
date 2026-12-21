@@ -238,8 +238,50 @@ internal static class Utility
 		};
 	}
 
-	internal static bool IsMultiple(object data, out IEnumerable enumerable) => (enumerable = data as IEnumerable) != null && data is not IDataDictionary and not IDictionary and not IDictionary<string, object>;
+	internal static Parameter[] SnapshotParameters(IEnumerable<Parameter> parameters)
+	{
+		if(parameters == null)
+			return null;
+		if(parameters is Parameter[] array)
+			return array;
+		if(parameters is ICollection<Parameter> collection)
+			return System.Linq.Enumerable.ToArray(collection);
 
+		var inputs = new List<Parameter>();
+		ForEachParameter(parameters, inputs, static (list, input) => list.Add(input));
+		return inputs.ToArray();
+	}
+
+	internal static void ForEachParameter<TState>(IEnumerable<Parameter> parameters, TState state, Action<TState, Parameter> action)
+	{
+		if(parameters == null)
+			return;
+
+		if(parameters is Parameter[] array)
+		{
+			foreach(var parameter in array)
+				action(state, parameter);
+
+			return;
+		}
+
+		var iterator = parameters.GetEnumerator();
+
+		try
+		{
+			while(iterator.MoveNext())
+				action(state, iterator.Current);
+		}
+		catch(Exception exception)
+		{
+			DataSession.ReleaseInputAfterFailure(iterator, exception);
+			throw;
+		}
+
+		iterator.Dispose();
+	}
+
+	internal static bool IsMultiple(object data, out IEnumerable enumerable) => (enumerable = data as IEnumerable) != null && data is not IDataDictionary and not IDictionary and not IDictionary<string, object>;
 	internal static int GetRecordCount(object data, out ICollection result)
 	{
 		if(data == null)
@@ -265,8 +307,7 @@ internal static class Utility
 			var list = Utility.CreateList(data);
 
 			var enumerator = enumerable.GetEnumerator();
-			while(enumerator.MoveNext())
-				list.Add(enumerator.Current);
+			ReadBatch(ref enumerator, list);
 
 			result = list;
 			return list.Count;
@@ -274,6 +315,32 @@ internal static class Utility
 
 		result = null;
 		return 1;
+	}
+
+	// 读满一批时保留枚举器供下一批使用。输入结束或失败时在此归还，提前退出由调用方归还。
+	internal static bool ReadBatch(ref IEnumerator input, IList batch, int size = 0)
+	{
+		try
+		{
+			while(input.MoveNext())
+			{
+				batch.Add(input.Current);
+				if(batch.Count == size)
+					return true;
+			}
+		}
+		catch(Exception exception)
+		{
+			var failed = input;
+			input = null;
+			DataSession.ReleaseInputAfterFailure(failed, exception);
+			throw;
+		}
+
+		var completed = input;
+		input = null;
+		(completed as IDisposable)?.Dispose();
+		return false;
 	}
 
 	internal static bool IsLinked(SchemaMember owner, Metadata.IDataEntitySimplexProperty property)

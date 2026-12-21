@@ -3,6 +3,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 
+using DuckDB.NET.Data;
+using DuckDB.NET.Native;
+
+using Zongsoft.Data.Metadata;
 using Zongsoft.Data.Tests.Models;
 
 namespace Zongsoft.Data.DuckDB.Tests;
@@ -12,6 +16,110 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 {
 	private const string PREFIX = "$Imported:";
 	private readonly DatabaseFixture _database = database;
+
+	[Theory]
+	[InlineData(true, true, true)]
+	[InlineData(true, true, false)]
+	[InlineData(true, false, true)]
+	[InlineData(true, false, false)]
+	[InlineData(false, true, true)]
+	[InlineData(false, true, false)]
+	[InlineData(false, false, true)]
+	[InlineData(false, false, false)]
+	public async Task ImportPreservesOperationAndDisposalFailuresAsync(bool append, bool failRead, bool direct)
+	{
+		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
+		await Zongsoft.Data.Tests.ImportFailure.VerifyAsync(_database.Accessor, append ? DataType.Int32 : DataType.Object, failRead, direct);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task AppenderPreservesInputFailuresWhenFlushingAbortedTransactionAsync(bool failCleanup)
+	{
+		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
+		var cancellation = TestContext.Current.CancellationToken;
+		var command = Mapping.Commands.Add($"Duplicate{Guid.NewGuid():N}", DataCommandMutability.Insert)
+			.Script(DuckDBDriver.NAME, """INSERT INTO "Security_User" ("UserId", "Name") VALUES (900005, 'First'), (900005, 'Second')""");
+
+		try
+		{
+			await using var root = new Transaction();
+			var input = new FaultingInput(_database.Accessor, command.QualifiedName, failCleanup);
+			using var context = new DataImportContext(_database.Accessor, "Security.User", input, [nameof(User.UserId), nameof(User.Name)]);
+			var error = await Assert.ThrowsAsync<AggregateException>(() => context.Provider.ImportAsync(context, cancellation).AsTask());
+
+			Assert.Equal(1, input.Disposals);
+			Assert.Equal(DuckDBErrorType.Constraint, input.Failure.ErrorType);
+			Assert.Equal(2, error.InnerExceptions.Count);
+
+			if(failCleanup)
+				Assert.Equal(new Exception[] { input.Failure, input.Cleanup }, Assert.IsType<AggregateException>(error.InnerExceptions[0]).InnerExceptions);
+			else
+				Assert.Same(input.Failure, error.InnerExceptions[0]);
+
+			Assert.Equal(DuckDBErrorType.Transaction, Assert.IsType<DuckDBException>(error.InnerExceptions[1]).ErrorType);
+			Assert.Equal(0, context.Count);
+			await Assert.ThrowsAsync<DuckDBException>(() => root.CommitAsync(cancellation));
+			Assert.Equal(Transactions.TransactionStatus.Aborted, root.Context.Status);
+			Assert.Equal(Transactions.TransactionStatus.Aborted, context.Session.Completion.Status);
+		}
+		finally { Mapping.Commands.Remove(command.QualifiedName); }
+	}
+
+	[Fact]
+	public async Task AppenderReleasesTemporaryTableAfterEachBatchAsync()
+	{
+		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
+		var cancellation = TestContext.Current.CancellationToken;
+		await using var root = new Transaction();
+
+		for(uint i = 0; i < 3; i++)
+		{
+			var rows = new[] { new User(900020 + i, $"{PREFIX}Batch{i}") };
+			using var context = new DataImportContext(_database.Accessor, "Security.User", rows, [nameof(User.UserId), nameof(User.Name)]);
+			await context.Provider.ImportAsync(context, cancellation);
+			Assert.Equal(1, context.Count);
+
+			await using var lease = await context.Session.AcquireLeaseAsync(cancellation: cancellation);
+			await using var command = lease.Connection.CreateCommand();
+			command.CommandText = "SELECT COUNT(*) FROM duckdb_tables() WHERE temporary AND starts_with(table_name, '__zongsoft_import_')";
+			Assert.Equal(0L, await command.ExecuteScalarAsync(cancellation));
+		}
+
+		await root.RollbackAsync();
+	}
+
+	[Fact]
+	public async Task DirectParameterizedImportClearsCountAfterFirstRowAsync()
+	{
+		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
+		var entity = new DataEntity(null, $"Import{Guid.NewGuid():N}") { Alias = "Security_User" };
+		entity.Properties.Simplex(nameof(User.UserId), DataType.Object, false);
+		entity.Properties.Simplex(nameof(User.Name), DataType.String, false);
+		Mapping.Entities.Add(entity);
+		var failure = new ApplicationException();
+
+		try
+		{
+			await using var root = new Transaction();
+			using var context = new DataImportContext(_database.Accessor, entity.Name, Rows(), [nameof(User.UserId), nameof(User.Name)]);
+			var error = await Assert.ThrowsAsync<ApplicationException>(() =>
+				context.Source.Driver.Importer.ImportAsync(context, TestContext.Current.CancellationToken).AsTask());
+
+			Assert.Same(failure, error);
+			Assert.Equal(0, context.Count);
+			await root.RollbackAsync();
+		}
+		finally { Mapping.Entities.Remove(entity.QualifiedName); }
+
+		async IAsyncEnumerable<User> Rows()
+		{
+			yield return new User(900006, $"{PREFIX}Parameterized");
+			await Task.Yield();
+			throw failure;
+		}
+	}
 
 	[Fact]
 	public async Task ImportModelAsync()
@@ -47,6 +155,29 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 		}
 
 		Assert.Equal(COUNT, count);
+	}
+
+	[Fact]
+	public async Task ConstraintPolicyIsFixedBeforeReadingInputAsync()
+	{
+		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
+		const uint USER_ID = 900004;
+		var options = DataImportOptions.IgnoreConstraint().Build();
+		var condition = Condition.Equal(nameof(UserModel.UserId), USER_ID);
+		await _database.Accessor.DeleteAsync<UserModel>(condition);
+
+		var count = await _database.Accessor.ImportAsync("Security.User", Rows(), [nameof(User.UserId), nameof(User.Name)], options, TestContext.Current.CancellationToken);
+		Assert.Equal(1, count);
+		Assert.False(options.ConstraintIgnored);
+		Assert.True(await _database.Accessor.ExistsAsync<UserModel>(condition));
+
+		async IAsyncEnumerable<User> Rows()
+		{
+			await Task.Yield();
+			options.ConstraintIgnored = false;
+			yield return new User(USER_ID, $"{PREFIX}{Guid.NewGuid():N}");
+			yield return new User(USER_ID, $"{PREFIX}{Guid.NewGuid():N}");
+		}
 	}
 
 	[Fact]
@@ -478,6 +609,47 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 
 		var accessor = _database.Accessor;
 		await accessor.DeleteAsync<UserModel>(Condition.Like(nameof(UserModel.Name), $"{PREFIX}%"));
+	}
+
+	private sealed class FaultingInput(IDataAccess accessor, string command, bool failCleanup) : IAsyncEnumerable<User>, IAsyncEnumerator<User>
+	{
+		private CancellationToken _cancellation;
+		private int _index;
+
+		public DuckDBException Failure { get; private set; }
+		public Exception Cleanup { get; } = new ApplicationException();
+		public int Disposals { get; private set; }
+		public User Current => new(900005, $"{PREFIX}Buffered");
+
+		public IAsyncEnumerator<User> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+		{
+			_cancellation = cancellationToken;
+			return this;
+		}
+
+		public async ValueTask<bool> MoveNextAsync()
+		{
+			if(_index++ == 0)
+				return true;
+
+			// 首行已经缓冲，在同一事务内触发约束冲突，令追加器的最终刷新也失败。
+			try
+			{
+				await accessor.ExecuteAsync(command, _cancellation);
+				return false;
+			}
+			catch(DuckDBException error)
+			{
+				this.Failure = error;
+				throw;
+			}
+		}
+
+		public ValueTask DisposeAsync()
+		{
+			this.Disposals++;
+			return failCleanup ? ValueTask.FromException(this.Cleanup) : ValueTask.CompletedTask;
+		}
 	}
 
 	[Model("Security.User")]

@@ -38,6 +38,7 @@ public class DriverErrorTest(DatabaseFixture database)
 			command.CommandText = $"INSERT INTO `{mapping.Name}` VALUES (2,10,20);";
 			var error = await Assert.ThrowsAsync<MySqlException>(async () => await command.ExecuteNonQueryAsync());
 			var result = Assert.IsType<DataConstraintException>(await MySqlDriver.Instance.OnErrorAsync(context, error));
+			Assert.Same(error, result.InnerException);
 			Assert.Equal(DataConstraintKind.Unique, result.Kind);
 			Assert.Equal(indexName, result.Name);
 			Assert.NotNull(result.Principal);

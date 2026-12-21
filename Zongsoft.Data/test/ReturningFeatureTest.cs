@@ -95,6 +95,34 @@ public class ReturningFeatureTest
 		Assert.Empty(fixture.Driver.Commands);
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ReturningDispatchProtectsTheWriteAndInterfaceReimplementation(bool reimplement)
+	{
+		await using var root = new Transaction();
+		await using var fixture = new Fixture();
+		var statement = new UpdateStatement(fixture.Context.Entity) { Returning = new() };
+		var checks = 0;
+		fixture.Source.Features.Set<IReturningFeature>(reimplement ? new ExplicitFeature(CheckAsync) : ReturningFeature.Instance);
+		var executor = new PreparingExecutor(CheckAsync);
+
+		await executor.ExecuteAsync(fixture.Context, statement, default);
+
+		Assert.Equal(reimplement ? 2 : 1, checks);
+		Assert.False(root.Context.IsCompletionRequested);
+		Assert.False(fixture.Context.Session.IsCompletionRequested);
+		await root.RollbackAsync();
+
+		async ValueTask CheckAsync()
+		{
+			await Task.Yield();
+			await Assert.ThrowsAsync<InvalidOperationException>(() => root.RollbackAsync());
+			await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Context.Session.DisposeAsync().AsTask());
+			checks++;
+		}
+	}
+
 	[Fact]
 	public async Task OrdinaryMutationBypassesReturningFeature()
 	{
@@ -130,6 +158,235 @@ public class ReturningFeatureTest
 		Assert.Equal(1, value);
 	}
 
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public async Task LeasedFeatureRejectsReverseWaitsAndReleasesProtection(bool populate, bool rollback)
+	{
+		await using var root = new Transaction();
+		await using var fixture = new Fixture();
+		var session = fixture.Context.Session;
+		var feature = new LeasedFeature(populate);
+		fixture.Source.Features.Set<IReturningFeature>(feature);
+		var statement = new UpdateStatement(fixture.Context.Entity) { Returning = new() };
+		var calls = 0;
+		var executor = new CheckingExecutor(async _ =>
+		{
+			await Task.Yield();
+			Assert.Same(root, Transaction.Current);
+			Task request = rollback ? root.RollbackAsync() : session.DisposeAsync().AsTask();
+			await Assert.ThrowsAsync<InvalidOperationException>(() => request.WaitAsync(TimeSpan.FromSeconds(3)));
+			Assert.False(root.Context.IsCompletionRequested);
+			Assert.False(session.IsCompletionRequested);
+			calls++;
+		});
+
+		Assert.True(await executor.ExecuteAsync(fixture.Context, statement, default));
+		Assert.Equal(1, calls);
+		if(populate)
+			Assert.Equal(1, feature.Reader.DisposeCount);
+
+		await root.RollbackAsync().WaitAsync(TimeSpan.FromSeconds(3));
+		Assert.Equal(1, Assert.Single(fixture.Driver.Connections).Transaction.RollbackCount);
+	}
+
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public async Task SuppressedTransaction_SharedReturningReaderRejectsReverseWaits(bool direct, bool rollback)
+	{
+		await using var root = new Transaction();
+		await using var fixture = new Fixture(suppressed: true);
+		var context = fixture.Context;
+		var statement = new UpdateStatement(context.Entity) { Returning = new() };
+		var feature = new SessionFeature();
+		fixture.Source.Features.Set<IReturningFeature>(feature);
+
+		if(direct)
+			Assert.True(await feature.ExecuteAsync(context, statement, _ => throw new InvalidOperationException(), async (reader, _) =>
+			{
+				await CheckAsync(reader);
+				return true;
+			}));
+		else
+			Assert.True(await new CheckingExecutor(CheckAsync).ExecuteAsync(context, statement, default));
+
+		Assert.Equal(1, Assert.Single(fixture.Driver.Commands).Reader.DisposeCount);
+		Assert.Null(Assert.Single(fixture.Driver.Connections).Transaction);
+		await root.RollbackAsync().WaitAsync(TimeSpan.FromSeconds(3));
+
+		async ValueTask CheckAsync(DbDataReader reader)
+		{
+			await Task.Yield();
+			Task request = rollback ? root.RollbackAsync() : context.Session.DisposeAsync().AsTask();
+			await Assert.ThrowsAsync<InvalidOperationException>(() => request.WaitAsync(TimeSpan.FromSeconds(3)));
+			Assert.False(root.Context.IsCompletionRequested);
+			Assert.False(context.Session.IsCompletionRequested);
+			Assert.False(reader.IsClosed);
+		}
+	}
+
+	[Theory]
+	[InlineData(false, false, false)]
+	[InlineData(false, true, false)]
+	[InlineData(false, false, true)]
+	[InlineData(false, true, true)]
+	[InlineData(true, false, false)]
+	[InlineData(true, true, true)]
+	[InlineData(true, false, false, true)]
+	[InlineData(false, false, false, true)]
+	public async Task SimulatedReturning_WaitsForOutstandingReadBeforeReturningReader(bool publishing, bool failHandler, bool failRead, bool cancel = false)
+	{
+		await using var root = new Transaction();
+		await using var fixture = new Fixture();
+		var feature = new SessionFeature();
+		fixture.Source.Features.Set<IReturningFeature>(feature);
+		using var start = new ManualResetEventSlim();
+		var read = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+		using var publish = new ManualResetEventSlim(!publishing);
+		var handlerError = new ApplicationException();
+		var readError = new ApplicationException();
+		Task<bool> pending = null;
+		fixture.Driver.Read = _ =>
+		{
+			start.Set();
+			Assert.True(publish.Wait(TimeSpan.FromSeconds(5)));
+			return read.Task;
+		};
+
+		var executor = new CheckingExecutor(reader =>
+		{
+			pending = publishing ? Task.Run(() => reader.ReadAsync()) : reader.ReadAsync();
+			Assert.True(start.Wait(TimeSpan.FromSeconds(3)));
+
+			if(failHandler)
+				throw handlerError;
+
+			return ValueTask.CompletedTask;
+		});
+
+		var statement = new UpdateStatement(fixture.Context.Entity) { Returning = new() };
+		var operation = executor.ExecuteAsync(fixture.Context, statement, default).AsTask();
+
+		try
+		{
+			Assert.False(operation.IsCompleted);
+			Assert.Equal(0, Assert.Single(fixture.Driver.Commands).Reader.DisposeCount);
+		}
+		finally
+		{
+			publish.Set();
+
+			if(cancel)
+				read.SetCanceled();
+			else if(failRead)
+				read.SetException(readError);
+			else
+				read.SetResult(true);
+		}
+
+		var error = await Record.ExceptionAsync(() => operation.WaitAsync(TimeSpan.FromSeconds(3)));
+
+		if(cancel)
+			Assert.IsAssignableFrom<OperationCanceledException>(error);
+		else if(failHandler && failRead)
+			Assert.Collection(Assert.IsType<AggregateException>(error).InnerExceptions,
+				ex => Assert.Same(handlerError, ex), ex => Assert.Same(readError, ex));
+		else if(failHandler || failRead)
+			Assert.Same(failHandler ? handlerError : readError, error);
+		else
+			Assert.IsType<InvalidOperationException>(error);
+
+		if(cancel)
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+		else if(failRead)
+			Assert.Same(readError, await Record.ExceptionAsync(() => pending));
+		else
+			Assert.True(await pending);
+
+		Assert.Equal(1, Assert.Single(fixture.Driver.Commands).Reader.DisposeCount);
+		Assert.Equal(1, Assert.Single(fixture.Driver.Commands).DisposeCount);
+		await root.RollbackAsync().WaitAsync(TimeSpan.FromSeconds(3));
+	}
+
+	private sealed class PreparingExecutor(Func<ValueTask> check) : DataUpdateExecutor
+	{
+		protected override ValueTask OnMutatingAsync(IDataMutateContext context, UpdateStatement statement, CancellationToken cancellation) => check();
+	}
+
+	private sealed class ExplicitFeature(Func<ValueTask> check) : ReturningFeature, IReturningFeature
+	{
+		async ValueTask<bool> IReturningFeature.ExecuteAsync(IDataMutateContext context, IMutateStatement statement,
+			Func<CancellationToken, ValueTask<bool>> execute,
+			Func<DbDataReader, CancellationToken, ValueTask<bool>> populate, CancellationToken cancellation)
+		{
+			await check();
+			return await execute(cancellation);
+		}
+	}
+
+	private sealed class SessionFeature : ReturningFeature
+	{
+		protected override async ValueTask<bool> OnExecuteAsync(IDataMutateContext context, IMutateStatement statement,
+			Func<CancellationToken, ValueTask<bool>> execute,
+			Func<DbDataReader, CancellationToken, ValueTask<bool>> populate, CancellationToken cancellation)
+		{
+			await using var command = context.Session.Build(context, statement);
+			await using var reader = await command.ExecuteReaderAsync(cancellation);
+
+			try
+			{
+				return await populate(reader, cancellation);
+			}
+			finally { Assert.False(reader.IsClosed); }
+		}
+	}
+
+	private sealed class CheckingExecutor(Func<DbDataReader, ValueTask> check) : DataUpdateExecutor
+	{
+		protected override async ValueTask<bool> OnMutatedAsync(IDataMutateContext context, UpdateStatement statement, int count, CancellationToken cancellation)
+		{
+			await check(null);
+			return true;
+		}
+
+		protected override async ValueTask<bool> OnMutatedAsync(IDataMutateContext context, UpdateStatement statement, DbDataReader reader, CancellationToken cancellation)
+		{
+			await check(reader);
+			return true;
+		}
+	}
+
+	private sealed class LeasedFeature(bool simulated) : ReturningFeature
+	{
+		public DataConnectorTest.DbReaderMocker Reader { get; private set; }
+
+		protected override async ValueTask<bool> OnExecuteAsync(IDataMutateContext context, IMutateStatement statement,
+			Func<CancellationToken, ValueTask<bool>> execute,
+			Func<DbDataReader, CancellationToken, ValueTask<bool>> populate, CancellationToken cancellation)
+		{
+			await using var lease = await context.Session.AcquireLeaseAsync(cancellation: cancellation);
+			if(simulated)
+			{
+				await using var reader = this.Reader = new DataConnectorTest.DbReaderMocker((DataConnectorTest.DataDriverMocker)context.Source.Driver);
+				return await populate(reader, cancellation);
+			}
+
+			var returning = statement.Returning;
+			statement.Returning = null;
+
+			try
+			{
+				return await execute(cancellation);
+			}
+			finally { statement.Returning = returning; }
+		}
+	}
+
 	private sealed class InterceptingFeature : ReturningFeature
 	{
 		public int Count { get; private set; }
@@ -158,13 +415,17 @@ public class ReturningFeatureTest
 	private sealed class Fixture : IAsyncDisposable
 	{
 		private readonly DataAccess _access;
-		public Fixture()
+		public Fixture(bool suppressed = false)
 		{
 			var entity = new DataEntity(null, $"ReturningFeature{Guid.NewGuid():N}");
 			entity.Properties.Simplex(nameof(Row.Value), DataType.Int32, false);
 			Mapping.Entities.Add(entity);
 			this.Driver = new DataConnectorTest.DataDriverMocker();
 			this.Source = new DataConnectorTest.DataSourceMocker(this.Driver);
+
+			if(suppressed)
+				this.Source.Features.Set<ITransactionFeature>(new TransactionFeature(true));
+
 			_access = new DataAccess("ReturningFeature");
 			_access.Provider.Multiplexer = new Multiplexer(this.Source);
 			this.Options = DataUpdateOptions.Return(ReturningKind.Newer, nameof(Row.Value)).Build();

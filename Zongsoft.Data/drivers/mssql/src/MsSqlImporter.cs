@@ -25,6 +25,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Data.SqlClient;
 
 using Zongsoft.Data.Common;
+using Zongsoft.Data.Features;
 using Zongsoft.Data.Metadata;
 
 namespace Zongsoft.Data.MsSql;
@@ -43,25 +44,56 @@ public class MsSqlImporter : DataImporterBase
 	/// <returns>表示异步导入操作的任务。</returns>
 	protected override async ValueTask OnImportAsync(DataImportContext context, MemberCollection members, CancellationToken cancellation = default)
 	{
-		await using var batches = GetBatchesAsync(context, members, cancellation).GetAsyncEnumerator(cancellation);
-		if(!await batches.MoveNextAsync().ConfigureAwait(false))
-			return;
+		var options = context.GetFeature<DataImportOptions>() ?? throw new InvalidOperationException();
+		var acquire = context.GetFeature<Func<bool, CancellationToken, ValueTask<DataSession.ConnectionLease>>>() ?? throw new InvalidOperationException();
 
-		await using var lease = await context.Session.AcquireLeaseAsync(context.Options.TransactionSuppressed, cancellation);
-		using var bulker = GetBulker(batches.Current, (SqlConnection)lease.Connection, (SqlTransaction)lease.Transaction);
-		var count = 0;
+		// 独立导入的输入回调可以终结环境事务，必须在读取输入前借出连接。
+		await using var independent = context.Session.InTransaction && (options.TransactionSuppressed || context.Source.Features.Get<ITransactionFeature>()?.Suppressed == true) ?
+			await acquire(options.TransactionSuppressed, cancellation).ConfigureAwait(false) : null;
+		var batches = GetBatchesAsync(context, members, cancellation).GetAsyncEnumerator(cancellation);
+		Exception failure = null;
 
-		do
+		try
 		{
-			await bulker.WriteToServerAsync(batches.Current, cancellation);
-			count += batches.Current.Rows.Count;
-		} while(await batches.MoveNextAsync().ConfigureAwait(false));
+			if(!await batches.MoveNextAsync().ConfigureAwait(false))
+				return;
 
-		context.Count = count;
+			await using var shared = independent == null ?
+				await acquire(options.TransactionSuppressed, cancellation).ConfigureAwait(false) : null;
+			var lease = independent ?? shared;
+			using var bulker = GetBulker(batches.Current, (SqlConnection)lease.Connection, (SqlTransaction)lease.Transaction);
+			var count = 0;
+
+			do
+			{
+				await bulker.WriteToServerAsync(batches.Current, cancellation);
+				count += batches.Current.Rows.Count;
+			} while(await batches.MoveNextAsync().ConfigureAwait(false));
+
+			context.Count = count;
+		}
+		catch(Exception error)
+		{
+			failure = error;
+			throw;
+		}
+		finally { await DisposeAsync(batches, failure).ConfigureAwait(false); }
 	}
 	#endregion
 
 	#region 私有方法
+	private static async ValueTask DisposeAsync(IAsyncDisposable resource, Exception failure)
+	{
+		try
+		{
+			await resource.DisposeAsync().ConfigureAwait(false);
+		}
+		catch(Exception cleanup) when(failure != null && !ReferenceEquals(failure, cleanup))
+		{
+			throw new AggregateException(failure, cleanup);
+		}
+	}
+
 	private static SqlBulkCopy GetBulker(DataTable table, SqlConnection connection, SqlTransaction transaction)
 	{
 		var bulker = new SqlBulkCopy(connection, SqlBulkCopyOptions.Default, transaction)
@@ -86,14 +118,43 @@ public class MsSqlImporter : DataImporterBase
 			table.Columns.Add(member.Property.GetFieldName(out _), type == DbType.Time ? typeof(TimeSpan) : type.AsType());
 		}
 
-		await foreach(var item in GetRecordsAsync(context).WithCancellation(cancellation).ConfigureAwait(false))
+		var input = GetRecordsAsync(context).GetAsyncEnumerator(cancellation);
+		Exception failure = null;
+
+		try
+		{
+			while(true)
+			{
+				try { await FillAsync(input, table, columns, cancellation).ConfigureAwait(false); }
+				catch(Exception error)
+				{
+					failure = error;
+					throw;
+				}
+
+				if(table.Rows.Count < BATCH_SIZE)
+					break;
+
+				yield return table;
+				table.Clear();
+			}
+		}
+		finally { await DisposeAsync(input, failure).ConfigureAwait(false); }
+
+		if(table.Rows.Count > 0)
+			yield return table;
+	}
+
+	private static async ValueTask FillAsync(IAsyncEnumerator<object> input, DataTable table, Member[] columns, CancellationToken cancellation)
+	{
+		while(table.Rows.Count < BATCH_SIZE && await input.MoveNextAsync().ConfigureAwait(false))
 		{
 			cancellation.ThrowIfCancellationRequested();
 
-			if(item == null)
+			var target = input.Current;
+			if(target == null)
 				continue;
 
-			var target = item;
 			var row = table.NewRow();
 
 			for(int i = 0; i < columns.Length; i++)
@@ -113,16 +174,7 @@ public class MsSqlImporter : DataImporterBase
 			}
 
 			table.Rows.Add(row);
-
-			if(table.Rows.Count == BATCH_SIZE)
-			{
-				yield return table;
-				table.Clear();
-			}
 		}
-
-		if(table.Rows.Count > 0)
-			yield return table;
 	}
 
 	private static DbType GetDbType(DataType type)

@@ -421,6 +421,15 @@ namespace Zongsoft.Data.Properties {
         }
         
         /// <summary>
+        ///   查找类似 An active reader is using the connection. The write command cannot run outside the transaction. 的本地化字符串。
+        /// </summary>
+        internal static string DataSession_ActiveReader_Message {
+            get {
+                return ResourceManager.GetString("DataSession.ActiveReader.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 The ambient transaction has already been completed. 的本地化字符串。
         /// </summary>
         internal static string DataSession_AmbientTransactionCompleted_Message {
@@ -438,6 +447,42 @@ namespace Zongsoft.Data.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 Finish the current operation before using the same transaction connection again. 的本地化字符串。
+        /// </summary>
+        internal static string DataSession_ConnectionBusy_Message {
+            get {
+                return ResourceManager.GetString("DataSession.ConnectionBusy.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Finish the current read before starting another read or disposing the reader. 的本地化字符串。
+        /// </summary>
+        internal static string DataSession_ReaderBusy_Message {
+            get {
+                return ResourceManager.GetString("DataSession.ReaderBusy.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 A callback cannot wait for a data operation or resource that depends on the callback itself. 的本地化字符串。
+        /// </summary>
+        internal static string DataSession_SelfWait_Message {
+            get {
+                return ResourceManager.GetString("DataSession.SelfWait.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Session completion for data source “{0}” has waited {1} seconds. There are {2} pending operations on the shared connection. 的本地化字符串。
+        /// </summary>
+        internal static string DataSession_WaitingForLeases_Message {
+            get {
+                return ResourceManager.GetString("DataSession.WaitingForLeases.Message", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 The &apos;{0}&apos; data driver does not exist. 的本地化字符串。
         /// </summary>

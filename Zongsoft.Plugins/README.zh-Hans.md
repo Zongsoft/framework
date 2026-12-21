@@ -114,16 +114,16 @@ await (await Application.TerminalAsync(args)).RunAsync();
 
 ### 真实项目的部署组成
 
-[Main.plugin](plugins/Main.plugin) 和 [Terminal.plugin](plugins/Terminal.plugin) 是框架现有的基础清单。论坛业务模块则由 Discussions 的[领域部署清单](../../discussions/src/Zongsoft.Discussions.deploy)和 [Web 部署清单](../../discussions/src/api/Zongsoft.Discussions.Web.deploy)交付。
+[Main.plugin](plugins/Main.plugin) 和 [Terminal.plugin](plugins/Terminal.plugin) 是框架现有的基础清单。论坛业务模块则由 Discussions 的[领域部署清单](../../discussions/src/Zongsoft.Discussions.deploy)和 [Web 部署清单](../../discussions/api/Zongsoft.Discussions.Web.deploy)交付。
 
 在兼容的已有测试宿主部署方案中加入以下组合片段；它只表示两个业务包的部署目标，不代替宿主完整清单：
 
 ```ini
 [plugins zongsoft discussions]
-nuget:Zongsoft.Discussions
+nuget:Zongsoft.Discussions@1.1.0
 
 [plugins zongsoft discussions web]
-nuget:Zongsoft.Discussions.Web
+nuget:Zongsoft.Discussions.Web@1.1.0
 ```
 
 领域包实际包含 `Zongsoft.Discussions.dll`、同名 `.plugin`、`.option`、`.mapping`；Web 包包含 `Zongsoft.Discussions.Web.dll`、同名 `.plugin` 和归档模板。包根 `.deploy` 从 `artifacts/` 与 `lib/${Framework}/` 复制这些文件，不应把包内路径当作源码目录路径。
@@ -203,11 +203,11 @@ public IDataAccess Accessor => _accessor ??=
 - [业务清单](../../discussions/src/Zongsoft.Discussions.plugin)将模块、验证器、过滤器和身份扩展装配到插件树。
 - [业务选项](../../discussions/src/Zongsoft.Discussions.option)在 `/Discussions` 下提供 `general` 的 `siteId`、`basePath`；XML 属性形成标量配置键。仓库中的站点值和存储路径不是生产配置。
 - [数据映射](../../discussions/src/Zongsoft.Discussions.mapping)定义实际论坛实体及关系；[数据库脚本](../../discussions/database/)负责对应数据库的结构。
-- [ForumService](../../discussions/src/Services/ForumService.cs)通过 `[Service]` 注册并使用 Core 的数据服务基类；[ForumController](../../discussions/src/api/Controllers/ForumController.cs)消费该领域服务。
+- [ForumService](../../discussions/src/Services/ForumService.cs)通过 `[Service]` 注册并使用 Core 的数据服务基类；[ForumController](../../discussions/api/Controllers/ForumController.cs)消费该领域服务。
 
 ### 从源码追踪一次调用
 
-以获取版主为例：控制器读取请求中的数据模式，调用 `ForumService.GetModerators`；服务使用 `IDataAccess.Select<UserProfile>` 查询 `ForumUser` 关系。数据引擎、连接与驱动由宿主部署和配置提供，业务对象不持有具体数据库客户端。安全和站点处理需要完整插件链路，不能把单个查询片段当成独立的授权边界。
+以获取版主为例：控制器读取请求中的数据模式，调用 `ForumService.GetModeratorsAsync`；服务使用 `IDataAccess.SelectAsync<Forum.ForumUser>` 查询 `ForumUser` 关系。数据引擎、连接与驱动由宿主部署和配置提供，业务对象不持有具体数据库客户端。安全和站点处理需要完整插件链路，不能把单个查询片段当成独立的授权边界。
 
 ### 验证与所有权
 

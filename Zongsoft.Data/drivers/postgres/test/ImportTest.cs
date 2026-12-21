@@ -13,6 +13,17 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 	private const string PREFIX = "$Imported:";
 	private readonly DatabaseFixture _database = database;
 
+	[Theory]
+	[InlineData(true, true)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(false, false)]
+	public async Task ImportPreservesOperationAndDisposalFailuresAsync(bool failRead, bool direct)
+	{
+		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
+		await Zongsoft.Data.Tests.ImportFailure.VerifyAsync(_database.Accessor, DataType.Int32, failRead, direct);
+	}
+
 	[Fact]
 	public async Task ImportModelAsync()
 	{

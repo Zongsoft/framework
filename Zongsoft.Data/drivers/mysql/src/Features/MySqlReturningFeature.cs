@@ -21,6 +21,7 @@ using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 
 using Zongsoft.Data.Common;
 using Zongsoft.Data.Features;
@@ -47,7 +48,7 @@ internal sealed class MySqlReturningFeature : ReturningFeature
 		if(context.Source.Features.Get<ITransactionFeature>()?.Suppressed == true)
 			throw new NotSupportedException();
 
-		await using var lease = await context.Session.AcquireLeaseAsync(cancellation: cancellation);
+		await using var lease = await MySqlDriver.AcquireLeaseAsync(context, false, cancellation);
 		if(lease.Transaction == null)
 			throw new NotSupportedException();
 
@@ -83,35 +84,36 @@ internal sealed class MySqlReturningFeature : ReturningFeature
 		var name = Quote(temporary.Name);
 		var fields = keys.Select((_, index) => Quote($"__key{index}")).ToArray();
 		var created = false;
+		DbCommand command = null;
+		DbDataReader reader = null;
+		Exception cause = null;
+		List<Exception> failures = null;
 
 		try
 		{
-			await VerifyTablesAsync(context, statement, lease.Connection, lease.Transaction, cancellation);
-			int count;
+			await VerifyTablesAsync();
+			command = context.Source.Driver.CreateCommand(context, selection);
+			command.Connection = lease.Connection;
+			command.Transaction = lease.Transaction;
+			StatementSlotter.Evaluate(context, selection, command);
+			await selection.BindAsync(context, command, cancellation);
 
-			await using(var command = context.Source.Driver.CreateCommand(context, selection))
-			{
-				command.Connection = lease.Connection;
-				command.Transaction = lease.Transaction;
-				StatementSlotter.Evaluate(context, selection, command);
-				await selection.BindAsync(context, command, cancellation);
+			foreach(var parameter in selection.Parameters)
+				parameter.Value = command.Parameters[parameter.Name].Value;
 
-				foreach(var parameter in selection.Parameters)
-					parameter.Value = command.Parameters[parameter.Name].Value;
-
-				var text = command.CommandText.TrimEnd().TrimEnd(';');
-				created = true;
-				command.CommandText = $"CREATE TEMPORARY TABLE {name} (PRIMARY KEY ({string.Join(',', fields)})) ENGINE=InnoDB AS {text} LIMIT 0;";
-				await command.ExecuteNonQueryAsync(cancellation);
-				command.CommandText = $"INSERT INTO {name} {text} FOR UPDATE;";
-				count = await command.ExecuteNonQueryAsync(cancellation);
-			}
+			var text = command.CommandText.TrimEnd().TrimEnd(';');
+			created = true;
+			command.CommandText = $"CREATE TEMPORARY TABLE {name} (PRIMARY KEY ({string.Join(',', fields)})) ENGINE=InnoDB AS {text} LIMIT 0;";
+			await MySqlDriver.ExecuteAsync(context, lease, command.ExecuteNonQueryAsync, cancellation);
+			command.CommandText = $"INSERT INTO {name} {text} FOR UPDATE;";
+			var count = await MySqlDriver.ExecuteAsync(context, lease, command.ExecuteNonQueryAsync, cancellation);
+			await CloseCommandAsync();
 
 			if(count == 0)
 				return false;
 
 			//锁定读取持有元数据锁后再次核实引擎，防止检查与读取之间发生表转换
-			await VerifyTablesAsync(context, statement, lease.Connection, lease.Transaction, cancellation);
+			await VerifyTablesAsync();
 
 			var stable = new SelectStatement(temporary.Identifier("K"));
 			var condition = ConditionExpression.And();
@@ -136,14 +138,16 @@ internal sealed class MySqlReturningFeature : ReturningFeature
 				query.From.Add(join);
 				query.Select.Members.Add(new AggregateExpression(DataAggregateFunction.Count, false, Expression.Constant(1)));
 
-				await using var check = context.Source.Driver.CreateCommand(context, query);
-				check.Connection = lease.Connection;
-				check.Transaction = lease.Transaction;
+				command = context.Source.Driver.CreateCommand(context, query);
+				command.Connection = lease.Connection;
+				command.Transaction = lease.Transaction;
 
-				if(Convert.ToInt64(await check.ExecuteScalarAsync(cancellation)) != count)
+				if(Convert.ToInt64(await MySqlDriver.ExecuteAsync(context, lease, command.ExecuteScalarAsync, cancellation)) != count)
 					throw new NotSupportedException();
 
+				await CloseCommandAsync();
 				query.Select.Members.Clear();
+
 				foreach(var member in returning.Members)
 				{
 					if(member.Kind == ReturningKind.Newer)
@@ -155,20 +159,117 @@ internal sealed class MySqlReturningFeature : ReturningFeature
 				query.Select.Members.Add(stable.Table.CreateField($"__value{i}", older[i].Field.Alias ?? older[i].Field.Name));
 
 			statement.Returning = returning;
-			await using var result = context.Source.Driver.CreateCommand(context, query);
-			result.Connection = lease.Connection;
-			result.Transaction = lease.Transaction;
-			await using var reader = await result.ExecuteReaderAsync(cancellation);
+			command = context.Source.Driver.CreateCommand(context, query);
+			command.Connection = lease.Connection;
+			command.Transaction = lease.Transaction;
+			reader = await MySqlDriver.ExecuteAsync(context, lease, command.ExecuteReaderAsync, cancellation);
+
+			// 读取器观察自己的读取错误。临时表清理完毕后才归还外层租约。
+			if(context.GetFeature<Func<DataSession.ConnectionLease, DbDataReader, DbDataReader>>() is { } borrow)
+				reader = borrow(lease, reader);
+
 			await populate(reader, cancellation);
 			return true;
+		}
+		catch(Exception exception)
+		{
+			cause = exception;
+			throw;
 		}
 		finally
 		{
 			statement.Where = where;
 			statement.Returning = returning;
 
+			// 先关闭读取器和当前命令，再在同一连接上删除临时表。每一步都保留原有故障。
+			await ReleaseAsync(reader);
+			await ReleaseAsync(command);
+
 			if(created)
-				await ExecuteCommandAsync(context, lease.Connection, lease.Transaction, $"DROP TEMPORARY TABLE IF EXISTS {name};", CancellationToken.None);
+			{
+				DbCommand drop = null;
+
+				try
+				{
+					drop = context.Source.Driver.CreateCommand($"DROP TEMPORARY TABLE IF EXISTS {name};");
+					drop.Connection = lease.Connection;
+					drop.Transaction = lease.Transaction;
+					await MySqlDriver.ExecuteAsync(context, lease, drop.ExecuteNonQueryAsync, CancellationToken.None);
+				}
+				catch(Exception exception)
+				{
+					AddFailure(exception);
+				}
+
+				await ReleaseAsync(drop);
+			}
+
+			if(failures != null)
+			{
+				if(cause != null)
+					failures.Insert(0, cause);
+
+				if(failures.Count == 1)
+					ExceptionDispatchInfo.Throw(failures[0]);
+
+				throw new AggregateException(failures);
+			}
+		}
+
+		async ValueTask VerifyTablesAsync()
+		{
+			var tables = statement.From
+				.Select(source => source is JoinClause join ? join.Target : source)
+				.OfType<TableIdentifier>()
+				.Select(table => table.Name)
+				.Distinct(StringComparer.OrdinalIgnoreCase);
+
+			foreach(var table in tables)
+			{
+				command = context.Source.Driver.CreateCommand("SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=@name;");
+				command.Connection = lease.Connection;
+				command.Transaction = lease.Transaction;
+
+				var parameter = command.CreateParameter();
+				parameter.ParameterName = "name";
+				parameter.Value = table;
+				command.Parameters.Add(parameter);
+
+				var engine = await MySqlDriver.ExecuteAsync(context, lease, command.ExecuteScalarAsync, cancellation);
+
+				if(engine is not string engineName || !string.Equals(engineName, "InnoDB", StringComparison.OrdinalIgnoreCase))
+					throw new NotSupportedException();
+
+				await CloseCommandAsync();
+			}
+		}
+
+		ValueTask CloseCommandAsync()
+		{
+			var current = command;
+			command = null;
+			return current.DisposeAsync();
+		}
+
+		void AddFailure(Exception exception)
+		{
+			if(!ReferenceEquals(exception, cause) && failures?.Contains(exception, ReferenceEqualityComparer.Instance) != true)
+				(failures ??= []).Add(exception);
+		}
+
+		async ValueTask ReleaseAsync(IAsyncDisposable resource)
+		{
+			if(resource == null)
+				return;
+
+			try
+			{
+				await resource.DisposeAsync();
+			}
+			catch(Exception exception)
+			{
+				AddFailure(exception);
+			}
 		}
 	}
 	#endregion
@@ -191,43 +292,10 @@ internal sealed class MySqlReturningFeature : ReturningFeature
 				Validate(slave);
 		}
 	}
-
-	private static async ValueTask VerifyTablesAsync(IDataMutateContext context, Statement statement, DbConnection connection, DbTransaction transaction, CancellationToken cancellation)
-	{
-		var tables = statement.From
-			.Select(source => source is JoinClause join ? join.Target : source)
-			.OfType<TableIdentifier>()
-			.Select(table => table.Name)
-			.Distinct(StringComparer.OrdinalIgnoreCase);
-
-		foreach(var table in tables)
-		{
-			await using var command = context.Source.Driver.CreateCommand("SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=@name;");
-			command.Connection = connection;
-			command.Transaction = transaction;
-
-			var parameter = command.CreateParameter();
-			parameter.ParameterName = "name";
-			parameter.Value = table;
-			command.Parameters.Add(parameter);
-
-			var engine = await command.ExecuteScalarAsync(cancellation);
-
-			if(engine is not string name || !string.Equals(name, "InnoDB", StringComparison.OrdinalIgnoreCase))
-				throw new NotSupportedException();
-		}
-	}
 	#endregion
 
 	#region 辅助方法
 	private static string Quote(string name) => "`" + name.Replace("`", "``") + "`";
-	private static async ValueTask ExecuteCommandAsync(IDataMutateContext context, DbConnection connection, DbTransaction transaction, string text, CancellationToken cancellation)
-	{
-		await using var command = context.Source.Driver.CreateCommand(text);
-		command.Connection = connection;
-		command.Transaction = transaction;
-		await command.ExecuteNonQueryAsync(cancellation);
-	}
 	#endregion
 
 	#region 嵌套子类

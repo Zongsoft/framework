@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Collections;
 using System.Collections.Generic;
 using System.Threading;
@@ -13,6 +14,44 @@ namespace Zongsoft.Data.Tests;
 [Collection(MappingCollection.Name)]
 public sealed class DataServiceAsyncPipelineTest
 {
+	[Theory]
+	[InlineData(false, null, false)]
+	[InlineData(true, null, true)]
+	[InlineData(false, true, true)]
+	[InlineData(true, false, false)]
+	public async Task ImportHonorsServiceCapabilityBeforeAuthorization(bool insertable, bool? importable, bool allowed)
+	{
+		using var provider = new ServiceCollection().BuildServiceProvider();
+		var service = new ImportService(provider, insertable, importable);
+		IDataImportable importer = service;
+		var options = new DataImportOptions();
+		var cancellation = TestContext.Current.CancellationToken;
+
+		Assert.Equal(allowed, service.CanImport);
+		Assert.Equal(0, await importer.ImportAsync(null, cancellation));
+
+		if(allowed)
+			Assert.Equal(1, await service.ImportAsync(Stream.Null, "test", options, cancellation));
+		else
+		{
+			await Assert.ThrowsAsync<InvalidOperationException>(() => importer.ImportAsync(Stream.Null, cancellation).AsTask());
+			await Assert.ThrowsAsync<InvalidOperationException>(() => service.ImportAsync(Stream.Null, "test", options, cancellation).AsTask());
+		}
+
+		Assert.Equal(allowed ? 1 : 0, service.Authorizations);
+	}
+
+	[Fact]
+	public async Task AllowInsertionDoesNotEnableImport()
+	{
+		using var provider = new ServiceCollection().BuildServiceProvider();
+		var service = new ImportService(provider, false, null);
+		await Assert.ThrowsAsync<InvalidOperationException>(() => service.InsertAsync(null).AsTask());
+		Assert.Equal(0, await service.InsertAsync(null, DataServiceBase<int>.Options.Insertion.Allow()));
+		await Assert.ThrowsAsync<InvalidOperationException>(() => service.ImportAsync(Stream.Null).AsTask());
+		Assert.Equal(0, service.Authorizations);
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
@@ -422,6 +461,21 @@ public sealed class DataServiceAsyncPipelineTest
 		public Func<IDataServiceContext<int>, CancellationToken, ValueTask> After { get; init; } = (_, _) => ValueTask.CompletedTask;
 		public ValueTask<bool> OnFilteringAsync(IDataServiceContext<int> context, CancellationToken cancellation = default) => this.Before(context, cancellation);
 		public ValueTask OnFilteredAsync(IDataServiceContext<int> context, CancellationToken cancellation = default) => this.After(context, cancellation);
+	}
+
+	private sealed class ImportService(IServiceProvider provider, bool insertable, bool? importable) :
+		DataServiceBase<int>(provider, insertable ? DataServiceMutability.Default : DataServiceMutability.None)
+	{
+		public override bool CanImport => importable ?? base.CanImport;
+		public int Authorizations { get; private set; }
+
+		protected override ValueTask AuthorizeAsync(DataServiceMethod method, IDataOptions options, CancellationToken cancellation)
+		{
+			this.Authorizations++;
+			return ValueTask.CompletedTask;
+		}
+
+		protected override ValueTask<int> OnImportAsync(Stream input, string format, DataImportOptions options, CancellationToken cancellation) => ValueTask.FromResult(1);
 	}
 
 	private sealed class TestService : DataServiceBase<int>

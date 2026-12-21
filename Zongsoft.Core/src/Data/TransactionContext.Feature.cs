@@ -14,14 +14,11 @@
  * Licensed under the MIT License (see LICENSE).
  */
 
-using System;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 
 using Zongsoft.Common;
 using Zongsoft.Components;
-using Zongsoft.Collections;
 using Zongsoft.Data.Transactions;
 
 namespace Zongsoft.Data;
@@ -29,49 +26,33 @@ namespace Zongsoft.Data;
 partial class TransactionContext
 {
 	#region 成员字段
-	private Feature _feature;
+	private IFeature _feature;
+	private Scoper _notifications;
+	private TaskCompletionSource<bool> _condition;
 	#endregion
 
 	#region 内部方法
 	/// <summary>获取当前根事务共享的运行时条件特性。</summary>
 	/// <returns>绑定当前根事务的特性集合。</returns>
-	internal IEnumerable<IFeature> GetFeatures() => [_feature];
+	internal IEnumerable<IFeature> GetFeatures() => [this.Root._feature];
 	#endregion
 
 	#region 分部方法
-	/// <summary>初始化根事务的条件特性，嵌套事务复用相同实例。</summary>
-	partial void OnInitialized() => _feature = this.Parent?.Root._feature ?? new();
+	partial void OnInitialized()
+	{
+		if(this.Parent != null)
+			return;
+
+		//同一根事务只创建一次特性，延期事件通过它共享投递顺序，不持有事务上下文。
+		_condition = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		_notifications = new();
+		_feature = Feature.Defer(new Completion<bool>(_condition.Task, _termination, _notifications));
+	}
 
 	partial void OnFinalized()
 	{
 		if(this.Parent == null)
-			_feature.Complete(this.Status);
-	}
-	#endregion
-
-	#region 嵌套子类
-	/// <summary>以异步条件表达根事务是否成功提交。</summary>
-	private sealed class Feature : IFeature, IPredication
-	{
-		/// <summary>保存根事务的最终条件结果。</summary>
-		private readonly TaskCompletionSource<bool> _completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-		/// <summary>根据已绑定根事务的最终状态求值条件。</summary>
-		/// <param name="argument">条件参数；事务条件仅取决于根事务状态。</param>
-		/// <param name="cancellation">只取消本次求值，不影响事务及其它求值。</param>
-		/// <returns>成功提交返回 <see langword="true"/>，其它最终状态返回 <see langword="false"/>；事务未完成时保持等待。</returns>
-		public ValueTask<bool> PredicateAsync(object argument, CancellationToken cancellation = default) => this.PredicateAsync(argument, null, cancellation);
-
-		/// <summary>根据已绑定根事务的最终状态求值条件。</summary>
-		/// <param name="argument">条件参数；事务条件仅取决于根事务状态。</param>
-		/// <param name="parameters">附加参数；不参与事务条件求值。</param>
-		/// <param name="cancellation">只取消本次求值，不影响事务及其它求值。</param>
-		/// <returns>成功提交返回 <see langword="true"/>，其它最终状态返回 <see langword="false"/>；事务未完成时保持等待。</returns>
-		public ValueTask<bool> PredicateAsync(object argument, Parameters parameters, CancellationToken cancellation = default) => new(_completed.Task.WaitAsync(cancellation));
-
-		/// <summary>在用户完成通知前发布根事务条件的最终结果。</summary>
-		/// <param name="status">根事务的最终状态。</param>
-		public void Complete(TransactionStatus status) => _completed.TrySetResult(status == TransactionStatus.Committed);
+			_condition.TrySetResult(this.Status == TransactionStatus.Committed);
 	}
 	#endregion
 }

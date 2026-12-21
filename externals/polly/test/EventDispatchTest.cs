@@ -109,6 +109,65 @@ public class EventDispatchTest
 		finally { Executor.Pipelines = original; }
 	}
 
+	[Theory]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	[InlineData(false, false)]
+	public async Task DeferredTimeoutDistinguishesCallerAndIndependentCancellation(bool cancel, bool unrelated)
+	{
+		using var caller = new CancellationTokenSource();
+		using var other = new CancellationTokenSource();
+		using var sink = new Sink();
+		var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var timeout = cancel ? TimeSpan.FromSeconds(30) : TimeSpan.FromMilliseconds(50);
+		await using var dispatcher = new EventDispatcher(new Provider(Feature.Defer(new Completion<bool>(ready.Task))))
+		{
+			Pipeline = FeaturePipelineBuilder.Instance.Build<EventContext>(Executor.Features.Timeout(timeout).Build()),
+		};
+		var executor = Executor.Build<EventContext>(async (_, token) =>
+		{
+			started.TrySetResult(token);
+			await Task.Delay(Timeout.Infinite, unrelated ? other.Token : token);
+		});
+
+		await dispatcher.StartAsync();
+		await dispatcher.DispatchAsync(new EventContext<int>(new Registry(), "Changed", 1), executor, caller.Token);
+		ready.SetResult(true);
+		var execution = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+		if(cancel)
+			caller.Cancel();
+
+		other.Cancel();
+		await dispatcher.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+		Assert.NotEqual(caller.Token, execution);
+		if(!cancel)
+			Assert.IsType<global::Polly.Timeout.TimeoutRejectedException>(Assert.Single(sink.Errors));
+		else if(unrelated)
+			Assert.Equal(other.Token, Assert.IsAssignableFrom<OperationCanceledException>(Assert.Single(sink.Errors)).CancellationToken);
+		else
+			Assert.Empty(sink.Errors);
+	}
+
+	private sealed class Sink : Diagnostics.ILogger, IDisposable
+	{
+		public Sink() => Diagnostics.Logging.Loggers.Add(this);
+		public string Name => nameof(Sink);
+		public List<Exception> Errors { get; } = [];
+		public ValueTask FlushAsync(CancellationToken cancellation = default) => ValueTask.CompletedTask;
+		public ValueTask LogAsync<TLog>(TLog log, CancellationToken cancellation = default) where TLog : Diagnostics.ILog
+		{
+			if(log.Exception != null)
+				this.Errors.Add(log.Exception);
+
+			return ValueTask.CompletedTask;
+		}
+
+		public void Dispose() => Diagnostics.Logging.Loggers.Remove(this);
+	}
+
 	private sealed class Registry : EventRegistryBase
 	{
 		public Registry() : base("PollyDispatchTests") => this.Event<int>("Changed");

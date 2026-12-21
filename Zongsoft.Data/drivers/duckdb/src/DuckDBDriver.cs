@@ -45,6 +45,7 @@ public partial class DuckDBDriver : DataDriverBase
 	private DuckDBDriver()
 	{
 		this.Features.Set<IReturningFeature>(new ReturningFeature(older: false));
+		this.Features.Set<Zongsoft.Common.IValidator<DbTransaction>>(new TransactionValidator());
 	}
 	#endregion
 
@@ -74,6 +75,14 @@ public partial class DuckDBDriver : DataDriverBase
 		CommandType = commandType,
 	};
 
+	public override DbCommand CreateCommand(IDataAccessContextBase context, IStatementBase statement)
+	{
+		var write = statement is ExecutionStatement { Command.Mutability: not Metadata.DataCommandMutability.None };
+		var command = (DuckDBCommandAdapter)base.CreateCommand(context, statement);
+		command.DrainScalarResults = write;
+		return command;
+	}
+
 	public override DbConnection CreateConnection(string connectionString = null) =>
 		new DuckDBConnectionAdapter(Configuration.DuckDBConnectionSettingsDriver.Instance.GetSettings(connectionString).GetOptions().ConnectionString);
 	public override DbConnectionStringBuilder CreateConnectionBuilder(string connectionString = null) =>
@@ -86,10 +95,38 @@ public partial class DuckDBDriver : DataDriverBase
 	#endregion
 
 	#region 嵌套子类
+	// DuckDB 对已失效的事务执行 COMMIT 可能静默回滚。普通语句能在提交前暴露事务错误。
+	private sealed class TransactionValidator : Zongsoft.Common.IValidator<DbTransaction>
+	{
+		public bool Validate(DbTransaction transaction, object argument, Action<string> failure = null)
+		{
+			using var command = CreateCommand(transaction);
+			command.ExecuteNonQuery();
+			return true;
+		}
+
+		public async Task<bool> ValidateAsync(DbTransaction transaction, object argument, Action<string> failure = null, CancellationToken cancellation = default)
+		{
+			await using var command = CreateCommand(transaction);
+			await command.ExecuteNonQueryAsync(cancellation).ConfigureAwait(false);
+			return true;
+		}
+
+		private static DbCommand CreateCommand(DbTransaction transaction)
+		{
+			var command = transaction.Connection.CreateCommand();
+			command.Transaction = transaction;
+			command.CommandText = "SELECT 1";
+			return command;
+		}
+	}
+
 	private sealed class DuckDBCommandAdapter : DuckDBCommand
 	{
 		public DuckDBCommandAdapter() { }
 		public DuckDBCommandAdapter(string text) : base(text) { }
+
+		public bool DrainScalarResults { get; set; }
 
 		protected override DbParameter CreateDbParameter() => new Parameter();
 
@@ -101,8 +138,55 @@ public partial class DuckDBDriver : DataDriverBase
 
 		public override async Task<object> ExecuteScalarAsync(CancellationToken cancellation)
 		{
-			await using var reader = await this.ExecuteReaderAsync(CommandBehavior.SingleResult | CommandBehavior.SingleRow, cancellation).ConfigureAwait(false);
-			return await reader.ReadAsync(cancellation).ConfigureAwait(false) && reader.FieldCount > 0 ? reader.GetValue(0) : null;
+			if(!this.DrainScalarResults)
+			{
+				await using var single = await this.ExecuteReaderAsync(CommandBehavior.SingleResult | CommandBehavior.SingleRow, cancellation).ConfigureAwait(false);
+				return await single.ReadAsync(cancellation).ConfigureAwait(false) && single.FieldCount > 0 ? single.GetValue(0) : null;
+			}
+
+			// DuckDB 在切换结果集时执行后续语句。可写命令必须在原租约内执行完整脚本后才能返回首个标量。
+			cancellation.ThrowIfCancellationRequested();
+			var reader = await this.ExecuteReaderAsync(CommandBehavior.Default, cancellation).ConfigureAwait(false);
+			object value = null;
+
+			try
+			{
+				var first = true;
+				do
+				{
+					cancellation.ThrowIfCancellationRequested();
+					while(await reader.ReadAsync(cancellation).ConfigureAwait(false))
+					{
+						if(first && reader.FieldCount > 0)
+							value = reader.GetValue(0);
+
+						first = false;
+						cancellation.ThrowIfCancellationRequested();
+					}
+
+					first = false;
+					cancellation.ThrowIfCancellationRequested();
+				}
+				while(await reader.NextResultAsync(cancellation).ConfigureAwait(false));
+
+				cancellation.ThrowIfCancellationRequested();
+			}
+			catch(Exception cause)
+			{
+				try
+				{
+					await reader.DisposeAsync().ConfigureAwait(false);
+				}
+				catch(Exception cleanup)
+				{
+					throw new AggregateException(cause, cleanup);
+				}
+
+				throw;
+			}
+
+			await reader.DisposeAsync().ConfigureAwait(false);
+			return value;
 		}
 
 		protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellation)

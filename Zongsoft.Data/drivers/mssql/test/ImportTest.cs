@@ -13,6 +13,39 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 	private const string PREFIX = "$Imported:";
 	private readonly DatabaseFixture _database = database;
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task IndependentImportCanEndRootDuringFirstBatchAsync(bool direct)
+	{
+		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
+		const uint USER_ID = 900004;
+		var cancellation = TestContext.Current.CancellationToken;
+		var condition = Condition.Equal(nameof(UserModel.UserId), USER_ID);
+		await _database.Accessor.DeleteAsync<UserModel>(condition);
+
+		await using(var root = new Transaction())
+		{
+			using var context = new DataImportContext(_database.Accessor, "Security.User", Rows(), [nameof(User.UserId), nameof(User.Name)], DataImportOptions.SuppressTransaction().Build());
+
+			if(direct)
+				await context.Source.Driver.Importer.ImportAsync(context, cancellation);
+			else
+				await context.Provider.ImportAsync(context, cancellation);
+
+			Assert.Equal(1, context.Count);
+			Assert.Equal(Transactions.TransactionStatus.Aborted, root.Context.Status);
+
+			async IAsyncEnumerable<User> Rows()
+			{
+				await root.RollbackAsync().WaitAsync(TimeSpan.FromSeconds(5));
+				yield return new User(USER_ID, $"{PREFIX}{Guid.NewGuid():N}");
+			}
+		}
+
+		Assert.True(await _database.Accessor.ExistsAsync<UserModel>(condition));
+	}
+
 	[Fact]
 	public async Task ImportModelAsync()
 	{

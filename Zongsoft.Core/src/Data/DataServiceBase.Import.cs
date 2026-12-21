@@ -42,10 +42,13 @@ partial class DataServiceBase<TModel> : IDataImportable
 		if(input == null)
 			return 0;
 
+		if(!this.CanImport)
+			throw new InvalidOperationException(string.Format(System.Globalization.CultureInfo.CurrentCulture, Properties.Resources.DataService_OperationNotAllowed_Message, nameof(DataAccessMethod.Import)));
+
 		//进行授权验证
 		await this.AuthorizeAsync(DataServiceMethod.Import(), options, cancellation);
 
-		//执行导出操作
+		//执行导入操作
 		return await this.OnImportAsync(input, format, options, cancellation);
 	}
 	#endregion

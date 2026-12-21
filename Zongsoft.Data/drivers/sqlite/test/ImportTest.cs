@@ -13,6 +13,178 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 	private const string PREFIX = "$Imported:";
 	private readonly DatabaseFixture _database = database;
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task DerivedContextPreservesImportTransactionAsync(bool suppressed)
+	{
+		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
+		const uint USER_ID = 900004;
+		var condition = Condition.Equal(nameof(UserModel.UserId), USER_ID);
+		await _database.Accessor.DeleteAsync<UserModel>(condition);
+
+		await using(var root = new Transaction())
+		{
+			var options = new DataImportOptions { TransactionSuppressed = suppressed };
+			using var context = new CustomContext(_database.Accessor, new User(USER_ID, $"{PREFIX}{Guid.NewGuid():N}"), options);
+			var previous = DataEnvironment.Validators;
+
+			try
+			{
+				DataEnvironment.Validators = new ValidatorProvider(previous, context, !suppressed);
+				await context.Provider.ImportAsync(context, TestContext.Current.CancellationToken);
+			}
+			finally { DataEnvironment.Validators = previous; }
+
+			Assert.Equal(!suppressed, options.TransactionSuppressed);
+			Assert.Equal(1, context.Count);
+			await root.RollbackAsync();
+		}
+
+		Assert.Equal(suppressed, await _database.Accessor.ExistsAsync<UserModel>(condition));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task MissingImportFeatureFailsBeforeWritingAsync(bool omitOptions)
+	{
+		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
+		const uint USER_ID = 900005;
+		var condition = Condition.Equal(nameof(UserModel.UserId), USER_ID);
+		await _database.Accessor.DeleteAsync<UserModel>(condition);
+
+		await using(var root = new Transaction())
+		{
+			using var context = new CustomContext(_database.Accessor, new User(USER_ID, $"{PREFIX}{Guid.NewGuid():N}"), new DataImportOptions(), omitOptions);
+			await Assert.ThrowsAsync<InvalidOperationException>(() => context.Source.Driver.Importer.ImportAsync(context, TestContext.Current.CancellationToken).AsTask());
+			Assert.Equal(0, context.Count);
+			await root.CommitAsync();
+		}
+
+		Assert.False(await _database.Accessor.ExistsAsync<UserModel>(condition));
+	}
+
+	private interface IExtension : IDataAccessContext { }
+	private interface IGetter : Common.IDataRecordGetter { }
+	private interface ISetter : Common.IDataParameterSetter { }
+
+	private sealed class CustomContext(DataAccess access, User row, DataImportOptions options, bool? omitOptions = null) :
+		DataImportContext(access, "Security.User", new[] { row }, [nameof(User.UserId), nameof(User.Name)], options), IExtension
+	{
+		public override TFeature GetFeature<TFeature>()
+		{
+			if(omitOptions == true && typeof(TFeature) == typeof(DataImportOptions) ||
+			   omitOptions == false && typeof(TFeature) == typeof(Func<bool, CancellationToken, ValueTask<Common.DataSession.ConnectionLease>>))
+				return default;
+
+			return base.GetFeature<TFeature>();
+		}
+	}
+
+	private sealed class ValidatorProvider(IDataValidatorProvider previous, DataImportContext import, bool suppressed) : IDataValidatorProvider
+	{
+		public IDataValidator GetValidator(IDataAccessContextBase context)
+		{
+			if(ReferenceEquals(context, import))
+			{
+				Assert.Null(import.GetFeature<IGetter>());
+				Assert.Null(import.GetFeature<ISetter>());
+				import.Options.TransactionSuppressed = suppressed;
+			}
+
+			return previous.GetValidator(context);
+		}
+	}
+
+	[Fact]
+	public async Task DirectImportRejectsWaitingForItsRootAsync()
+	{
+		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
+		await using var root = new Transaction();
+		using var context = new DataImportContext(_database.Accessor, "Security.User", Rows(), [nameof(User.UserId), nameof(User.Name)]);
+		await context.Source.Driver.Importer.ImportAsync(context, TestContext.Current.CancellationToken);
+		Assert.Equal(1, context.Count);
+		Assert.False(root.Context.IsCompletionRequested);
+		await root.RollbackAsync();
+
+		async IAsyncEnumerable<User> Rows()
+		{
+			await Task.Yield();
+			await Assert.ThrowsAsync<InvalidOperationException>(() => root.RollbackAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+			yield return new User(900003, $"{PREFIX}{Guid.NewGuid():N}");
+		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ImportPreservesOperationAndDisposalFailuresAsync(bool failRead)
+	{
+		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
+		const uint USER_ID = 900002;
+		var condition = Condition.Equal(nameof(UserModel.UserId), USER_ID);
+		var accessor = _database.Accessor;
+		await accessor.DeleteAsync<UserModel>(condition);
+		var input = new FailingInput(new User(USER_ID, $"{PREFIX}{Guid.NewGuid():N}"), failRead);
+		var error = await Assert.ThrowsAsync<AggregateException>(() => accessor.ImportAsync("Security.User", input, [nameof(User.UserId), nameof(User.Name)], null, TestContext.Current.CancellationToken).AsTask());
+
+		Assert.Equal(2, error.InnerExceptions.Count);
+		if(failRead)
+			Assert.Same(input.ReadError, error.InnerExceptions[0]);
+		else
+		{
+			var constraint = Assert.IsType<DataConstraintException>(error.InnerExceptions[0]);
+			Assert.Equal(1555, constraint.Code);
+			Assert.IsType<Microsoft.Data.Sqlite.SqliteException>(constraint.InnerException);
+		}
+
+		Assert.Same(input.CleanupError, error.InnerExceptions[1]);
+		Assert.Equal(1, input.Disposals);
+		Assert.False(await accessor.ExistsAsync<UserModel>(condition));
+	}
+
+	[Fact]
+	public async Task DirectImportClearsCountAfterIndependentRollbackAsync()
+	{
+		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
+		const uint USER_ID = 900006;
+		var condition = Condition.Equal(nameof(UserModel.UserId), USER_ID);
+		var accessor = _database.Accessor;
+		await accessor.DeleteAsync<UserModel>(condition);
+		var input = new FailingInput(new User(USER_ID, $"{PREFIX}{Guid.NewGuid():N}"), true);
+
+		await using(var root = new Transaction())
+		{
+			using var context = new DataImportContext(accessor, "Security.User", input, [nameof(User.UserId), nameof(User.Name)], DataImportOptions.SuppressTransaction().Build());
+			var error = await Assert.ThrowsAsync<AggregateException>(() => context.Source.Driver.Importer.ImportAsync(context, TestContext.Current.CancellationToken).AsTask());
+
+			Assert.Equal(new[] { input.ReadError, input.CleanupError }, error.InnerExceptions);
+			Assert.Equal(1, input.Disposals);
+			Assert.Equal(0, context.Count);
+			await root.CommitAsync();
+		}
+
+		Assert.False(await accessor.ExistsAsync<UserModel>(condition));
+	}
+
+	private sealed class FailingInput(User user, bool failRead) : IAsyncEnumerable<User>, IAsyncEnumerator<User>
+	{
+		private int _index;
+		public User Current => user;
+		public Exception ReadError { get; } = new FormatException();
+		public Exception CleanupError { get; } = new ApplicationException();
+		public int Disposals { get; private set; }
+
+		public IAsyncEnumerator<User> GetAsyncEnumerator(CancellationToken cancellationToken = default) => this;
+		public ValueTask<bool> MoveNextAsync() => ++_index == 2 && failRead ? ValueTask.FromException<bool>(this.ReadError) : ValueTask.FromResult(_index <= 2);
+		public ValueTask DisposeAsync()
+		{
+			this.Disposals++;
+			return ValueTask.FromException(this.CleanupError);
+		}
+	}
+
 	[Fact]
 	public async Task ImportModelAsync()
 	{

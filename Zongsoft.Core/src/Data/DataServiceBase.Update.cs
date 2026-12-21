@@ -43,38 +43,7 @@ partial class DataServiceBase<TModel>
 		//确认是否可以执行该操作
 		this.EnsureUpdate(options);
 
-		//创建事务
-		await using var transaction = new Transaction();
-
-		try
-		{
-			var count = 0;
-
-			foreach(var item in items)
-			{
-				if(item == null)
-					continue;
-
-				var dictionary = DataDictionary.GetDictionary<TModel>(item);
-
-				//处理数据模型
-				this.OnModel(key, dictionary, options);
-
-				//执行数据更新
-				count += await this.UpdateAsync(dictionary.Data, schema, options, cancellation);
-			}
-
-			//提交事务（异步等待真实提交完成，避免阻塞请求线程）
-			await transaction.CommitAsync(cancellation);
-
-			//返回更新数
-			return count;
-		}
-		catch(Exception exception)
-		{
-			await transaction.RollbackAsync(exception);
-			throw;
-		}
+		return await DataAccessExtension.UpdateBatchAsync(items, item => this.UpdateItemAsync(key, item, schema, options, cancellation), cancellation);
 	}
 
 	public ValueTask<int> UpdateAsync<TKey1>(TKey1 key1, object data, CancellationToken cancellation) where TKey1 : IEquatable<TKey1> => this.UpdateAsync<TKey1>(key1, data, default(DataUpdateOptions), cancellation);
@@ -246,38 +215,7 @@ partial class DataServiceBase<TModel>
 		//确认是否可以执行该操作
 		this.EnsureUpdate(options);
 
-		//创建事务
-		await using var transaction = new Transaction();
-
-		try
-		{
-			var count = 0;
-
-			await foreach(var item in items.WithCancellation(cancellation))
-			{
-				if(item == null)
-					continue;
-
-				var dictionary = DataDictionary.GetDictionary<TModel>(item);
-
-				//处理数据模型
-				this.OnModel(key, dictionary, options);
-
-				//执行数据更新
-				count += await this.UpdateAsync(dictionary.Data, schema, options, cancellation);
-			}
-
-			//提交事务（异步等待真实提交完成，避免阻塞请求线程）
-			await transaction.CommitAsync(cancellation);
-
-			//返回更新数
-			return count;
-		}
-		catch(Exception exception)
-		{
-			await transaction.RollbackAsync(exception);
-			throw;
-		}
+		return await DataAccessExtension.UpdateBatchAsync(items, item => this.UpdateItemAsync(key, item, schema, options, cancellation), cancellation);
 	}
 	#endregion
 
@@ -288,6 +226,18 @@ partial class DataServiceBase<TModel>
 			return ValueTask.FromResult(0);
 
 		return this.DataAccess.UpdateAsync(this.Name, data, criteria, schema, options, this.OnUpdatingAsync, this.OnUpdatedAsync, cancellation);
+	}
+	#endregion
+
+	#region 私有方法
+	private ValueTask<int> UpdateItemAsync(string key, object item, string schema, DataUpdateOptions options, CancellationToken cancellation)
+	{
+		if(item == null)
+			return ValueTask.FromResult(0);
+
+		var dictionary = DataDictionary.GetDictionary<TModel>(item);
+		this.OnModel(key, dictionary, options);
+		return this.UpdateAsync(dictionary.Data, schema, options, cancellation);
 	}
 	#endregion
 }

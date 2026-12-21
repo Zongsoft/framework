@@ -1,13 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Version>3.1.1</Version>
+		<Version>3.2.0</Version>
+		<PackageReleaseNotes>批量导入使用独立连接时先借用连接再读取输入，同时保留记录处理和枚举器释放故障。</PackageReleaseNotes>
 		<Product>Zongsoft Data Driver for ClickHouse</Product>
 		<Description>This is a data driver for ClickHouse of the Zongsoft data engine.</Description>
 		<Copyright>Copyright(C) Zongsoft Studio 2010-2024. All rights reserved.</Copyright>
 		<RootNamespace>Zongsoft.Data.ClickHouse</RootNamespace>
 		<IncludeSymbols>true</IncludeSymbols>
 		<IsPackable>true</IsPackable>
-		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+		<IsPackable Condition="'$(Configuration)' == 'Debug'">false</IsPackable>
+		<GeneratePackageOnBuild>$(IsPackable)</GeneratePackageOnBuild>
 		<PackageProjectUrl>https://github.com/Zongsoft/framework</PackageProjectUrl>
 		<RepositoryUrl>https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/clickhouse</RepositoryUrl>
 	</PropertyGroup>
@@ -38,8 +40,8 @@
 		</When>
 		<Otherwise>
 			<ItemGroup>
-				<PackageReference Include="Zongsoft.Core" VersionOverride="8.7.0" />
-				<PackageReference Include="Zongsoft.Data" VersionOverride="8.2.0" />
+				<PackageReference Include="Zongsoft.Core" VersionOverride="8.8.0" />
+				<PackageReference Include="Zongsoft.Data" VersionOverride="8.3.0" />
 			</ItemGroup>
 		</Otherwise>
 	</Choose>

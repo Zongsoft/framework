@@ -107,11 +107,38 @@ public sealed class TransactionEventDispatchTest
 		{
 			Assert.Equal(commit, await entered.Task.WaitAsync(TimeSpan.FromSeconds(5)));
 			Assert.False(completion.IsCompleted);
+			Assert.Null(transaction.Context.Completion);
 			Assert.Equal(commit ? TransactionStatus.Committed : TransactionStatus.Aborted, transaction.Context.Status);
 		}
 		finally { release.TrySetResult(); }
 
 		await completion.WaitAsync(TimeSpan.FromSeconds(5));
+	}
+
+	[Fact]
+	public async Task ChildNotificationCanRollbackRootAfterDirectWaitWasRejected()
+	{
+		await using var root = new Transaction();
+		var condition = Assert.IsAssignableFrom<IPredication>(Assert.Single(Transaction.Features.GetFeatures()));
+		await using var child = new Transaction();
+		var observed = false;
+		child.Context.Completed += async (_, _, _) =>
+		{
+			await Task.Yield();
+			var pending = condition.PredicateAsync(null).AsTask();
+			Assert.True(pending.IsFaulted);
+			await Assert.ThrowsAsync<InvalidOperationException>(() => pending);
+
+			var result = await root.RollbackAsync().WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.Equal(TransactionStatus.Aborted, result.Status);
+			Assert.False(await condition.PredicateAsync(null));
+			observed = true;
+		};
+
+		var completion = await child.CommitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+		Assert.False(completion.HasFailures);
+		Assert.True(observed);
+		Assert.Equal(TransactionStatus.Aborted, root.Context.Status);
 	}
 
 	[Fact]
@@ -139,6 +166,61 @@ public sealed class TransactionEventDispatchTest
 		Assert.Equal("second", Assert.IsType<MutableArgument>(received.Argument).Message);
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task Rollback_NotificationKeepsAbortedConditionAfterCallerExits(bool implicitRollback)
+	{
+		var channel = new RecordingChannel();
+		await RunAsync(channel, async exchanger =>
+		{
+			await using var root = new Transaction();
+			root.Context.Completed += async (_, _, token) =>
+			{
+				await Task.Yield();
+				Assert.Same(root, Transaction.Current);
+				await exchanger.ExchangeAsync(CreateContext(new() { Message = "aborted" }), token);
+			};
+
+			if(!implicitRollback)
+				await root.RollbackAsync();
+
+			var disposal = root.DisposeAsync();
+			Assert.Null(Transaction.Current);
+			await disposal;
+			Assert.False(root.Context.Completion.HasFailures);
+			Assert.Equal(TransactionStatus.Aborted, root.Context.Status);
+		});
+		Assert.Empty(channel.Contexts);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task Notification_UsesCompletingRootInsteadOfCallersDecision(bool commit)
+	{
+		var channel = new RecordingChannel();
+		await RunAsync(channel, async exchanger =>
+		{
+			await using var target = await Task.Run(() => new Transaction());
+			await using var caller = new Transaction();
+			await (commit ? caller.RollbackAsync() : caller.CommitAsync());
+			target.Context.Completed += async (_, _, token) =>
+			{
+				await Task.Yield();
+				await exchanger.ExchangeAsync(CreateContext(new() { Message = "target" }), token);
+			};
+
+			var completion = await (commit ? target.CommitAsync() : target.RollbackAsync());
+			Assert.False(completion.HasFailures);
+			Assert.Same(caller, Transaction.Current);
+
+			if(commit)
+				await channel.WaitForCountAsync(1);
+		});
+		Assert.Equal(commit ? 1 : 0, channel.SendCount);
+	}
+
 	[Fact]
 	public async Task EventsAfterRollbackAreDiscardedUntilAmbientTransactionExits()
 	{
@@ -153,8 +235,10 @@ public sealed class TransactionEventDispatchTest
 		Assert.Empty(channel.Contexts);
 	}
 
-	[Fact]
-	public async Task SendAsync_ActiveTransaction_DefersUntilCommitAndSnapshotsPayloadAsync()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task SendAsync_ActiveTransaction_DefersUntilCommitAndSnapshotsPayloadAsync(bool failCleanupAndNotification)
 	{
 		var inner = new RecordingChannel();
 		var channel = inner;
@@ -176,7 +260,16 @@ public sealed class TransactionEventDispatchTest
 			argument.Detail.Value = "nested-after";
 			context.Parameters["Value"] = "after";
 
-			await transaction.CommitAsync();
+			if(failCleanupAndNotification)
+			{
+				var participant = new EnlistmentResult(EnlistmentPhase.Commit, TransactionStatus.Committed, "source",
+					[new(TransactionFailureKind.Cleanup, new InvalidOperationException())]);
+				Assert.True(transaction.Context.Enlist(new DelegateEnlistment(_ => { }, participant)));
+				transaction.Context.Completed += (_, _, _) => throw new ApplicationException();
+			}
+
+			var completion = await transaction.CommitAsync();
+			Assert.Equal(failCleanupAndNotification ? 2 : 0, completion.Failures.Count);
 			await inner.WaitForCountAsync(1);
 
 			var received = Assert.IsType<EventContext<MutableArgument>>(Assert.Single(inner.Contexts));
@@ -228,7 +321,7 @@ public sealed class TransactionEventDispatchTest
 			}
 			finally
 			{
-				await Assert.ThrowsAsync<InvalidOperationException>(() => transaction.DisposeAsync().AsTask());
+				await transaction.DisposeAsync();
 			}
 		});
 
@@ -319,6 +412,47 @@ public sealed class TransactionEventDispatchTest
 				["first", "second"],
 				inner.Contexts.Select(context => Assert.IsType<MutableArgument>(Assert.IsType<EventContext<MutableArgument>>(context).Argument).Message));
 		});
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ChildNotification_RejectsDirectConditionWaitButAcceptsDeferredEvent(bool commit)
+	{
+		var channel = new RecordingChannel();
+		await RunAsync(channel, async exchanger =>
+		{
+			await using var root = new Transaction();
+			var feature = Assert.IsAssignableFrom<IPredication>(Assert.Single(Transaction.Features.GetFeatures()));
+			var context = CreateContext(new() { Message = "nested" });
+			Exception failure = null;
+			using var cancellation = new CancellationTokenSource();
+
+			await using(var child = new Transaction())
+			{
+				child.Context.Completed += async (_, _, token) =>
+				{
+					await Task.Yield();
+					Assert.Same(feature, Assert.Single(Transaction.Features.GetFeatures()));
+					failure = await Record.ExceptionAsync(() => feature.PredicateAsync(context, context.Parameters, token).AsTask().WaitAsync(TimeSpan.FromSeconds(2)));
+					await exchanger.ExchangeAsync(CreateContext(new() { Message = "canceled" }), cancellation.Token);
+					cancellation.Cancel();
+					await exchanger.ExchangeAsync(context, token);
+				};
+				var result = await child.CommitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.False(result.HasFailures);
+				Assert.IsType<InvalidOperationException>(failure);
+				Assert.Equal(0, channel.SendCount);
+			}
+
+			await (commit ? root.CommitAsync() : root.RollbackAsync());
+			Assert.Equal(commit, await feature.PredicateAsync(context, context.Parameters));
+		});
+
+		if(commit)
+			Assert.Equal("nested", Assert.IsType<EventContext<MutableArgument>>(Assert.Single(channel.Contexts)).Argument.Message);
+		else
+			Assert.Empty(channel.Contexts);
 	}
 
 	[Fact]
@@ -453,15 +587,15 @@ public sealed class TransactionEventDispatchTest
 
 	private sealed class ThrowingEnlistment : IEnlistment
 	{
-		public ValueTask OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation) => throw new InvalidOperationException("Expected enlistment failure.");
+		public ValueTask<EnlistmentResult> OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation) => throw new InvalidOperationException("Expected enlistment failure.");
 	}
 
-	private sealed class DelegateEnlistment(Action<EnlistmentContext> enlist) : IEnlistment
+	private sealed class DelegateEnlistment(Action<EnlistmentContext> enlist, EnlistmentResult result = null) : IEnlistment
 	{
-		public ValueTask OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation)
+		public ValueTask<EnlistmentResult> OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation)
 		{
 			enlist(context);
-			return ValueTask.CompletedTask;
+			return ValueTask.FromResult(result ?? new EnlistmentResult(context.Phase, null));
 		}
 	}
 

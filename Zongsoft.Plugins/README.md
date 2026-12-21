@@ -114,16 +114,16 @@ A host is a launcher, not a business module. Ready-made terminal, daemon and Web
 
 ### Deployment Composition from Real Projects
 
-[Main.plugin](plugins/Main.plugin) and [Terminal.plugin](plugins/Terminal.plugin) are the framework's existing base manifests. Discussions ships its forum module through the [domain deployment manifest](../../discussions/src/Zongsoft.Discussions.deploy) and [Web deployment manifest](../../discussions/src/api/Zongsoft.Discussions.Web.deploy).
+[Main.plugin](plugins/Main.plugin) and [Terminal.plugin](plugins/Terminal.plugin) are the framework's existing base manifests. Discussions ships its forum module through the [domain deployment manifest](../../discussions/src/Zongsoft.Discussions.deploy) and [Web deployment manifest](../../discussions/api/Zongsoft.Discussions.Web.deploy).
 
 Add this composition fragment to a compatible existing test host's deployment plan. It specifies destinations for the two business packages, not the host's complete manifest:
 
 ```ini
 [plugins zongsoft discussions]
-nuget:Zongsoft.Discussions
+nuget:Zongsoft.Discussions@1.1.0
 
 [plugins zongsoft discussions web]
-nuget:Zongsoft.Discussions.Web
+nuget:Zongsoft.Discussions.Web@1.1.0
 ```
 
 The domain package contains `Zongsoft.Discussions.dll` and matching `.plugin`, `.option`, and `.mapping` files. The Web package contains `Zongsoft.Discussions.Web.dll`, its manifest and archive templates. Their package-root `.deploy` files copy from `artifacts/` and `lib/${Framework}/`; these are package paths, not source-directory paths.
@@ -203,11 +203,11 @@ The module resolves Core's `IDataAccessProvider` through its own `Services` and 
 - The [business manifest](../../discussions/src/Zongsoft.Discussions.plugin) composes the module, validators, filters and identity extensions.
 - The [business options](../../discussions/src/Zongsoft.Discussions.option) provide `general.siteId` and `general.basePath` under `/Discussions`; XML attributes become scalar configuration keys. Repository site values and storage paths are not production configuration.
 - The [data mapping](../../discussions/src/Zongsoft.Discussions.mapping) defines real forum entities and relationships; [database scripts](../../discussions/database/) define database structures.
-- [ForumService](../../discussions/src/Services/ForumService.cs) registers through `[Service]` and uses Core's data-service base; [ForumController](../../discussions/src/api/Controllers/ForumController.cs) consumes that domain service.
+- [ForumService](../../discussions/src/Services/ForumService.cs) registers through `[Service]` and uses Core's data-service base; [ForumController](../../discussions/api/Controllers/ForumController.cs) consumes that domain service.
 
 ### Trace an Actual Call
 
-For moderator lookup, the controller reads the request's data schema and calls `ForumService.GetModerators`. The service queries the `ForumUser` relationship through `IDataAccess.Select<UserProfile>`. Host deployment and configuration supply the data engine, connection and driver; business objects do not own concrete database clients. Security and site handling require the complete plugin chain, not an isolated query excerpt.
+For moderator lookup, the controller reads the request's data schema and calls `ForumService.GetModeratorsAsync`. The service queries the `ForumUser` relationship through `IDataAccess.SelectAsync<Forum.ForumUser>`. Host deployment and configuration supply the data engine, connection and driver; business objects do not own concrete database clients. Security and site handling require the complete plugin chain, not an isolated query excerpt.
 
 ### Verification and Ownership
 

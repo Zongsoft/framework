@@ -71,26 +71,7 @@ public static partial class DataServiceExtension
 		if(items == null)
 			return 0;
 
-		await using var transaction = new Transaction();
-
-		try
-		{
-			int count = 0;
-
-			foreach(var item in items)
-				count += await service.UpdateAsync(item, schema, options, cancellation);
-
-			//提交事务（异步等待真实提交完成，避免阻塞调用线程）
-			await transaction.CommitAsync(cancellation);
-
-			//返回更新记录数
-			return count;
-		}
-		catch(Exception exception)
-		{
-			await transaction.RollbackAsync(exception);
-			throw;
-		}
+		return await DataAccessExtension.UpdateBatchAsync(items, item => service.UpdateAsync(item, schema, options, cancellation), cancellation);
 	}
 
 	public static ValueTask<int> UpdateManyAsync<T>(this IDataService service, IAsyncEnumerable<T> items, CancellationToken cancellation) => UpdateManyAsync<T>(service, items, string.Empty, null, cancellation);
@@ -105,26 +86,7 @@ public static partial class DataServiceExtension
 		if(items == null)
 			return 0;
 
-		await using var transaction = new Transaction();
-
-		try
-		{
-			int count = 0;
-
-			await foreach(var item in items.WithCancellation(cancellation))
-				count += await service.UpdateAsync(item, schema, options, cancellation);
-
-			//提交事务（异步等待真实提交完成，避免阻塞调用线程）
-			await transaction.CommitAsync(cancellation);
-
-			//返回更新记录数
-			return count;
-		}
-		catch(Exception exception)
-		{
-			await transaction.RollbackAsync(exception);
-			throw;
-		}
+		return await DataAccessExtension.UpdateBatchAsync(items, item => service.UpdateAsync(item, schema, options, cancellation), cancellation);
 	}
 	#endregion
 }

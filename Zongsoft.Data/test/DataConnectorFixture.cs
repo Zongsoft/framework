@@ -37,9 +37,11 @@ public partial class DataConnectorTest
 		public Func<CancellationToken, Task> Begin { get; set; }
 		public Func<CancellationToken, Task> Commit { get; set; }
 		public Func<CancellationToken, Task> Rollback { get; set; }
+		public Func<CancellationToken, Task> Prepare { get; set; }
 		public Func<CancellationToken, Task> Execute { get; set; }
 		public Func<CancellationToken, Task<bool>> Read { get; set; }
 		public Func<CancellationToken, Task<bool>> NextResult { get; set; }
+		public Func<CancellationToken, Task<bool>> ReadField { get; set; }
 		public Func<Task> ConnectionDispose { get; set; }
 		public Func<Task> TransactionDispose { get; set; }
 		public Func<Task> CommandDispose { get; set; }
@@ -179,7 +181,7 @@ public partial class DataConnectorTest
 		}
 	}
 
-	internal sealed class DbCommandMocker(DataDriverMocker driver) : DbCommand
+	internal sealed class DbCommandMocker(DataDriverMocker driver, Action releaseUnbound = null) : DbCommand
 	{
 		private int _disposeCount;
 		public override string CommandText { get; set; }
@@ -202,7 +204,7 @@ public partial class DataConnectorTest
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			this.PrepareCount++;
-			return Task.CompletedTask;
+			return driver.Prepare?.Invoke(cancellationToken) ?? Task.CompletedTask;
 		}
 		public override async Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken)
 		{
@@ -229,8 +231,13 @@ public partial class DataConnectorTest
 		}
 		protected override void Dispose(bool disposing)
 		{
-			if(disposing)
+			if(!disposing)
+				return;
+			if(releaseUnbound == null || this.Connection != null)
 				throw new InvalidOperationException("A synchronous provider entry point was used.");
+
+			Interlocked.Increment(ref _disposeCount);
+			releaseUnbound();
 		}
 		public override async ValueTask DisposeAsync()
 		{
@@ -300,6 +307,12 @@ public partial class DataConnectorTest
 		}
 		public override int GetInt32(int ordinal) => ordinal == 0 ? 1 : throw new IndexOutOfRangeException();
 		public override bool IsDBNull(int ordinal) => false;
+		public override Task<bool> IsDBNullAsync(int ordinal, CancellationToken cancellationToken) =>
+			driver.ReadField?.Invoke(cancellationToken) ?? base.IsDBNullAsync(ordinal, cancellationToken);
+		public override Task<T> GetFieldValueAsync<T>(int ordinal, CancellationToken cancellationToken) =>
+			driver.ReadField != null && typeof(T) == typeof(bool) ?
+				(Task<T>)(object)driver.ReadField(cancellationToken) :
+				base.GetFieldValueAsync<T>(ordinal, cancellationToken);
 		public override bool GetBoolean(int ordinal) => throw new InvalidOperationException("A synchronous provider entry point was used.");
 		public override byte GetByte(int ordinal) => throw new InvalidOperationException("A synchronous provider entry point was used.");
 		public override long GetBytes(int ordinal, long dataOffset, byte[] buffer, int bufferOffset, int length) => throw new InvalidOperationException("A synchronous provider entry point was used.");

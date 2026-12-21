@@ -14,39 +14,22 @@
  * Licensed under the MIT License (see LICENSE).
  */
 
-using System;
 using System.Threading;
 using System.Threading.Tasks;
+
+using Zongsoft.Data.Transactions;
 
 namespace Zongsoft.Data.Common;
 
 partial class DataSession
 {
-	private sealed class Enlistment(DataSession session) : Transactions.IEnlistment
+	private sealed class Enlistment(DataSession session) : IEnlistment
 	{
-		private readonly DataSession _session = session;
-
-		public async ValueTask OnEnlistAsync(Transactions.EnlistmentContext context, CancellationToken cancellation)
+		public ValueTask<EnlistmentResult> OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation)
 		{
-			if(GetCompletion(context.Phase, out var completion))
-				await _session.RequestCompletionAsync(completion).ConfigureAwait(false);
-		}
-
-		private static bool GetCompletion(Transactions.EnlistmentPhase phase, out CompletionKind completion)
-		{
-			switch(phase)
-			{
-				case Transactions.EnlistmentPhase.Commit:
-					completion = CompletionKind.Commit;
-					return true;
-				case Transactions.EnlistmentPhase.Abort:
-				case Transactions.EnlistmentPhase.Rollback:
-					completion = CompletionKind.Rollback;
-					return true;
-				default:
-					completion = CompletionKind.None;
-					return false;
-			}
+			// 提前处置可能已经接受回滚。向根事务交付真实决议和结果，不能用本次请求覆盖它们。
+			var completion = context.Phase == EnlistmentPhase.Commit ? Signal.Commit : Signal.Rollback;
+			return session.RequestCompletionAsync(completion);
 		}
 	}
 }

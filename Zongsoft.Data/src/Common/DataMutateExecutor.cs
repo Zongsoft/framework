@@ -57,13 +57,24 @@ public abstract class DataMutateExecutor<TStatement> : IDataExecutor<TStatement>
 
 			var continued = false;
 
-			foreach(var batch in StatementBatch.Split(batchStatement, context.Data))
+			var batches = StatementBatch.Split(batchStatement, context.Data).GetEnumerator();
+
+			try
 			{
-				cancellation.ThrowIfCancellationRequested();
-				context.Data = batch;
-				continued |= await this.MutateAsync(context, statement, cancellation);
+				while(batches.MoveNext())
+				{
+					cancellation.ThrowIfCancellationRequested();
+					context.Data = batches.Current;
+					continued |= await this.MutateAsync(context, statement, cancellation);
+				}
+			}
+			catch(Exception exception)
+			{
+				DataSession.ReleaseInputAfterFailure(batches, exception);
+				throw;
 			}
 
+			batches.Dispose();
 			return continued;
 		}
 		finally
@@ -103,7 +114,9 @@ public abstract class DataMutateExecutor<TStatement> : IDataExecutor<TStatement>
 
 			try
 			{
-				while(await reader.ReadAsync(cancellation))
+				using var scope = new DataSession.Reading(reader);
+
+				while(await scope.ReadAsync(cancellation).ConfigureAwait(false))
 				{
 					cancellation.ThrowIfCancellationRequested();
 					if(returning)
@@ -118,7 +131,13 @@ public abstract class DataMutateExecutor<TStatement> : IDataExecutor<TStatement>
 					}
 				}
 			}
-			finally { (enumerator as IDisposable)?.Dispose(); }
+			catch(Exception exception)
+			{
+				DataSession.ReleaseInputAfterFailure(enumerator, exception, reader);
+				throw;
+			}
+
+			(enumerator as IDisposable)?.Dispose();
 		}
 
 		if(reader.RecordsAffected > 0)
@@ -138,58 +157,88 @@ public abstract class DataMutateExecutor<TStatement> : IDataExecutor<TStatement>
 	{
 		if(statement.Returning != null && context.Source.Features.Get<IReturningFeature>() is { } feature)
 		{
-			return feature.ExecuteAsync(context, statement,
-				token => this.MutateCoreAsync(context, statement, token),
-				(reader, token) => this.OnMutatedAsync(context, statement, reader, token), cancellation);
+			return this.ExecuteReturningAsync(feature, context, statement, cancellation);
 		}
 
-		return this.MutateCoreAsync(context, statement, cancellation);
+		return this.MutateCoreAsync(context, statement, false, cancellation);
 	}
 	#endregion
 
 	#region 私有方法
-	private async ValueTask<bool> MutateCoreAsync(IDataMutateContext context, TStatement statement, CancellationToken cancellation)
+	private async ValueTask<bool> ExecuteReturningAsync(IReturningFeature feature, IDataMutateContext context, TStatement statement, CancellationToken cancellation)
+	{
+		// 标准实现自行保护直接调用。派生类可能重新实现接口，仍须覆盖整个分派过程。
+		using var scope = feature.GetType() == typeof(ReturningFeature) ? null : context.Session.GuardReturning();
+		return await feature.ExecuteAsync(context, statement,
+			token => this.MutateCoreAsync(context, statement, true, token),
+			PopulateAsync, cancellation).ConfigureAwait(false);
+
+		async ValueTask<bool> PopulateAsync(DbDataReader reader, CancellationToken token)
+		{
+			using var guard = DataSession.GuardReader(reader);
+			if(guard == null)
+				return await this.OnMutatedAsync(context, statement, reader, token).ConfigureAwait(false);
+
+			bool continued;
+
+			try
+			{
+				continued = await this.OnMutatedAsync(context, statement, reader, token).ConfigureAwait(false);
+			}
+			catch(Exception exception)
+			{
+				await DataSession.FinishReadAsync(reader, exception).ConfigureAwait(false);
+				throw;
+			}
+
+			await DataSession.FinishReadAsync(reader).ConfigureAwait(false);
+			return continued;
+		}
+	}
+
+	private async ValueTask<bool> MutateCoreAsync(IDataMutateContext context, TStatement statement, bool returning, CancellationToken cancellation)
 	{
 		bool continued;
 
 		//调用写入操作开始方法
 		await this.OnMutatingAsync(context, statement, cancellation);
 
-		//根据生成的脚本创建对应的数据命令
-		await using var command = context.Session.Build(context, statement);
+		var command = context.Session.Build(context, statement, returning);
+		DbDataReader reader = null;
 
-		//处理语句的插槽替换运算
-		StatementSlotter.Evaluate(context, statement, command);
-
-		//绑定命令参数
-		await statement.BindAsync(context, command, cancellation);
-
-		if(statement.Returning != null && statement.Returning.Table == null)
+		try
 		{
-			await using(var reader = await command.ExecuteReaderAsync(cancellation))
+			StatementSlotter.Evaluate(context, statement, command);
+			await statement.BindAsync(context, command, cancellation).ConfigureAwait(false);
+
+			if(statement.Returning != null && statement.Returning.Table == null)
 			{
-				//调用写入操作完成方法
-				continued = await this.OnMutatedAsync(context, statement, reader, cancellation);
+				reader = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
+
+				using(DataSession.GuardReader(reader))
+					continued = await this.OnMutatedAsync(context, statement, reader, cancellation).ConfigureAwait(false);
+			}
+			else
+			{
+				var count = await command.ExecuteNonQueryAsync(cancellation).ConfigureAwait(false);
+				context.Count += count;
+				continued = await this.OnMutatedAsync(context, statement, count, cancellation).ConfigureAwait(false);
 			}
 		}
-		else
+		catch(Exception exception)
 		{
-			//执行数据命令操作
-			var count = await command.ExecuteNonQueryAsync(cancellation);
-
-			//累加总受影响的记录数
-			context.Count += count;
-
-			//调用写入操作完成方法
-			continued = await this.OnMutatedAsync(context, statement, count, cancellation);
+			await DataSession.ReleaseReaderAsync(reader, command, exception).ConfigureAwait(false);
+			throw;
 		}
 
-		//如果需要继续并且有从属语句则尝试绑定从属写操作数据
+		await DataSession.ReleaseReaderAsync(reader, command).ConfigureAwait(false);
+
 		if(continued && statement.HasSlaves)
 			Bind(context.Data, statement.Slaves);
 
 		return continued;
 	}
+
 	private static void Bind(object data, IEnumerable<IStatementBase> statements)
 	{
 		if(data == null)

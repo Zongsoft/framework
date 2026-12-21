@@ -49,7 +49,9 @@ public sealed class FeatureProvider : IFeatureProvider
 
 	/// <summary>先固定组合中全部来源的引用快照，再捕获绑定环境的特性。</summary>
 	/// <returns>按引用去重的特性快照；同一来源只调用一次，重复或循环的组合引用只展开一次。</returns>
-	public IEnumerable<IFeature> GetFeatures()
+	public IEnumerable<IFeature> GetFeatures() => this.Capture();
+
+	internal IFeature[] Capture()
 	{
 		var providers = new List<IFeatureProvider>();
 		var visited = new HashSet<IFeatureProvider>(ReferenceEqualityComparer.Instance);

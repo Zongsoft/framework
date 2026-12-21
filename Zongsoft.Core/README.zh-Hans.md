@@ -62,6 +62,39 @@ dotnet add package Zongsoft.Core
 - **运行时辅助** _(`Zongsoft.Resources`、`Zongsoft.Scheduling`、`Zongsoft.Versioning`、`Zongsoft.Terminals`)_
   > 资源定位、触发器抽象、语义化版本解析，以及终端/控制台命令执行。
 
+## 异步作用域
+
+用 [`Zongsoft.Common.Scoper`](src/Common/Scoper.cs) 标记一段逻辑执行流。每个需要单独检查的资源持有一个实例。下面的回调允许独立调用并行执行，并拒绝同一调用链内的重入。
+
+```csharp
+private readonly Zongsoft.Common.Scoper _scoper = new();
+
+public async ValueTask InvokeAsync(Func<ValueTask> callback)
+{
+	if(_scoper.IsEntered)
+		throw new InvalidOperationException();
+
+	using var scope = _scoper.Enter();
+	await callback();
+}
+```
+
+作用域可嵌套并随执行上下文传播。建议使用 `using` 从内向外依次退出，长时间循环中应先退出本次作用域再进入下一次。释放返回的对象只撤销本次登记，已捕获该登记的子任务也会看到它失效。用 `Scoper.Enter(first, second)` 同时进入多个作用域。它不提供互斥，也不会取消已启动的任务。
+
+## 共享异步结果
+
+[`Zongsoft.Common.Completion<T>`](src/Common/Completion.cs) 包装已有任务。多个调用方可以直接 `await` 同一个结果，也可以单独取消自己的等待。下面的示例中，`operation` 是已有的 `Task<int>`，`owner` 是负责完成该任务的操作所使用的 `Scoper`。
+
+```csharp
+var completion = new Zongsoft.Common.Completion<int>(operation, owner);
+var value = await completion.WaitAsync(cancellation).ConfigureAwait(false);
+var sameValue = await completion;
+```
+
+可以不指定作用域，也可以指定多个作用域。任务尚未完成时，在任一指定作用域内发起等待会得到 `InvalidOperationException`，即使传入的令牌已经取消。任务完成后，等待者可以直接取得结果或观察原始故障与取消。请勿使用未初始化的 `default(Completion<T>)`。
+
+作用域检查发生在调用 `WaitAsync`、`GetAwaiter` 或 `ConfigureAwait` 时。在作用域外提前取得的任务或等待器不会再次检查，避免在负责产生结果的回调中等待它们。共享布尔结果可以通过 [`Feature.Defer`](docs/event-dispatching.zh-Hans.md) 用作事件投递条件。
+
 ## 数据库值转换
 
 引入 `System.Data` 和 `Zongsoft.Data` 后，可以调用 `DbType.ConvertValue(value)` 转换数据库值。传入 `null` 或 `DBNull.Value` 时，结果均为 `DBNull.Value`。
@@ -198,6 +231,8 @@ IDataAccess 和 IDataService 使用异步数据库方法。标量和写入操作
 
 InsertManyAsync、UpsertManyAsync、UpdateManyAsync 和访问层 ImportAsync 支持内存集合与 IAsyncEnumerable<T>。事件处理器接受取消令牌并返回 ValueTask；需要数据库或网络访问的处理器应等待操作完成。
 
+访问器和数据服务的 `UpdateManyAsync` 在提交前释放输入枚举器。读取或更新失败且释放也失败时，`AggregateException` 按顺序保留原始异常和释放异常。回滚再次失败时，可从外层聚合异常中取得这组异常和回滚故障。
+
 UpdateAsync 使用 TryGetValue 向模型回填确定的主键等值常量。IN、区间、不等条件、表达式、冲突的等值条件及 OR 分支不提供单个主键值。公开入口和受保护的更新入口遵循相同规则。DeleteAsync 将验证后的完整条件传入数据访问器，不提取单个主键。
 
 单条查询的 Getted 事件提供已经取得的 Result 快照；读取该属性不会再次查询。IPageable.Paginated 在首条结果输出前完成，适合设置分页响应信息。数据服务的模板导出通过 GetModelAsync 等待模型提供程序取数。
@@ -276,23 +311,55 @@ var deleted = options.Returning.Rows
 
 ## 事务
 
-`Transaction` 使用 `CommitAsync`、`RollbackAsync` 和 `DisposeAsync`，通过 `await using` 管理范围。未提交的事务在释放时回滚；嵌套事务回滚使根事务只能回滚。提交仅在接受决议前响应取消，已经开始的提交、回滚和释放会等待实际完成。重复终结等待相同结果，失败也会继续向等待者传播。
+**升级至 8.8.0** 时，请重新编译调用 `CommitAsync` 或 `RollbackAsync` 的应用和插件，并将自定义 `IEnlistment.OnEnlistAsync` 的返回类型改为 `ValueTask<EnlistmentResult>`。宿主使用 `Zongsoft.Web` 或 `Zongsoft.Data` 时，所用的库至少需要 8.3.0。插件式 Web 宿主还需要 `Zongsoft.Plugins.Web` 8.2.0 或更高版本。数据库驱动须与 Data 配套。部署时同步替换宿主和插件使用的程序集。
 
-`RollbackAsync(exception)` 在回滚及完成通知成功时正常返回；失败时抛出包含该业务异常与终结异常的 `AggregateException`。调用方可以在 `catch` 中等待回滚，再根据业务需要选择是否用 `throw;` 继续传播原异常：
+使用 `await using` 管理 `Transaction` 范围，并显式等待 `CommitAsync()` 或 `RollbackAsync()`。即使已经终结，也要处置事务以恢复父事务环境。退出时尚未接受终结决议，处置会自动回滚。需要确认回滚成功时显式调用 `RollbackAsync()`。
 
 ```csharp
+await using var transaction = new Transaction();
+
+try
+{
+	await SaveAsync(cancellation);
+	var completion = await transaction.CommitAsync(cancellation);
+
+	// completion.Status 表示当前范围的实际结果。
+	// completion.Failures 包含清理及通知故障。
+}
 catch(Exception exception)
 {
 	await transaction.RollbackAsync(exception);
-	throw; // 省略此行表示回滚成功后不再传播业务异常。
+	throw;
 }
 ```
 
-批量更新、角色和用户的批量删除，以及状态机停止会保留业务操作与事务终结同时失败时的两类异常；只有业务操作失败时，继续传播原异常。
+`CommitAsync` 和 `RollbackAsync` 返回 `Task<TransactionCompletion>`。接受决议后，显式终结失败会抛出异常，完整结果仍可通过 `transaction.Context.Completion` 取得。首次提交只在接受决议前响应取消，预取消后仍可提交或回滚。已接受的终结不会被取消。重复请求共享实际结果，成功后显式请求相反决议会抛出 `TransactionException`，可读取其 `Completion`。首次终结失败时再次显式请求会保留原故障。处置只等待已有终结，不再次抛出事务操作故障。
 
-该异常参数只在首次发起回滚时采用；提交或回滚已经开始时，后续调用只等待已有结果，不会重新回滚或追加异常。传入 `null` 时只传播终结异常。不带参数的回滚使用 `RollbackAsync()`；带取消令牌的调用应传入明确类型的令牌，`RollbackAsync(default)` 无法区分两个重载。
+| 根事务状态 | 含义 |
+|---|---|
+| `Active` | 结果尚未确定，`IsCompletionRequested` 表示是否已接受终结决议 |
+| `Committed` | 已确认提交，允许投递依赖该事务的事件 |
+| `Aborted` | 已确认回滚 |
+| `Undetermined` | 结果无法确认，即使另一个参与者已确认提交 |
+| `Partial` | 已确认部分提交。至少一个参与者已提交，另一个已回滚，其他结果可以未知 |
 
-`TransactionContext.Completed` 接受返回 `ValueTask` 的处理器，并按订阅顺序等待所有处理器。通知失败不会改变已确定的事务状态；提交时连接中断等无法确认结果的情况保持 `Undetermined`，应用不能据此假定写入已回滚或自动重试。处理器不得等待包含自身的事务终结任务。
+提交任一事务前，先等待所有嵌套范围终结，包括其完成通知和故障报告。仍有未终结的后代时，`CommitAsync()` 抛出 `InvalidOperationException`，当前事务保持活动，可以稍后重新提交或直接回滚。回滚和处置无需等待子范围。已经开始终结的范围及其后代不能再创建子事务或登记参与者。按创建顺序的逆序处置各范围。即便子事务的 `IsCompleted` 已为真，故障报告也可能仍在进行。父事务提交前应等待子事务的终结方法返回。
+
+`TransactionCompletion.IsRoot` 表示本次终结是否属于根事务。嵌套提交只完成当前逻辑范围。嵌套回滚或未显式终结即处置会将根事务标为 `IsRollbackOnly`。此时根 `CommitAsync()` 实际执行回滚，回滚成功后状态为 `Aborted`，并抛出 `TransactionException`。查看 `RequestedPhase`、`EffectivePhase` 和 `Enlistments` 可区分原请求、实际决议和参与者结果。多个参与者没有跨资源原子提交保证。遇到 `Undetermined` 或 `Partial` 时应先核实数据，不能假定写入已回滚或自动重试。
+
+仅当 `RollbackAsync(exception)` 发起本次终结时，`TransactionCompletion.Exception` 才保存传入的业务异常。终结期间的故障见 `Failures`。成功时由调用方决定是否重新抛出业务异常。回滚操作也失败时，`AggregateException` 同时保留业务和回滚故障。不带参数的回滚使用 `RollbackAsync()`，带令牌时请传入明确类型的令牌以避免 `default` 重载歧义。
+
+`TransactionContext.Completed` 按订阅顺序等待全部异步处理器。同步处理器临时修改 `AsyncLocal` 时，请在 `finally` 中恢复原值，避免影响后续处理器。此时当前范围的 `Status` 已确定，`Completion` 仍为空。根事务在通知前发布事务条件。子事务通知时根条件可能仍在等待。事务调用参与者和完成处理器时，`Transaction.Current` 指向正在终结的事务。隐式回滚时，调用方已恢复父事务，处理器投递的事件仍受原根事务条件约束。处理器不得等待自身终结或尚未发布的根条件。回调结束后 `IsCompleted` 为真，`Completion` 提供只读结果。清理或通知失败不改变已确认的事务状态，也不会导致成功的提交或回滚抛错。`HasFailures` 表示存在故障，判断提交是否成功应检查根事务的 `Status`。
+
+即使调用方忽略返回结果，框架也会通过 `Zongsoft.Data.Transactions` 日志来源报告清理、通知、异常转换以及隐式回滚故障。日志器是否过滤或持久化由其配置决定。隐式回滚失败不会覆盖业务异常。事务日志和日志分发失败后的 `Trace` 兜底报告都在环境事务之外执行。需要在环境事务之外执行独立操作时，可使用 `await TransactionContext.SuppressAsync(action)`。操作可以创建独立事务，异常会传递给调用方。其他异步上下文和终结重入保护仍然有效。
+
+参与者、完成处理器和日志器不得相互等待。框架会拒绝同一异步调用链中对自身终结或未决根条件的重入请求。并行任务之间的互等和预先保存的任务依赖须由调用方避免。
+
+若根事务必须等参与者的某项操作结束，请使用 `context.Enlist(participant, out var scoper)`。登记成功后，在该操作内用 `using var scope = scoper.Enter();` 防止反向等待根事务。登记失败时 `scoper` 为 `null`。同一根事务的参与者共用此作用域。进入作用域不会切换环境事务，也不会替参与者等待操作结束。
+
+`Completion.Failures` 中每项 `TransactionFailure` 都有故障种类 `Kind`、异常 `Exception` 和可选的来源标识 `Source`。`TransactionFailureKind` 区分决议冲突（`Decision`）、提交（`Commit`）、回滚（`Rollback`）、异常转换（`Mapping`）、清理（`Cleanup`）和完成通知（`Notification`）。可从 `Enlistments` 按登记顺序查看各参与者的结果和故障。
+
+自定义参与者实现 `IEnlistment.OnEnlistAsync` 并返回 `ValueTask<EnlistmentResult>`。提供实际接受的决议、状态和故障。没有实际事务时状态填 `null`，无法确认结果时填 `Undetermined`。抛出异常的参与者按未知结果处理。同一实例仅登记一次。`Enlist` 要求指定范围及其祖先仍处于活动状态。若当前范围与指定范围属于同一根事务，当前范围及其祖先也须处于活动状态。空状态参与者的决议冲突会记入 `Failures`，显式操作会抛出 `TransactionException`，已确认的实际事务状态和事件条件不受影响。完全没有实际事务时采用逻辑决议，存在决议冲突或主操作故障时为 `Undetermined`。
 
 ## 应用生命周期
 

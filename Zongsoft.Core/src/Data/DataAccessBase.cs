@@ -263,6 +263,21 @@ public abstract partial class DataAccessBase : IDataAccess, IAsyncDisposable
 	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
 	private void EnsureDisposed() => ObjectDisposedException.ThrowIf(this.IsDisposed, this);
 
+	// 除独立准备的 Select 外，前置回调、事件和过滤器须与执行方法处于同一异步调用流，保留同步写入的环境上下文。
+	// 仅在提供程序接手前短路或失败时释放本次操作的资源。
+	private static async ValueTask ReleaseAsync(IDataAccessContextBase context, Exception cause = null)
+	{
+		try
+		{
+			if(context.GetFeature<IAsyncDisposable>() is { } resource)
+				await resource.DisposeAsync();
+		}
+		catch(Exception cleanup) when(cause != null && !ReferenceEquals(cleanup, cause))
+		{
+			throw new AggregateException(cause, cleanup);
+		}
+	}
+
 	private async ValueTask RaiseAsync<TArgs>(Func<object, TArgs, CancellationToken, ValueTask> handlers, TArgs args, CancellationToken cancellation)
 	{
 		if(handlers == null)

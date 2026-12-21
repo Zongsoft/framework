@@ -45,6 +45,7 @@ public partial class PostgreSqlDriver : DataDriverBase
 		this.Getter = new PostgreSqlGetter();
 		this.Setter = new PostgreSqlSetter();
 		this.Features.Set<IReturningFeature>(ReturningFeature.Instance);
+		this.Features.Set<Zongsoft.Common.IValidator<DbTransaction>>(new TransactionValidator());
 	}
 	#endregion
 
@@ -135,6 +136,34 @@ public partial class PostgreSqlDriver : DataDriverBase
 		{
 			//元数据获取失败时保留服务器已提供的约束信息。
 			return default;
+		}
+	}
+	#endregion
+
+	#region 嵌套子类
+	// 失败事务的 COMMIT 可正常返回 ROLLBACK 标签。先在原事务中执行一次普通语句，已回退到保存点的事务仍可提交。
+	private sealed class TransactionValidator : Zongsoft.Common.IValidator<DbTransaction>
+	{
+		public bool Validate(DbTransaction transaction, object argument, Action<string> failure = null)
+		{
+			using var command = CreateCommand(transaction);
+			command.ExecuteNonQuery();
+			return true;
+		}
+
+		public async Task<bool> ValidateAsync(DbTransaction transaction, object argument, Action<string> failure = null, CancellationToken cancellation = default)
+		{
+			await using var command = CreateCommand(transaction);
+			await command.ExecuteNonQueryAsync(cancellation).ConfigureAwait(false);
+			return true;
+		}
+
+		private static DbCommand CreateCommand(DbTransaction transaction)
+		{
+			var command = transaction.Connection.CreateCommand();
+			command.Transaction = transaction;
+			command.CommandText = "SELECT 1";
+			return command;
 		}
 	}
 	#endregion

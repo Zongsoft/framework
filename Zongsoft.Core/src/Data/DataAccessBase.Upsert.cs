@@ -65,16 +65,26 @@ partial class DataAccessBase
 		//创建数据访问上下文对象
 		using var context = this.CreateUpsertContext(name, false, data, schema, options);
 
-		//处理数据访问操作前的回调
-		if(upserting != null && await upserting(context, cancellation))
-			return context.Count;
+		bool interrupted;
 
-		//激发“Upserting”事件，如果被中断则返回
-		if(await this.OnUpsertingAsync(context, cancellation))
-			return context.Count;
+		try
+		{
+			interrupted = (upserting != null && await upserting(context, cancellation)) || await this.OnUpsertingAsync(context, cancellation);
 
-		//调用数据访问过滤器前事件
-		await this.OnFilteringAsync(context, cancellation);
+			if(!interrupted)
+				await this.OnFilteringAsync(context, cancellation);
+		}
+		catch(Exception cause)
+		{
+			await ReleaseAsync(context, cause);
+			throw;
+		}
+
+		if(interrupted)
+		{
+			await ReleaseAsync(context);
+			return context.Count;
+		}
 
 		//执行数据插入操作
 		await this.OnUpsertAsync(context, cancellation);
@@ -163,16 +173,26 @@ partial class DataAccessBase
 		//创建数据访问上下文对象
 		using var context = this.CreateUpsertContext(name, true, items, schema, options);
 
-		//处理数据访问操作前的回调
-		if(upserting != null && await upserting(context, cancellation))
-			return context.Count;
+		bool interrupted;
 
-		//激发“Upserting”事件，如果被中断则返回
-		if(await this.OnUpsertingAsync(context, cancellation))
-			return context.Count;
+		try
+		{
+			interrupted = (upserting != null && await upserting(context, cancellation)) || await this.OnUpsertingAsync(context, cancellation);
 
-		//调用数据访问过滤器前事件
-		await this.OnFilteringAsync(context, cancellation);
+			if(!interrupted)
+				await this.OnFilteringAsync(context, cancellation);
+		}
+		catch(Exception cause)
+		{
+			await ReleaseAsync(context, cause);
+			throw;
+		}
+
+		if(interrupted)
+		{
+			await ReleaseAsync(context);
+			return context.Count;
+		}
 
 		//执行数据增改操作
 		await this.OnUpsertAsync(context, cancellation);

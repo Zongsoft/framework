@@ -169,52 +169,39 @@ public sealed partial class DataConnector
 		#endregion
 
 		#region 公共方法
-		public async Task ExecuteAsync(Func<CancellationToken, Task> operation, CancellationToken cancellation = default)
+		public async Task<TResult> ExecuteAsync<TResult>(SemaphoreSlim semaphore, Func<CancellationToken, Task<TResult>> operation, CancellationToken cancellation)
 		{
-			if(operation == null)
-				throw new ArgumentNullException(nameof(operation));
-
-			var permit = this.Acquire();
+			DataConnectionFailureEventArgs failure = null;
+			await semaphore.WaitAsync(cancellation).ConfigureAwait(false);
 
 			try
 			{
-				await operation(cancellation).ConfigureAwait(false);
-				this.Succeed(permit);
-			}
-			catch(OperationCanceledException) when(cancellation.IsCancellationRequested)
-			{
-				this.Cancel(permit);
-				throw;
-			}
-			catch(Exception exception)
-			{
-				await this.FailAsync(permit, exception).ConfigureAwait(false);
-				throw;
-			}
-		}
+				var permit = this.Acquire();
 
-		public async Task<TResult> ExecuteAsync<TResult>(Func<CancellationToken, Task<TResult>> operation, CancellationToken cancellation = default)
-		{
-			if(operation == null)
-				throw new ArgumentNullException(nameof(operation));
-
-			var permit = this.Acquire();
-
-			try
-			{
-				var result = await operation(cancellation).ConfigureAwait(false);
-				this.Succeed(permit);
-				return result;
+				try
+				{
+					var result = await operation(cancellation).ConfigureAwait(false);
+					this.Succeed(permit);
+					return result;
+				}
+				catch(OperationCanceledException) when(cancellation.IsCancellationRequested)
+				{
+					this.Cancel(permit);
+					throw;
+				}
+				catch(Exception exception)
+				{
+					failure = this.Fail(permit, exception);
+					throw;
+				}
 			}
-			catch(OperationCanceledException) when(cancellation.IsCancellationRequested)
+			finally
 			{
-				this.Cancel(permit);
-				throw;
-			}
-			catch(Exception exception)
-			{
-				await this.FailAsync(permit, exception).ConfigureAwait(false);
-				throw;
+				// 先发布熔断状态并放行排队连接。通知可能等待这些连接所属的会话终结。
+				semaphore.Release();
+
+				if(failure != null)
+					await this.OnFailedAsync(failure).ConfigureAwait(false);
 			}
 		}
 
@@ -231,7 +218,7 @@ public sealed partial class DataConnector
 				var now = _timeProvider.GetUtcNow();
 
 				if(_state == CircuitBreakerState.HalfOpen ||
-				   _state == CircuitBreakerState.Opened && _retryAt.HasValue && now < _retryAt.Value)
+				_state == CircuitBreakerState.Opened && _retryAt.HasValue && now < _retryAt.Value)
 					unavailable = this.CreateUnavailableException(now);
 			}
 
@@ -338,7 +325,7 @@ public sealed partial class DataConnector
 			this.OnStateChanged(args);
 		}
 
-		private async ValueTask FailAsync(Permit permit, Exception exception)
+		private DataConnectionFailureEventArgs Fail(Permit permit, Exception exception)
 		{
 			CircuitBreakerStateChangedEventArgs args = null;
 			DataConnectionFailureEventArgs failure = null;
@@ -346,7 +333,7 @@ public sealed partial class DataConnector
 			lock(_sync)
 			{
 				if(permit.Generation != _generation)
-					return;
+					return null;
 
 				_lastException = exception;
 				_failures++;
@@ -360,8 +347,8 @@ public sealed partial class DataConnector
 				failure = new(this.Source, exception, _failures, _retryAt, _retryAt.HasValue ? _retryAt.Value - now : TimeSpan.Zero);
 			}
 
-			await this.OnFailedAsync(failure).ConfigureAwait(false);
 			this.OnStateChanged(args);
+			return failure;
 		}
 
 		private void Cancel(Permit permit)

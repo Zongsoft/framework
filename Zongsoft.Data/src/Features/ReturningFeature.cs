@@ -38,7 +38,7 @@ public interface IReturningFeature
 	/// <param name="context">当前写入上下文。</param>
 	/// <param name="statement">当前写入语句。</param>
 	/// <param name="execute">绕过特性分派的普通写入回调，至多调用一次；原生返回值由此回调处理。</param>
-	/// <param name="populate">消费模拟返回值读取器的回调，不负责释放读取器，不得保留到本次执行结束之后。</param>
+	/// <param name="populate">消费模拟返回值的回调，返回前须等待所有读取完成。读取器由特性在回调退出后释放，回调不得保留读取器。</param>
 	/// <param name="cancellation">操作的取消令牌。</param>
 	/// <returns>返回是否继续执行从属语句；假不表示需要回退到其它执行策略。</returns>
 	ValueTask<bool> ExecuteAsync(IDataMutateContext context, IMutateStatement statement,
@@ -75,7 +75,7 @@ public class ReturningFeature : IReturningFeature
 	/// <param name="context">当前写入上下文。</param>
 	/// <param name="statement">当前写入语句。</param>
 	/// <param name="execute">绕过特性分派的普通写入回调，至多调用一次；原生返回值由此回调处理。</param>
-	/// <param name="populate">消费模拟返回值读取器的回调，不负责释放读取器。</param>
+	/// <param name="populate">消费模拟返回值的回调。直接调用时，调用方提供的回调须自行等待并观察全部读取任务，读取器由特性释放。</param>
 	/// <param name="cancellation">操作的取消令牌。</param>
 	/// <returns>返回是否继续执行从属语句。</returns>
 	public ValueTask<bool> ExecuteAsync(IDataMutateContext context, IMutateStatement statement,
@@ -88,14 +88,20 @@ public class ReturningFeature : IReturningFeature
 		ArgumentNullException.ThrowIfNull(populate);
 		cancellation.ThrowIfCancellationRequested();
 
-		return this.OnExecuteAsync(context, statement, execute, populate, cancellation);
+		return InvokeAsync();
+
+		async ValueTask<bool> InvokeAsync()
+		{
+			using var scope = context.Session.GuardReturning();
+			return await this.OnExecuteAsync(context, statement, execute, populate, cancellation).ConfigureAwait(false);
+		}
 	}
 
 	/// <summary>执行返回值策略，默认委托普通写入回调完成。</summary>
 	/// <param name="context">当前写入上下文。</param>
 	/// <param name="statement">当前写入语句。</param>
 	/// <param name="execute">绕过特性分派的普通写入回调。</param>
-	/// <param name="populate">消费模拟返回值读取器的回调。</param>
+	/// <param name="populate">消费模拟返回值的回调。特性必须等待回调退出后再释放读取器。</param>
 	/// <param name="cancellation">操作的取消令牌。</param>
 	/// <returns>返回是否继续执行从属语句。</returns>
 	protected virtual ValueTask<bool> OnExecuteAsync(IDataMutateContext context, IMutateStatement statement,

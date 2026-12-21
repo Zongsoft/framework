@@ -3,6 +3,7 @@ using System.Data;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 
+using Zongsoft.Data.Common;
 using Zongsoft.Data.Metadata;
 using Zongsoft.Data.Common.Expressions;
 
@@ -63,14 +64,16 @@ public sealed class ExecutionStatementTest(DatabaseFixture database)
 			database.Accessor.ExecuteScalarAsync(command.QualifiedName, parameters, options, cancellation).AsTask();
 	}
 
-	[Fact]
-	public async Task StrictExecutionEnumeratesInputsOnceAsync()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ExecutionEnumeratesInputsOnceAsync(bool strict)
 	{
 		var command = Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT @Topic");
 		command.Parameters.Add("@Topic", DataType.String);
 
 		var builder = DataExecuteOptions.Parameter(nameof(IDataExecuteOptions.Strict), false);
-		builder.Strict = true;
+		builder.Strict = strict;
 		var count = 0;
 
 		try
@@ -90,6 +93,103 @@ public sealed class ExecutionStatementTest(DatabaseFixture database)
 			count++;
 			yield return new Parameter("@Topic", "orders");
 		}
+	}
+
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public async Task AnonymousAliasUsesSameParameterForInputAndOutputAsync(bool strict, bool preset)
+	{
+		var sql = preset ? "SELECT @Tenant * 100 + @p1" : "SELECT @p1";
+		var command = Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, sql);
+		command.Parameters.Add("Amount", DataType.Int32, ParameterDirection.InputOutput).Alias = "?";
+		var input = new Parameter("AMOUNT", 17, ParameterDirection.InputOutput);
+		var cancellation = TestContext.Current.CancellationToken;
+
+		try
+		{
+			using var context = new DataExecuteContext(database.Accessor, command.QualifiedName, true, typeof(int), [input], new DataExecuteOptions { Strict = strict });
+			await using var session = context.Session;
+			var builder = preset ? new TenantStatementBuilder() : new ExecutionStatementBuilder();
+			await using var statements = builder.BuildAsync(context, cancellation).GetAsyncEnumerator(cancellation);
+			Assert.True(await statements.MoveNextAsync());
+			var statement = Assert.IsType<ExecutionStatement>(statements.Current);
+
+			if(preset)
+				Assert.Equal(42, statement.Parameters["@Tenant"].Value);
+
+			var parameter = statement.Parameters[^1];
+			Assert.Equal("p1", parameter.Name);
+			Assert.Equal(ParameterDirection.InputOutput, parameter.Direction);
+			Assert.Equal(17, parameter.Value);
+
+			// SQLite 只支持输入参数，用同名参数模拟提供程序写回 86。
+			statement.Parameters[^1] = new ParameterExpression(parameter.Name, parameter.Type, 86);
+			await new DataExecuteExecutor().ExecuteAsync(context, statement, cancellation);
+			Assert.Equal(preset ? 4286L : 86L, context.Result);
+			Assert.Equal(86, input.Value);
+		}
+		finally { Mapping.Commands.Remove(command.QualifiedName); }
+	}
+
+	[Fact]
+	public async Task UndeclaredInputCannotOverrideBuilderParameterAsync()
+	{
+		var command = Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT @Tenant * 100 + @Amount");
+		command.Parameters.Add("@Amount", DataType.Int32);
+		var cancellation = TestContext.Current.CancellationToken;
+
+		try
+		{
+			using var context = new DataExecuteContext(database.Accessor, command.QualifiedName, true, typeof(int), [new("@Tenant", 31), new("@Amount", 17)]);
+			await using var session = context.Session;
+			await using var statements = new TenantStatementBuilder().BuildAsync(context, cancellation).GetAsyncEnumerator(cancellation);
+			Assert.True(await statements.MoveNextAsync());
+			await new DataExecuteExecutor().ExecuteAsync(context, Assert.IsType<ExecutionStatement>(statements.Current), cancellation);
+			Assert.Equal(4217L, context.Result);
+		}
+		finally { Mapping.Commands.Remove(command.QualifiedName); }
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ExplicitPrefixesDisambiguateAnonymousParameterAsync(bool strict)
+	{
+		var command = Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT @p1 * 100 + :p1");
+		var first = command.Parameters.Add("Amount", DataType.Int32);
+		first.Alias = "?";
+		command.Parameters.Add("Other", DataType.Int32).Alias = ":p1";
+
+		try
+		{
+			await Assert.ThrowsAsync<InvalidOperationException>(ExecuteAsync);
+			first.Alias = "@p1";
+			Assert.Equal(1742L, await ExecuteAsync());
+		}
+		finally { Mapping.Commands.Remove(command.QualifiedName); }
+
+		Task<object> ExecuteAsync() => database.Accessor.ExecuteScalarAsync(command.QualifiedName,
+			[new("Amount", 17), new("Other", 42)], new DataExecuteOptions { Strict = strict }, TestContext.Current.CancellationToken).AsTask();
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task RejectPhysicalAliasesDifferingOnlyByCaseAsync(bool strict)
+	{
+		var command = Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT @A * 100 + @a");
+		command.Parameters.Add("First", DataType.Int32).Alias = "@A";
+		command.Parameters.Add("Second", DataType.Int32).Alias = "@a";
+
+		try
+		{
+			await Assert.ThrowsAsync<ArgumentException>(() => database.Accessor.ExecuteScalarAsync(command.QualifiedName,
+				[new("First", 17), new("Second", 42)], new DataExecuteOptions { Strict = strict }, TestContext.Current.CancellationToken).AsTask());
+		}
+		finally { Mapping.Commands.Remove(command.QualifiedName); }
 	}
 
 	[Theory]
@@ -169,6 +269,16 @@ public sealed class ExecutionStatementTest(DatabaseFixture database)
 
 			Assert.True(await statements.MoveNextAsync());
 			return Assert.IsType<ExecutionStatement>(statements.Current).Parameters;
+		}
+	}
+
+	private sealed class TenantStatementBuilder : ExecutionStatementBuilder
+	{
+		protected override ExecutionStatement CreateStatement(DataExecuteContext context)
+		{
+			var statement = base.CreateStatement(context);
+			statement.Parameters.Add(new ParameterExpression("@Tenant", DataType.Int32, 42));
+			return statement;
 		}
 	}
 

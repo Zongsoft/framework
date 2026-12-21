@@ -124,7 +124,9 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 				await inner.RollbackAsync();
 			}
 
-			await outer.CommitAsync();
+			var error = await Assert.ThrowsAsync<Transactions.TransactionException>(() => outer.CommitAsync());
+			Assert.Equal(Transactions.TransactionStatus.Aborted, error.Completion.Status);
+			Assert.True(error.Completion.IsRollbackOnly);
 		}
 
 		Assert.False(await ExistsLogAsync(accessor, target, "Nested.Abort.Outer"));
@@ -276,8 +278,8 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 				var committing = Task.Run(() => transaction.CommitAsync());
 
 				//等待会话进入终结流程（真实提交被延迟）
-				await WaitForCompletionAsync(session);
-				Assert.True(session.IsCompleted);
+				await WaitForCompletionRequestAsync(session);
+				Assert.True(session.IsCompletionRequested);
 
 				//读取器未释放前，提交尚未完成（真实提交被延迟）
 				Assert.False(committing.IsCompleted);
@@ -355,7 +357,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 				Assert.True(await enumerator.MoveNextAsync());
 
 				var committing = Task.Run(() => transaction.CommitAsync());
-				await WaitForCompletionAsync(session);
+				await WaitForCompletionRequestAsync(session);
 
 				//释放读取器后提交完成
 				await enumerator.DisposeAsync();
@@ -522,11 +524,11 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 		Assert.True(log.LogId > 0);
 	}
 
-	private static async Task WaitForCompletionAsync(DataSession session)
+	private static async Task WaitForCompletionRequestAsync(DataSession session)
 	{
 		using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
-		while(!session.IsCompleted)
+		while(!session.IsCompletionRequested)
 			await Task.Delay(1, cancellation.Token);
 	}
 
@@ -555,13 +557,14 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 	private static async Task AssertSessionReleasedAsync(DataSession session)
 	{
 		await AssertSessionCompletedAsync(session);
+		Assert.True(session.IsCompleted);
 		Assert.Null(session.Transaction);
 		Assert.Null(session.Connection);
 	}
 
 	private static async Task AssertSessionCompletedAsync(DataSession session)
 	{
-		Assert.True(session.IsCompleted);
+		Assert.True(session.IsCompletionRequested);
 		await Assert.ThrowsAsync<DataException>(() => session.AcquireLeaseAsync().AsTask());
 	}
 

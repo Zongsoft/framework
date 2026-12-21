@@ -4,6 +4,8 @@ using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Npgsql;
+
 using Zongsoft.Data.Common;
 using Zongsoft.Data.Tests.Models;
 
@@ -124,7 +126,9 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 				await inner.RollbackAsync();
 			}
 
-			await outer.CommitAsync();
+			var error = await Assert.ThrowsAsync<Transactions.TransactionException>(() => outer.CommitAsync());
+			Assert.Equal(Transactions.TransactionStatus.Aborted, error.Completion.Status);
+			Assert.True(error.Completion.IsRollbackOnly);
 		}
 
 		Assert.False(await ExistsLogAsync(accessor, target, "Nested.Abort.Outer"));
@@ -276,8 +280,8 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 				var committing = Task.Run(() => transaction.CommitAsync());
 
 				//等待会话进入终结流程（真实提交被延迟）
-				await WaitForCompletionAsync(session);
-				Assert.True(session.IsCompleted);
+				await WaitForCompletionRequestAsync(session);
+				Assert.True(session.IsCompletionRequested);
 
 				//读取器未释放前，提交尚未完成（真实提交被延迟）
 				Assert.False(committing.IsCompleted);
@@ -355,7 +359,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 				Assert.True(await enumerator.MoveNextAsync());
 
 				var committing = Task.Run(() => transaction.CommitAsync());
-				await WaitForCompletionAsync(session);
+				await WaitForCompletionRequestAsync(session);
 
 				//释放读取器后提交完成
 				await enumerator.DisposeAsync();
@@ -421,18 +425,16 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 			Assert.NotNull(session.Transaction);
 
 			await using var enumerator = accessor.ExecuteAsync<Log>(command.QualifiedName).GetAsyncEnumerator();
-			await Assert.ThrowsAnyAsync<DbException>(() => enumerator.MoveNextAsync().AsTask());
+			var failure = await Assert.ThrowsAsync<PostgresException>(() => enumerator.MoveNextAsync().AsTask());
+			Assert.Equal(PostgresErrorCodes.UndefinedTable, failure.SqlState);
 
-			await transaction.CommitAsync();
+			var error = await Assert.ThrowsAsync<PostgresException>(() => transaction.CommitAsync());
+			Assert.Equal(PostgresErrorCodes.InFailedSqlTransaction, error.SqlState);
+			Assert.Equal(Transactions.TransactionStatus.Aborted, transaction.Context.Status);
+			Assert.Equal(transaction.Context.Status, session.Completion.Status);
 			await AssertSessionReleasedAsync(session);
 		}
 
-		/*
-		 * 注意：对于本测试中的“事务内查询不存在表”错误，
-		 * PostgreSQL 会将整个事务标记为 aborted；在没有 Savepoint 恢复的情况下，
-		 * 后续 COMMIT 实际结束为回滚。因此此前插入的日志行不会存在。
-		 * MySQL/InnoDB 对此类错误通常只回滚失败语句，先前的插入仍可提交。
-		 */
 		Assert.False(await ExistsLogAsync(accessor, target, action));
 	}
 
@@ -528,11 +530,11 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 		Assert.True(log.LogId > 0);
 	}
 
-	private static async Task WaitForCompletionAsync(DataSession session)
+	private static async Task WaitForCompletionRequestAsync(DataSession session)
 	{
 		using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
-		while(!session.IsCompleted)
+		while(!session.IsCompletionRequested)
 			await Task.Delay(1, cancellation.Token);
 	}
 
@@ -561,13 +563,14 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 	private static async Task AssertSessionReleasedAsync(DataSession session)
 	{
 		await AssertSessionCompletedAsync(session);
+		Assert.True(session.IsCompleted);
 		Assert.Null(session.Transaction);
 		Assert.Null(session.Connection);
 	}
 
 	private static async Task AssertSessionCompletedAsync(DataSession session)
 	{
-		Assert.True(session.IsCompleted);
+		Assert.True(session.IsCompletionRequested);
 		await Assert.ThrowsAsync<DataException>(() => session.AcquireLeaseAsync().AsTask());
 	}
 

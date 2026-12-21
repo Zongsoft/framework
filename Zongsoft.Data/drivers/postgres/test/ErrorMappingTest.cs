@@ -51,6 +51,10 @@ public class ErrorMappingTest
 	}
 
 	[Theory]
+	[InlineData("40001")]
+	[InlineData("40P01")]
+	[InlineData("55P03")]
+	[InlineData("08007")]
 	[InlineData("23502")]
 	[InlineData("42P01")]
 	public async Task UnmappedSqlStateReturnsOriginalExceptionAsync(string state)

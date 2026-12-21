@@ -10,6 +10,279 @@ namespace Zongsoft.Data.Tests;
 
 public partial class DataConnectorTest
 {
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	[InlineData(2)]
+	public async Task FailedHandler_CanFinishQueuedSessionBeforeReturning(int operation)
+	{
+		var entered = NewGate();
+		var fail = NewGate();
+		var original = new ApplicationException();
+		var driver = new DataDriverMocker(async _ =>
+		{
+			entered.TrySetResult();
+			await fail.Task;
+			throw original;
+		});
+		var source = new DataSourceMocker(driver);
+		source.Properties[DataConnector.CircuitBreakerOptions.DURATION_PROPERTY] = TimeSpan.FromSeconds(8);
+		await using var root = new Transaction();
+		await using var first = new DataSession(source);
+		await using var second = new DataSession(source, operation == 2 ? root.Context : null);
+		bool finished = false;
+		first.Connector.Failed += async (_, failure, _) =>
+		{
+			failure.ExceptionHandled = true;
+			Task completion = operation switch
+			{
+				0 => second.DisposeAsync().AsTask(),
+				1 => second.RollbackAsync().AsTask(),
+				_ => root.CommitAsync(),
+			};
+
+			await completion.WaitAsync(_timeout);
+			finished = true;
+		};
+
+		var opening = first.AcquireLeaseAsync().AsTask();
+		await entered.Task.WaitAsync(_timeout);
+		var queued = second.AcquireLeaseAsync().AsTask();
+		fail.TrySetResult();
+		Assert.Same(original, await Assert.ThrowsAsync<ApplicationException>(() => opening.WaitAsync(_timeout + _timeout)));
+		await Assert.ThrowsAsync<DataConnectionException>(() => queued.WaitAsync(_timeout));
+		Assert.True(finished);
+		Assert.True(second.IsCompleted);
+	}
+
+	[Fact]
+	public async Task OverlappingFailures_AllowRollbackOutsideBothHandlers()
+	{
+		var entered = NewGate();
+		var fail = NewGate();
+		var both = NewGate();
+		var resume = NewGate();
+		var firstError = new ApplicationException();
+		var secondError = new ApplicationException();
+		int attempts = 0, notifications = 0;
+		var driver = new DataDriverMocker(async _ =>
+		{
+			if(Interlocked.Increment(ref attempts) == 1)
+			{
+				entered.TrySetResult();
+				await fail.Task;
+				throw firstError;
+			}
+
+			throw secondError;
+		});
+		var source = new DataSourceMocker(driver);
+		source.Properties[DataConnector.CircuitBreakerOptions.FAILURE_THRESHOLD_PROPERTY] = 3;
+		await using var first = new DataSession(source);
+		await using var second = new DataSession(source);
+		first.Connector.Failed += async (_, failure, _) =>
+		{
+			failure.ExceptionHandled = true;
+			if(Interlocked.Increment(ref notifications) == 2)
+				both.TrySetResult();
+
+			await resume.Task;
+		};
+
+		var opening = first.AcquireLeaseAsync().AsTask();
+		Task queued = null, rollback = null;
+
+		try
+		{
+			await entered.Task.WaitAsync(_timeout);
+			queued = second.AcquireLeaseAsync().AsTask();
+			fail.TrySetResult();
+			await both.Task.WaitAsync(_timeout);
+
+			// 两个通知都持有各自的会话活动。由外层协调回滚，处理器不能互等。
+			rollback = Task.WhenAll(first.RollbackAsync().AsTask(), second.RollbackAsync().AsTask());
+			Assert.False(first.IsCompleted);
+			Assert.False(second.IsCompleted);
+			Assert.False(rollback.IsCompleted);
+		}
+		finally
+		{
+			fail.TrySetResult();
+			resume.TrySetResult();
+		}
+
+		Assert.Same(firstError, await Assert.ThrowsAsync<ApplicationException>(() => opening.WaitAsync(_timeout)));
+		Assert.Same(secondError, await Assert.ThrowsAsync<ApplicationException>(() => queued.WaitAsync(_timeout)));
+		await rollback.WaitAsync(_timeout);
+		Assert.True(first.IsCompleted);
+		Assert.True(second.IsCompleted);
+		Assert.Equal(2, notifications);
+	}
+
+	[Fact]
+	public async Task FailedHandler_CannotQueueOnAnotherBusySessionUsingSameConnector()
+	{
+		var started = NewGate();
+		var busy = NewGate();
+		var resume = NewGate();
+		var fail = NewGate();
+		var original = new ApplicationException();
+		var attempts = 0;
+		var driver = new DataDriverMocker(async _ =>
+		{
+			if(Interlocked.Increment(ref attempts) == 2)
+			{
+				started.TrySetResult();
+				await fail.Task;
+				throw original;
+			}
+
+			if(attempts == 3)
+			{
+				busy.TrySetResult();
+				await resume.Task;
+			}
+		});
+		var source = new DataSourceMocker(driver);
+		source.Properties[DataConnector.CircuitBreakerOptions.FAILURE_THRESHOLD_PROPERTY] = 2;
+		await using var ready = new DataSession(source);
+		await using var first = new DataSession(source);
+		await using var second = new DataSession(source);
+		await (await ready.AcquireLeaseAsync()).DisposeAsync();
+		Exception blocked = null;
+		bool reused = false;
+		first.Connector.Failed += async (_, failure, _) =>
+		{
+			failure.ExceptionHandled = true;
+			await busy.Task.WaitAsync(_timeout);
+			using var limit = new CancellationTokenSource(_timeout);
+			blocked = await Record.ExceptionAsync(async () =>
+			{
+				await using var lease = await second.AcquireLeaseAsync(cancellation: limit.Token);
+			});
+			await using var available = await ready.AcquireLeaseAsync();
+			reused = ReferenceEquals(available.Connection, ready.Connection);
+		};
+
+		var opening = first.AcquireLeaseAsync().AsTask();
+		await started.Task.WaitAsync(_timeout);
+		var queued = second.AcquireLeaseAsync().AsTask();
+		fail.TrySetResult();
+
+		try
+		{
+			Assert.Same(original, await Assert.ThrowsAsync<ApplicationException>(() => opening.WaitAsync(_timeout + _timeout)));
+		}
+		finally { resume.TrySetResult(); }
+
+		await using var lease = await queued.WaitAsync(_timeout);
+		Assert.IsType<InvalidOperationException>(blocked);
+		Assert.True(reused);
+		Assert.Equal(3, attempts);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task FailedHandler_RejectsOwnConnectionWaitOnly(bool sessionLease)
+	{
+		var original = new ApplicationException();
+		var driver = new DataDriverMocker(_ => throw original);
+		var source = new DataSourceMocker(driver);
+		source.Properties[DataConnector.CircuitBreakerOptions.FAILURE_THRESHOLD_PROPERTY] = 3;
+		await using var session = new DataSession(source);
+		await using var other = new DataSession(new DataSourceMocker());
+		var notified = 0;
+		Exception failure = null;
+		Task delayed = null;
+		var resume = NewGate();
+		session.Connector.Failed += async (_, args, _) =>
+		{
+			args.ExceptionHandled = true;
+			if(++notified > 1)
+				return;
+
+			await Task.Yield();
+			await using var lease = await other.AcquireLeaseAsync();
+			using var timeout = new CancellationTokenSource(_timeout);
+			failure = await Record.ExceptionAsync(async () =>
+			{
+				if(sessionLease)
+					await (await session.AcquireLeaseAsync(cancellation: timeout.Token)).DisposeAsync();
+				else
+					await (await session.Connector.ConnectAsync(timeout.Token)).DisposeAsync();
+			});
+			delayed = RetryAsync();
+		};
+
+		var operation = session.AcquireLeaseAsync().AsTask();
+		Assert.Same(original, await Assert.ThrowsAsync<ApplicationException>(() => operation.WaitAsync(_timeout + _timeout)));
+		Assert.IsType<InvalidOperationException>(failure);
+		Assert.Equal(1, notified);
+		Assert.Single(driver.Connections);
+		resume.TrySetResult();
+		await delayed.WaitAsync(_timeout);
+		Assert.Equal(2, notified);
+
+		async Task RetryAsync()
+		{
+			await resume.Task;
+			Assert.Same(original, await Assert.ThrowsAsync<ApplicationException>(() => session.AcquireLeaseAsync().AsTask()));
+		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task SharedConnectionFailure_RejectsReentryAndIsolatesOnlyDefaultLogging(bool pending)
+	{
+		await using var root = new Transaction();
+		var failure = new ApplicationException();
+		var opened = NewGate();
+		var driver = new DataDriverMocker(async _ =>
+		{
+			await opened.Task;
+			throw failure;
+		});
+		await using var session = new DataSession(new DataSourceMocker(driver), root.Context);
+		Transaction handlerContext = null, loggerContext = root;
+		Exception rollback = null, disposal = null;
+		session.Connector.Failed += async (_, _, _) =>
+		{
+			await Task.Yield();
+			handlerContext = Transaction.Current;
+			rollback = await Record.ExceptionAsync(() => root.RollbackAsync().WaitAsync(_timeout));
+			disposal = await Record.ExceptionAsync(() => session.DisposeAsync().AsTask().WaitAsync(_timeout));
+		};
+		var logger = new CallbackLogger(async (_, _) =>
+		{
+			loggerContext = Transaction.Current;
+			await using var diagnostic = new Transaction();
+		});
+		Logging.Loggers.Add(logger);
+
+		try
+		{
+			var acquire = session.AcquireLeaseAsync().AsTask();
+			var completion = pending ? root.RollbackAsync() : null;
+			opened.TrySetResult();
+			Assert.Same(failure, await Assert.ThrowsAsync<ApplicationException>(() => acquire.WaitAsync(_timeout)));
+			Assert.Same(root, handlerContext);
+			Assert.Null(loggerContext);
+			Assert.IsType<InvalidOperationException>(rollback);
+			Assert.IsType<InvalidOperationException>(disposal);
+			Assert.Equal(pending, root.Context.IsCompletionRequested);
+			Assert.Equal(pending, session.IsCompletionRequested);
+			Assert.False(root.Context.IsRollbackOnly);
+			Assert.Equal(Transactions.TransactionStatus.Aborted, (await (completion ?? root.RollbackAsync())).Status);
+		}
+		finally
+		{
+			opened.TrySetResult();
+			Logging.Loggers.Remove(logger);
+		}
+	}
+
 	[Fact]
 	public async Task FailureNotifications_PendingHandlers_AreAwaitedInOrderAndIgnoreCallerCancellation()
 	{

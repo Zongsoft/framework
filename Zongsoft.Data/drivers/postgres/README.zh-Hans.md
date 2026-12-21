@@ -76,9 +76,17 @@ Console.WriteLine(data.Name);
 
 重复键错误返回 `DataConstraintException`（`Code = 23505`），外键冲突返回 `DataConflictException`（`Code = 23503`），字段超长返回 `DataArgumentException`；原始数据库异常保存在 `InnerException` 中。约束名、表名和字段名以数据库可提供的信息为准，字段集合可能为空；冲突值 `Value` 不提供。其他数据库错误保留原异常。
 
+### 提交前验证
+
+PostgreSQL 事务进入失败状态后，提交请求可能以回滚结束。请配套使用支持提交前验证的 `Zongsoft.Data` 和 PostgreSQL 驱动，并通过根事务或独立会话终结事务。直接提交原生事务会绕过检查。
+
+每次实际提交前，驱动在原连接的事务中执行一次 `SELECT 1`，增加一次数据库往返。同一事务内多次写入只检查一次。回滚和未创建数据库事务的会话不执行检查。
+
+捕获语句异常或由 `Error` 事件处理异常后，事务仍可能处于失败状态。此时提交会抛出 `PostgresException`（SQLSTATE `25P02`）并尝试回滚。确认回滚后会话状态为 `Aborted`，回滚失败时为 `Undetermined`。如已成功回退到出错前的保存点，可以提交保留下来的写入。
+
 ## 兼容性与测试
 
-宿主需提供 `Zongsoft.Core` 8.7.0 或更高版本，并加载 `Zongsoft.Data` 8.2.0 或更高版本。
+宿主需提供 `Zongsoft.Core` 8.8.0 或更高版本，并加载 `Zongsoft.Data` 8.3.0 或更高版本。
 
 数据库行为无法完全移植。请在与生产相同的服务器/提供程序版本上验证标识符大小写、空值和比较规则、日期时间精度、生成值、事务语义与批量导入约束。仓库测试需要显式配置可丢弃数据库，不属于普通离线单元测试。
 

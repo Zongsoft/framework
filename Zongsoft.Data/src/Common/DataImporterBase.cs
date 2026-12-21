@@ -29,7 +29,11 @@ namespace Zongsoft.Data.Common;
 public abstract class DataImporterBase : IDataImporter
 {
 	#region 导入方法
-	public ValueTask ImportAsync(DataImportContext context, CancellationToken cancellation = default) => this.OnImportAsync(context, GetMembers(context), cancellation);
+	public ValueTask ImportAsync(DataImportContext context, CancellationToken cancellation = default) =>
+		context.Session.ImportAsync(context, this, cancellation);
+
+	internal ValueTask ImportCoreAsync(DataImportContext context, CancellationToken cancellation) =>
+		this.OnImportAsync(context, GetMembers(context), cancellation);
 	#endregion
 
 	#region 保护方法

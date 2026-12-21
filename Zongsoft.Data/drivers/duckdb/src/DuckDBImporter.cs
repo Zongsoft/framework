@@ -51,13 +51,16 @@ public class DuckDBImporter : DataImporterBase
 	/// <returns>表示异步导入操作的任务。</returns>
 	protected override async ValueTask OnImportAsync(DataImportContext context, MemberCollection members, CancellationToken cancellation = default)
 	{
+		var options = context.GetFeature<DataImportOptions>() ?? throw new InvalidOperationException();
+		var acquire = context.GetFeature<Func<bool, CancellationToken, ValueTask<DataSession.ConnectionLease>>>() ?? throw new InvalidOperationException();
+		await using var lease = await acquire(options.TransactionSuppressed, cancellation);
+
 		if(!CanAppend(members))
 		{
-			await InsertAsync(context, members, cancellation);
+			await InsertAsync(context, members, lease, options.ConstraintIgnored, cancellation);
 			return;
 		}
 
-		await using var lease = await context.Session.AcquireLeaseAsync(context.Options.TransactionSuppressed, cancellation);
 		var connection = (DuckDBConnection)lease.Connection;
 		await using var transaction = lease.Transaction == null ? await connection.BeginTransactionAsync(cancellation) : null;
 		var current = lease.Transaction ?? transaction;
@@ -72,33 +75,15 @@ public class DuckDBImporter : DataImporterBase
 				command.Transaction = current;
 				command.CommandText = $"CREATE TEMP TABLE \"{temporary}\" AS SELECT {fields} FROM \"{context.Entity.GetTableName()}\" WHERE false;";
 				await command.ExecuteNonQueryAsync(cancellation);
-			}
 
-			using(var appender = connection.CreateAppender(temporary))
-			{
-				await foreach(var item in GetRecordsAsync(context).WithCancellation(cancellation).ConfigureAwait(false))
-				{
-					cancellation.ThrowIfCancellationRequested();
+				await AppendAsync(context, members, connection, temporary, cancellation).ConfigureAwait(false);
 
-					var target = item;
-					var row = appender.CreateRow();
-
-					for(int i = 0; i < members.Count; i++)
-					{
-						var prepared = await members[i].GetValueAsync(target, cancellation).ConfigureAwait(false);
-						target = prepared.Target;
-						Append(row, prepared.Value, members[i]);
-					}
-
-					row.EndRow();
-				}
-			}
-
-			await using(var command = connection.CreateCommand())
-			{
-				command.Transaction = current;
-				command.CommandText = $"{(context.Options.ConstraintIgnored ? "INSERT OR IGNORE" : "INSERT")} INTO \"{context.Entity.GetTableName()}\" ({fields}) SELECT {fields} FROM \"{temporary}\";";
+				command.CommandText = $"{(options.ConstraintIgnored ? "INSERT OR IGNORE" : "INSERT")} INTO \"{context.Entity.GetTableName()}\" ({fields}) SELECT {fields} FROM \"{temporary}\";";
 				context.Count += await command.ExecuteNonQueryAsync(cancellation);
+
+				// 分开执行以保留 INSERT 的影响行数，避免同一事务的后续批次累积临时表。
+				command.CommandText = $"DROP TABLE \"{temporary}\";";
+				await command.ExecuteNonQueryAsync(CancellationToken.None);
 			}
 
 			if(transaction != null)
@@ -115,6 +100,18 @@ public class DuckDBImporter : DataImporterBase
 	#endregion
 
 	#region 私有方法
+	private static async ValueTask DisposeAsync(IAsyncDisposable resource, Exception error)
+	{
+		try
+		{
+			await resource.DisposeAsync().ConfigureAwait(false);
+		}
+		catch(Exception cleanup) when(!ReferenceEquals(error, cleanup))
+		{
+			throw new AggregateException(error, cleanup);
+		}
+	}
+
 	private static bool CanAppend(MemberCollection members)
 	{
 		foreach(var member in members)
@@ -139,6 +136,61 @@ public class DuckDBImporter : DataImporterBase
 		}
 
 		return fields.ToString();
+	}
+
+	private static async ValueTask AppendAsync(DataImportContext context, MemberCollection members, DuckDBConnection connection, string temporary, CancellationToken cancellation)
+	{
+		var appender = connection.CreateAppender(temporary);
+
+		try
+		{
+			await WriteAsync(context, members, appender, cancellation).ConfigureAwait(false);
+		}
+		catch(Exception error)
+		{
+			// 事务已失效时，关闭追加器刷新缓冲区也可能失败。
+			try { appender.Dispose(); }
+			catch(Exception cleanup) when(!ReferenceEquals(error, cleanup))
+			{
+				throw new AggregateException(error, cleanup);
+			}
+
+			throw;
+		}
+
+		appender.Dispose();
+	}
+
+	private static async ValueTask WriteAsync(DataImportContext context, MemberCollection members, DuckDBAppender appender, CancellationToken cancellation)
+	{
+		var input = GetRecordsAsync(context).GetAsyncEnumerator(cancellation);
+
+		try
+		{
+			while(await input.MoveNextAsync().ConfigureAwait(false))
+			{
+				cancellation.ThrowIfCancellationRequested();
+
+				var target = input.Current;
+				var row = appender.CreateRow();
+
+				for(int i = 0; i < members.Count; i++)
+				{
+					var prepared = await members[i].GetValueAsync(target, cancellation).ConfigureAwait(false);
+					target = prepared.Target;
+					Append(row, prepared.Value, members[i]);
+				}
+
+				row.EndRow();
+			}
+		}
+		catch(Exception error)
+		{
+			await DisposeAsync(input, error).ConfigureAwait(false);
+			throw;
+		}
+
+		await input.DisposeAsync().ConfigureAwait(false);
 	}
 
 	private static void Append(IDuckDBAppenderRow row, object value, Member member)
@@ -222,29 +274,16 @@ public class DuckDBImporter : DataImporterBase
 		}
 	}
 
-	private static async ValueTask InsertAsync(DataImportContext context, MemberCollection members, CancellationToken cancellation)
+	private static async ValueTask InsertAsync(DataImportContext context, MemberCollection members, DataSession.ConnectionLease lease, bool ignored, CancellationToken cancellation)
 	{
-		await using var lease = await context.Session.AcquireLeaseAsync(context.Options.TransactionSuppressed, cancellation);
-		await using var command = GetInsertCommand(context, members, lease.Connection);
+		await using var command = GetInsertCommand(context, members, lease.Connection, ignored);
 
 		await using var transaction = lease.Transaction == null ? await lease.Connection.BeginTransactionAsync(cancellation) : null;
 		command.Transaction = lease.Transaction ?? transaction;
 
 		try
 		{
-			await foreach(var item in GetRecordsAsync(context).WithCancellation(cancellation).ConfigureAwait(false))
-			{
-				var target = item;
-
-				for(int i = 0; i < members.Count; i++)
-				{
-					var prepared = await members[i].GetValueAsync(target, cancellation).ConfigureAwait(false);
-					target = prepared.Target;
-					command.Parameters[i].Value = prepared.Value ?? DBNull.Value;
-				}
-
-				context.Count += await command.ExecuteNonQueryAsync(cancellation);
-			}
+			await WriteAsync(context, members, command, cancellation).ConfigureAwait(false);
 
 			if(transaction != null)
 				await transaction.CommitAsync(cancellation);
@@ -258,7 +297,36 @@ public class DuckDBImporter : DataImporterBase
 		}
 	}
 
-	private static DbCommand GetInsertCommand(DataImportContext context, MemberCollection members, DbConnection connection)
+	private static async ValueTask WriteAsync(DataImportContext context, MemberCollection members, DbCommand command, CancellationToken cancellation)
+	{
+		var input = GetRecordsAsync(context).GetAsyncEnumerator(cancellation);
+
+		try
+		{
+			while(await input.MoveNextAsync().ConfigureAwait(false))
+			{
+				var target = input.Current;
+
+				for(int i = 0; i < members.Count; i++)
+				{
+					var prepared = await members[i].GetValueAsync(target, cancellation).ConfigureAwait(false);
+					target = prepared.Target;
+					command.Parameters[i].Value = prepared.Value ?? DBNull.Value;
+				}
+
+				context.Count += await command.ExecuteNonQueryAsync(cancellation);
+			}
+		}
+		catch(Exception error)
+		{
+			await DisposeAsync(input, error).ConfigureAwait(false);
+			throw;
+		}
+
+		await input.DisposeAsync().ConfigureAwait(false);
+	}
+
+	private static DbCommand GetInsertCommand(DataImportContext context, MemberCollection members, DbConnection connection, bool ignored)
 	{
 		var command = connection.CreateCommand();
 
@@ -285,7 +353,7 @@ public class DuckDBImporter : DataImporterBase
 			command.Parameters.Add(parameter);
 		}
 
-		command.CommandText = $"{(context.Options.ConstraintIgnored ? "INSERT OR IGNORE" : "INSERT")} INTO \"{context.Entity.GetTableName()}\" ({fields}) VALUES ({values});";
+		command.CommandText = $"{(ignored ? "INSERT OR IGNORE" : "INSERT")} INTO \"{context.Entity.GetTableName()}\" ({fields}) VALUES ({values});";
 
 		return command;
 	}

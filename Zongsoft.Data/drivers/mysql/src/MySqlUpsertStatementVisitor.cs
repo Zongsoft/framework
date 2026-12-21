@@ -63,7 +63,7 @@ public class MySqlUpsertStatementVisitor : UpsertStatementVisitor
 			if(index++ > 0)
 				context.Write(",");
 
-			if(index % statement.Fields.Count == 1)
+			if((index - 1) % statement.Fields.Count == 0)
 				context.Write("(");
 
 			var parenthesisRequired = value is IStatementBase;
@@ -115,8 +115,8 @@ public class MySqlUpsertStatementVisitor : UpsertStatementVisitor
 		{
 			foreach(var field in statement.Fields)
 			{
-				//忽略修改序列字段
-				if(field.Token.Property is Metadata.IDataEntitySimplexProperty simplex && simplex.Sequence != null)
+				//忽略不可变字段和序列字段
+				if(field.Token.Property is Metadata.IDataEntitySimplexProperty simplex && (simplex.Immutable || simplex.Sequence != null))
 					continue;
 
 				if(index++ > 0)
@@ -124,6 +124,13 @@ public class MySqlUpsertStatementVisitor : UpsertStatementVisitor
 
 				var fieldName = context.Dialect.GetIdentifier(field.Name);
 				context.Write($"{fieldName}=VALUES({fieldName})");
+			}
+
+			if(index == 0)
+			{
+				//没有可更新列时保留原值，不能引用待插入的值。
+				var fieldName = context.Dialect.GetIdentifier(statement.Fields[0].Name);
+				context.Write($"{fieldName}={fieldName}");
 			}
 		}
 	}

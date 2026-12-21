@@ -52,16 +52,26 @@ partial class DataAccessBase
 		//创建数据访问上下文对象
 		using var context = this.CreateDeleteContext(name, criteria, schema, options);
 
-		//处理数据访问操作前的回调
-		if(deleting != null && await deleting(context, cancellation))
-			return context.Count;
+		bool interrupted;
 
-		//激发“Deleting”事件，如果被中断则返回
-		if(await this.OnDeletingAsync(context, cancellation))
-			return context.Count;
+		try
+		{
+			interrupted = (deleting != null && await deleting(context, cancellation)) || await this.OnDeletingAsync(context, cancellation);
 
-		//调用数据访问过滤器前事件
-		await this.OnFilteringAsync(context, cancellation);
+			if(!interrupted)
+				await this.OnFilteringAsync(context, cancellation);
+		}
+		catch(Exception cause)
+		{
+			await ReleaseAsync(context, cause);
+			throw;
+		}
+
+		if(interrupted)
+		{
+			await ReleaseAsync(context);
+			return context.Count;
+		}
 
 		//执行数据删除操作
 		await this.OnDeleteAsync(context, cancellation);

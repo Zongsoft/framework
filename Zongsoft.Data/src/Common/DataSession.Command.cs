@@ -20,24 +20,71 @@ using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Zongsoft.Common;
+
 namespace Zongsoft.Data.Common;
 
 partial class DataSession
 {
+	// 只展开本次命令合并的异常。单独的清理错误即使是 AggregateException 也必须保留其原始结构。
+	internal sealed class CommandFailure
+	{
+		#region 构造函数
+		public CommandFailure(Exception error) => this.Error = error;
+
+		public CommandFailure(AggregateException group, Exception original)
+		{
+			this.Error = this.Group = group;
+			this.Original = original;
+		}
+		#endregion
+
+		#region 公共属性
+		public Exception Error { get; }
+		public AggregateException Group { get; }
+		public Exception Original { get; }
+		#endregion
+
+		#region 公共方法
+		public CommandFailure Match(Exception error) => ReferenceEquals(this.Error, error) ? this : null;
+		#endregion
+	}
+
 	private sealed class SessionCommand : DbCommand
 	{
 		#region 成员字段
-		private readonly object _sync = new();
+		private readonly Scoper _activity = new();
 		private TaskCompletionSource _disposal;
 		private readonly DataSession _session;
 		private readonly DbCommand _command;
+		private readonly bool _write;
+		private bool _shared;
 		#endregion
 
 		#region 构造函数
-		internal SessionCommand(DataSession session, DbCommand command)
+		internal SessionCommand(DataSession session, DbCommand command, bool write)
 		{
 			_session = session ?? throw new ArgumentNullException(nameof(session));
 			_command = command ?? throw new ArgumentNullException(nameof(command));
+			_write = write;
+		}
+		#endregion
+
+		#region 内部成员
+		internal IDataMutateContext Owner { get; init; }
+
+		// 将标量读取和打开读取器的错误归属交给外层命令。
+		internal CommandFailure ExecutionFailure { get; set; }
+
+		// 独立读取器归还连接后，命令上残留的连接不属于调用方。
+		internal DbConnection BoundConnection { get; private set; }
+
+		internal void Bind(ConnectionLease lease)
+		{
+			_command.Connection = lease.Connection;
+			this.BoundConnection = lease.Connection;
+			_shared = lease.Session != null;
+			_command.Transaction = lease.Transaction;
 		}
 		#endregion
 
@@ -63,7 +110,18 @@ partial class DataSession
 		protected override DbConnection DbConnection
 		{
 			get => _command.Connection;
-			set => _command.Connection = value;
+			set
+			{
+				// 显式指定的主连接也受会话终结约束，即使命令尚未执行。
+				var shared = value != null && ReferenceEquals(value, _session._connection);
+				_command.Connection = value;
+
+				if(shared)
+				{
+					this.BoundConnection = value;
+					_shared = true;
+				}
+			}
 		}
 
 		protected override DbTransaction DbTransaction
@@ -98,43 +156,122 @@ partial class DataSession
 		}
 
 		public override void Prepare() => throw new NotSupportedException();
-		public override Task PrepareAsync(CancellationToken cancellation = default) => _command.PrepareAsync(cancellation);
+		public override Task PrepareAsync(CancellationToken cancellation = default)
+		{
+			// 终结流程可能已取走共享连接，仍要识别原绑定。未绑定、外部和独立连接保持直接转发。
+			var connection = _command.Connection;
+			return connection != null && (ReferenceEquals(connection, _session._connection) ||
+				_shared && ReferenceEquals(connection, this.BoundConnection)) ?
+				this.PrepareBoundAsync(cancellation) : _command.PrepareAsync(cancellation);
+		}
+
+		private async Task PrepareBoundAsync(CancellationToken cancellation)
+		{
+			await using var lease = await _session.PrepareCommandAsync(this, cancellation).ConfigureAwait(false);
+			using var scope = lease.Guard();
+
+			try
+			{
+				await _command.PrepareAsync(cancellation).ConfigureAwait(false);
+			}
+			catch(DbException exception)
+			{
+				lease.Observe(exception);
+				throw;
+			}
+		}
+
 		protected override DbParameter CreateDbParameter() => _command.CreateParameter();
 
 		public override object ExecuteScalar() => throw new NotSupportedException();
+		public override Task<object> ExecuteScalarAsync(CancellationToken cancellation) => _session._isAborted == null ? this.ExecuteAsync(_command.ExecuteScalarAsync, cancellation) : this.ExecuteScalarCoreAsync(cancellation);
 
-		public override Task<object> ExecuteScalarAsync(CancellationToken cancellation) =>
-			this.ExecuteAsync(_command.ExecuteScalarAsync, cancellation);
+		private async Task<object> ExecuteScalarCoreAsync(CancellationToken cancellation)
+		{
+			var lease = await _session.PrepareCommandAsync(this, cancellation).ConfigureAwait(false);
+			if(!lease.ObservesTransaction)
+			{
+				await using var external = lease;
+				using var guard = lease.Guard();
+				return await _command.ExecuteScalarAsync(cancellation).ConfigureAwait(false);
+			}
+
+			// 标量转换失败时，提供程序的隐式处置可能吞掉后续语句的事务错误。
+			this.ExecutionFailure = null;
+			var reader = await this.OpenReaderAsync(ValueTask.FromResult(lease), CommandBehavior.Default, cancellation).ConfigureAwait(false);
+			object value;
+
+			try
+			{
+				using var scope = new Reading(reader);
+				value = await scope.ReadAsync(cancellation).ConfigureAwait(false) ? reader.GetValue(0) : null;
+
+				while(await scope.NextResultAsync(cancellation).ConfigureAwait(false))
+				{
+				}
+			}
+			catch(Exception exception)
+			{
+				await ReleaseReaderAsync(reader, null, exception, owner: this).ConfigureAwait(false);
+				throw;
+			}
+
+			await ReleaseReaderAsync(reader, null, owner: this).ConfigureAwait(false);
+			return value;
+		}
 
 		public override int ExecuteNonQuery() => throw new NotSupportedException();
-
-		public override Task<int> ExecuteNonQueryAsync(CancellationToken cancellation) =>
-			this.ExecuteAsync(_command.ExecuteNonQueryAsync, cancellation);
+		public override Task<int> ExecuteNonQueryAsync(CancellationToken cancellation) => this.ExecuteAsync(_command.ExecuteNonQueryAsync, cancellation);
 
 		protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => throw new NotSupportedException();
-
-		protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellation)
+		protected override Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellation)
 		{
-			//获取当前读取命令的数据连接租约
-			var lease = await _session.PrepareReaderAsync(_command, cancellation);
+			this.ExecutionFailure = null;
+			return this.OpenReaderAsync(_session.PrepareReaderAsync(this, _write, cancellation), behavior, cancellation);
+		}
+
+		private async Task<DbDataReader> OpenReaderAsync(ValueTask<ConnectionLease> pending, CommandBehavior behavior, CancellationToken cancellation)
+		{
+			var lease = await pending.ConfigureAwait(false);
 
 			try
 			{
 				//构建会话数据读取器，由读取器接管连接租约
-				var reader = await _command.ExecuteReaderAsync(behavior & ~CommandBehavior.CloseConnection, cancellation);
-				return new SessionReader(reader, lease);
+				using var scope = lease.Guard();
+
+				try
+				{
+					var reader = await _command.ExecuteReaderAsync(behavior & ~CommandBehavior.CloseConnection, cancellation).ConfigureAwait(false);
+					return new SessionReader(reader, lease);
+				}
+				catch(DbException exception)
+				{
+					// 驱动判定仍依赖当前租约，不能在回调中反向等待事务终结。
+					lease.Observe(exception);
+					throw;
+				}
 			}
-			catch
+			catch(Exception exception)
 			{
-				await lease.DisposeAsync().ConfigureAwait(false);
+				await ReleaseAfterFailureAsync(lease, exception, this).ConfigureAwait(false);
 				throw;
 			}
 		}
 
 		private async Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> execute, CancellationToken cancellation)
 		{
-			await using var lease = await _session.PrepareCommandAsync(_command, cancellation).ConfigureAwait(false);
-			return await execute(cancellation).ConfigureAwait(false);
+			await using var lease = await _session.PrepareCommandAsync(this, cancellation).ConfigureAwait(false);
+			using var scope = lease.Guard();
+
+			try
+			{
+				return await execute(cancellation).ConfigureAwait(false);
+			}
+			catch(DbException exception)
+			{
+				lease.Observe(exception);
+				throw;
+			}
 		}
 		#endregion
 
@@ -151,22 +288,28 @@ partial class DataSession
 		{
 			TaskCompletionSource disposal;
 
-			lock(_sync)
+			lock(_activity)
 			{
 				if(_disposal != null)
+				{
+					if(!_disposal.Task.IsCompleted && _activity.IsEntered)
+						return ValueTask.FromException(new InvalidOperationException(Properties.Resources.DataSession_SelfWait_Message));
+
 					return new ValueTask(_disposal.Task);
+				}
 
 				_disposal = disposal = new(TaskCreationOptions.RunContinuationsAsynchronously);
 			}
 
-			_ = this.DisposeAsyncCore(disposal);
+			_ = this.DisposeCoreAsync(disposal);
 			return new ValueTask(disposal.Task);
 		}
 
-		private async Task DisposeAsyncCore(TaskCompletionSource disposal)
+		private async Task DisposeCoreAsync(TaskCompletionSource disposal)
 		{
 			try
 			{
+				using var scope = _activity.Enter();
 				await _command.DisposeAsync().ConfigureAwait(false);
 				GC.SuppressFinalize(this);
 				disposal.TrySetResult();

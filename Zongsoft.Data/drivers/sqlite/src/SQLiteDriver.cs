@@ -56,25 +56,42 @@ public partial class SQLiteDriver : DataDriverBase
 	#endregion
 
 	#region 公共方法
-	public override ValueTask<Exception> OnErrorAsync(IDataAccessContext context, Exception exception, CancellationToken cancellation = default)
+	public override ValueTask<Exception> OnErrorAsync(IDataAccessContext context, Exception exception, CancellationToken cancellation = default) =>
+		ValueTask.FromResult(MapError(exception));
+
+	internal static Exception MapError(Exception exception)
 	{
-		if(exception is SqliteException error)
+		if(exception is SqliteException { SqliteErrorCode: SQLitePCL.raw.SQLITE_CONSTRAINT } error)
 		{
-			switch(error.SqliteErrorCode)
+			var code = error.SqliteExtendedErrorCode;
+			exception = code switch
 			{
-				case -1:
-					break;
-			}
+				SQLitePCL.raw.SQLITE_CONSTRAINT_PRIMARYKEY or SQLitePCL.raw.SQLITE_CONSTRAINT_ROWID =>
+					new DataConstraintException(NAME, code, DataConstraintKind.PrimaryKey, null, null, null, error),
+				SQLitePCL.raw.SQLITE_CONSTRAINT_UNIQUE =>
+					new DataConstraintException(NAME, code, DataConstraintKind.Unique, null, null, null, error),
+				SQLitePCL.raw.SQLITE_CONSTRAINT_FOREIGNKEY =>
+					new DataConflictException(NAME, code, null, null, error),
+				_ => exception,
+			};
 		}
 
-		return new ValueTask<Exception>(exception);
+		return exception;
 	}
 
 	public override DbCommand CreateCommand() => new SqliteCommand();
-	public override DbCommand CreateCommand(string text, CommandType commandType = CommandType.Text) => new SqliteCommand(text)
+	public override DbCommand CreateCommand(string text, CommandType commandType = CommandType.Text) => new Command(text)
 	{
 		CommandType = commandType,
 	};
+
+	public override DbCommand CreateCommand(IDataAccessContextBase context, IStatementBase statement)
+	{
+		var write = statement is ExecutionStatement { Command.Mutability: not Metadata.DataCommandMutability.None };
+		var command = (Command)base.CreateCommand(context, statement);
+		command.DrainResults = write;
+		return command;
+	}
 
 	public override DbConnection CreateConnection(string connectionString = null) => new SqliteConnector(connectionString);
 
@@ -103,6 +120,70 @@ public partial class SQLiteDriver : DataDriverBase
 	#endregion
 
 	#region 嵌套子类
+	// SQLite 的默认标量和非查询方法关闭首个读取器时可能忽略后续语句的错误。
+	// 可写命名命令在原命令租约内推进到脚本末尾，成功后才返回首个标量或累计影响行数。
+	private sealed class Command(string text) : SqliteCommand(text)
+	{
+		public bool DrainResults { get; set; }
+
+		public override Task<object> ExecuteScalarAsync(CancellationToken cancellation) =>
+			this.DrainResults ? this.ExecuteBatchAsync(true, cancellation) : base.ExecuteScalarAsync(cancellation);
+
+		public override Task<int> ExecuteNonQueryAsync(CancellationToken cancellation) =>
+			this.DrainResults ? this.ExecuteBatchNonQueryAsync(cancellation) : base.ExecuteNonQueryAsync(cancellation);
+
+		private async Task<int> ExecuteBatchNonQueryAsync(CancellationToken cancellation) =>
+			(int)await this.ExecuteBatchAsync(false, cancellation).ConfigureAwait(false);
+
+		private async Task<object> ExecuteBatchAsync(bool scalar, CancellationToken cancellation)
+		{
+			var reader = await this.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
+			object value = null;
+
+			try
+			{
+				var first = scalar;
+				do
+				{
+					cancellation.ThrowIfCancellationRequested();
+					while(await reader.ReadAsync(cancellation).ConfigureAwait(false))
+					{
+						if(first)
+						{
+							value = reader.GetValue(0);
+							first = false;
+						}
+
+						cancellation.ThrowIfCancellationRequested();
+					}
+
+					first = false;
+					cancellation.ThrowIfCancellationRequested();
+				}
+				while(await reader.NextResultAsync(cancellation).ConfigureAwait(false));
+
+				if(!scalar)
+					value = reader.RecordsAffected;
+			}
+			catch(Exception cause)
+			{
+				try
+				{
+					await reader.DisposeAsync().ConfigureAwait(false);
+				}
+				catch(Exception cleanup)
+				{
+					throw new AggregateException(cause, cleanup);
+				}
+
+				throw;
+			}
+
+			await reader.DisposeAsync().ConfigureAwait(false);
+			return value;
+		}
+	}
+
 	private sealed class SqliteConnector : SqliteConnection
 	{
 		private static readonly ConcurrentDictionary<string, Pragma[]> _pragmas = new();

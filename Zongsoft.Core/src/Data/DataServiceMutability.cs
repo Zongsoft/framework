@@ -42,29 +42,33 @@ public readonly struct DataServiceMutability : IEquatable<DataServiceMutability>
 	public bool Deletable
 	{
 		get => (_value & DELETABLE_VALUE) == DELETABLE_VALUE;
-		init => _value |= DELETABLE_VALUE;
+		init => _value = this.Set(DELETABLE_VALUE, value);
 	}
 
 	/// <summary>获取或设置一个值，指示是否可更新。</summary>
 	public bool Updatable
 	{
 		get => (_value & UPDATABLE_VALUE) == UPDATABLE_VALUE;
-		init => _value |= UPDATABLE_VALUE;
+		init => _value = this.Set(UPDATABLE_VALUE, value);
 	}
 
 	/// <summary>获取或设置一个值，指示是否可新增。</summary>
 	public bool Insertable
 	{
 		get => (_value & INSERTABLE_VALUE) == INSERTABLE_VALUE;
-		init => _value |= INSERTABLE_VALUE;
+		init => _value = this.Set(INSERTABLE_VALUE, value);
 	}
 
 	/// <summary>获取或设置一个值，指示是否可增改。</summary>
 	public bool Upsertable
 	{
 		get => (_value & UPSERTABLE_FLAG) == UPSERTABLE_FLAG ? (_value & UPSERTABLE_VALUE) == UPSERTABLE_VALUE : this.Insertable && this.Updatable;
-		init => _value |= (UPSERTABLE_VALUE | UPSERTABLE_FLAG);
+		init => _value = (byte)(UPSERTABLE_FLAG | this.Set(UPSERTABLE_VALUE, value));
 	}
+	#endregion
+
+	#region 私有方法
+	private byte Set(byte flag, bool enabled) => (byte)(enabled ? _value | flag : _value & ~flag);
 	#endregion
 
 	#region 重写方法

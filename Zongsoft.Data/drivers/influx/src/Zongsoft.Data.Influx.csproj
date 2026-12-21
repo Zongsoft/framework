@@ -1,12 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Version>1.1.1</Version>
+		<Version>1.2.0</Version>
+		<PackageReleaseNotes>异步读取器将多批数据作为同一结果集读取，支持检查后续结果集和取消操作。</PackageReleaseNotes>
 		<Product>Zongsoft Data Driver for InfluxDB</Product>
 		<Description>This is a data driver for InfluxDB of the Zongsoft data engine.</Description>
 		<RootNamespace>Zongsoft.Data.Influx</RootNamespace>
 		<IncludeSymbols>true</IncludeSymbols>
 		<IsPackable>true</IsPackable>
-		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+		<IsPackable Condition="'$(Configuration)' == 'Debug'">false</IsPackable>
+		<GeneratePackageOnBuild>$(IsPackable)</GeneratePackageOnBuild>
 		<PackageProjectUrl>https://github.com/Zongsoft/framework</PackageProjectUrl>
 		<RepositoryUrl>https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/influx</RepositoryUrl>
 	</PropertyGroup>
@@ -35,8 +37,8 @@
 		</When>
 		<Otherwise>
 			<ItemGroup>
-				<PackageReference Include="Zongsoft.Core" VersionOverride="8.7.0" />
-				<PackageReference Include="Zongsoft.Data" VersionOverride="8.2.0" />
+				<PackageReference Include="Zongsoft.Core" VersionOverride="8.8.0" />
+				<PackageReference Include="Zongsoft.Data" VersionOverride="8.3.0" />
 			</ItemGroup>
 		</Otherwise>
 	</Choose>

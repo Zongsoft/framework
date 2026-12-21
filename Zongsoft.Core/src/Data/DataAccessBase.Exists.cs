@@ -42,16 +42,26 @@ partial class DataAccessBase
 		//创建数据访问上下文对象
 		using var context = this.CreateExistContext(name, criteria, options);
 
-		//处理数据访问操作前的回调
-		if(existing != null && await existing(context, cancellation))
-			return context.Result;
+		bool interrupted;
 
-		//激发“Existing”事件，如果被中断则返回
-		if(await this.OnExistingAsync(context, cancellation))
-			return context.Result;
+		try
+		{
+			interrupted = (existing != null && await existing(context, cancellation)) || await this.OnExistingAsync(context, cancellation);
 
-		//调用数据访问过滤器前事件
-		await this.OnFilteringAsync(context, cancellation);
+			if(!interrupted)
+				await this.OnFilteringAsync(context, cancellation);
+		}
+		catch(Exception cause)
+		{
+			await ReleaseAsync(context, cause);
+			throw;
+		}
+
+		if(interrupted)
+		{
+			await ReleaseAsync(context);
+			return context.Result;
+		}
 
 		//执行存在操作方法
 		await this.OnExistsAsync(context, cancellation);

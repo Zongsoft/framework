@@ -43,16 +43,26 @@ partial class DataAccessBase
 		//创建数据访问上下文对象
 		using var context = this.CreateExecuteContext(name, false, null, parameters, options);
 
-		//处理数据访问操作前的回调
-		if(executing != null && await executing(context, cancellation))
-			return GetRecordsAffected(context.Result);
+		bool interrupted;
 
-		//激发“Executing”事件，如果被中断则返回
-		if(await this.OnExecutingAsync(context, cancellation))
-			return GetRecordsAffected(context.Result);
+		try
+		{
+			interrupted = (executing != null && await executing(context, cancellation)) || await this.OnExecutingAsync(context, cancellation);
 
-		//调用数据访问过滤器前事件
-		await this.OnFilteringAsync(context, cancellation);
+			if(!interrupted)
+				await this.OnFilteringAsync(context, cancellation);
+		}
+		catch(Exception cause)
+		{
+			await ReleaseAsync(context, cause);
+			throw;
+		}
+
+		if(interrupted)
+		{
+			await ReleaseAsync(context);
+			return GetRecordsAffected(context.Result);
+		}
 
 		//执行数据操作方法
 		await this.OnExecuteAsync(context, cancellation);
@@ -86,31 +96,46 @@ partial class DataAccessBase
 	public IAsyncEnumerable<T> ExecuteAsync<T>(string name, IEnumerable<Parameter> parameters, DataExecuteOptions options, Func<DataExecuteContextBase, CancellationToken, ValueTask<bool>> executing, CancellationToken cancellation) => this.ExecuteAsync<T>(name, parameters, options, executing, default(Func<DataExecuteContextBase, CancellationToken, ValueTask>), cancellation);
 	public async IAsyncEnumerable<T> ExecuteAsync<T>(string name, IEnumerable<Parameter> parameters, DataExecuteOptions options = null, Func<DataExecuteContextBase, CancellationToken, ValueTask<bool>> executing = null, Func<DataExecuteContextBase, CancellationToken, ValueTask> executed = null, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellation = default)
 	{
-		this.EnsureDisposed();
+		// 单独等待命令及其回调，避免同步回调写入的环境流入结果枚举的首次读取。
+		var result = await this.ExecuteCommandAsync<T>(name, parameters, options, executing, executed, cancellation);
 
-		if(string.IsNullOrEmpty(name))
-			throw new ArgumentNullException(nameof(name));
+		var iterator = result.GetAsyncEnumerator(cancellation);
+		Exception failure = null;
 
-		IAsyncEnumerable<T> result;
-
-		using(var context = this.CreateExecuteContext(name, false, typeof(T), parameters, options))
+		try
 		{
-			if(!(executing != null && await executing(context, cancellation)) && !await this.OnExecutingAsync(context, cancellation))
+			while(true)
 			{
-				await this.OnFilteringAsync(context, cancellation);
-				await this.OnExecuteAsync(context, cancellation);
-				await this.OnFilteredAsync(context, cancellation);
-				await this.OnExecutedAsync(context, cancellation);
+				T item;
 
-				if(executed != null)
-					await executed(context, cancellation);
+				try
+				{
+					if(!await iterator.MoveNextAsync())
+						break;
+
+					item = iterator.Current;
+				}
+				catch(Exception exception)
+				{
+					failure = exception;
+					throw;
+				}
+
+				yield return item;
 			}
-
-			result = ToAsyncEnumerable<T>(context.Result, cancellation);
 		}
-
-		await foreach(var item in result.WithCancellation(cancellation))
-			yield return item;
+		finally
+		{
+			// 自定义结果枚举器释放失败时保留先前的读取异常。
+			try
+			{
+				await iterator.DisposeAsync();
+			}
+			catch(Exception cleanup) when(failure != null && !ReferenceEquals(failure, cleanup))
+			{
+				throw new AggregateException(failure, cleanup);
+			}
+		}
 	}
 
 	public ValueTask<object> ExecuteScalarAsync(string name, CancellationToken cancellation) => this.ExecuteScalarAsync(name, null, null, null, null, cancellation);
@@ -132,16 +157,26 @@ partial class DataAccessBase
 		//创建数据访问上下文对象
 		using var context = this.CreateExecuteContext(name, true, typeof(object), parameters, options);
 
-		//处理数据访问操作前的回调
-		if(executing != null && await executing(context, cancellation))
-			return context.Result;
+		bool interrupted;
 
-		//激发“Executing”事件，如果被中断则返回
-		if(await this.OnExecutingAsync(context, cancellation))
-			return context.Result;
+		try
+		{
+			interrupted = (executing != null && await executing(context, cancellation)) || await this.OnExecutingAsync(context, cancellation);
 
-		//调用数据访问过滤器前事件
-		await this.OnFilteringAsync(context, cancellation);
+			if(!interrupted)
+				await this.OnFilteringAsync(context, cancellation);
+		}
+		catch(Exception cause)
+		{
+			await ReleaseAsync(context, cause);
+			throw;
+		}
+
+		if(interrupted)
+		{
+			await ReleaseAsync(context);
+			return context.Result;
+		}
 
 		//执行数据操作方法
 		await this.OnExecuteAsync(context, cancellation);
@@ -165,5 +200,45 @@ partial class DataAccessBase
 
 	#region 保护方法
 	protected abstract ValueTask OnExecuteAsync(DataExecuteContextBase context, CancellationToken cancellation);
+	#endregion
+
+	#region 私有方法
+	private async ValueTask<IAsyncEnumerable<T>> ExecuteCommandAsync<T>(string name, IEnumerable<Parameter> parameters, DataExecuteOptions options, Func<DataExecuteContextBase, CancellationToken, ValueTask<bool>> executing, Func<DataExecuteContextBase, CancellationToken, ValueTask> executed, CancellationToken cancellation)
+	{
+		this.EnsureDisposed();
+
+		if(string.IsNullOrEmpty(name))
+			throw new ArgumentNullException(nameof(name));
+
+		using var context = this.CreateExecuteContext(name, false, typeof(T), parameters, options);
+		bool interrupted;
+
+		try
+		{
+			interrupted = (executing != null && await executing(context, cancellation)) || await this.OnExecutingAsync(context, cancellation);
+
+			if(!interrupted)
+				await this.OnFilteringAsync(context, cancellation);
+		}
+		catch(Exception cause)
+		{
+			await ReleaseAsync(context, cause);
+			throw;
+		}
+
+		if(interrupted)
+			await ReleaseAsync(context);
+		else
+		{
+			await this.OnExecuteAsync(context, cancellation);
+			await this.OnFilteredAsync(context, cancellation);
+			await this.OnExecutedAsync(context, cancellation);
+
+			if(executed != null)
+				await executed(context, cancellation);
+		}
+
+		return ToAsyncEnumerable<T>(context.Result, cancellation);
+	}
 	#endregion
 }

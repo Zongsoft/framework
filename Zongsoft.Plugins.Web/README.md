@@ -36,7 +36,9 @@ The package deliberately owns this ordering. Plugin components must be available
 dotnet add package Zongsoft.Plugins.Web
 ```
 
-The package brings in `Zongsoft.Core`, `Zongsoft.Plugins`, and `Zongsoft.Web`. A deployable application normally also contains its plugin manifests and option files in the application directory.
+`Zongsoft.Plugins.Web` 8.2.0 requires at least `Zongsoft.Core` 8.8.0, `Zongsoft.Web` 8.3.0, and `Zongsoft.Plugins` 8.2.0. Direct references in the host must meet the same minimums. If you use the data engine, upgrade to `Zongsoft.Data` 8.3.0 or later with matching drivers. Rebuild plugins that call transaction completion methods to avoid a missing `CommitAsync` at runtime during bulk deletion.
+
+A deployable application normally also contains its plugin manifests and option files in the application directory.
 
 ## Quick Start
 
@@ -65,7 +67,7 @@ The built-in `PluginController` exposes plugin information for framework tooling
 
 ### 1. Understand the Existing Controller's Consumption Boundary
 
-[ForumController](../../discussions/src/api/Controllers/ForumController.cs) belongs to the real [Web class library](../../discussions/src/api/Zongsoft.Discussions.Web.csproj) and inherits the framework's service controller. This excerpt preserves one actual action and omits the others:
+[ForumController](../../discussions/api/Controllers/ForumController.cs) belongs to the real [Web class library](../../discussions/api/Zongsoft.Discussions.Web.csproj) and inherits the framework's service controller. This excerpt preserves one actual action and omits the others:
 
 ```csharp
 [ControllerName("Forums")]
@@ -73,9 +75,9 @@ public class ForumController : ServiceController<Forum, ForumService>
 {
 	[ActionName("Moderators")]
 	[HttpGet("{id}/[action]")]
-	public IEnumerable<UserProfile> GetModerators(ushort id)
+	public IAsyncEnumerable<UserProfile> GetModerators(ushort id, CancellationToken cancellation = default)
 	{
-		return this.DataService.GetModerators(id, this.Request.Headers.GetDataSchema());
+		return this.DataService.GetModeratorsAsync(id, this.Request.Headers.GetDataSchema(), cancellation);
 	}
 }
 ```
@@ -84,7 +86,7 @@ public class ForumController : ServiceController<Forum, ForumService>
 
 ### 2. Use Real Manifests and Deployment Artifacts
 
-The manifest excerpt from [Zongsoft.Discussions.Web.plugin](../../discussions/src/api/Zongsoft.Discussions.Web.plugin):
+The manifest excerpt from [Zongsoft.Discussions.Web.plugin](../../discussions/api/Zongsoft.Discussions.Web.plugin):
 
 ```xml
 <manifest>
@@ -97,14 +99,14 @@ The manifest excerpt from [Zongsoft.Discussions.Web.plugin](../../discussions/sr
 </manifest>
 ```
 
-Use the [domain deployment manifest](../../discussions/src/Zongsoft.Discussions.deploy) and [Web deployment manifest](../../discussions/src/api/Zongsoft.Discussions.Web.deploy), preserving business options, mappings, identity extensions and templates. This package-composition fragment still requires the host, Data, Security, a database driver and file storage from the complete deployment plan:
+Use the [domain deployment manifest](../../discussions/src/Zongsoft.Discussions.deploy) and [Web deployment manifest](../../discussions/api/Zongsoft.Discussions.Web.deploy), preserving business options, mappings, identity extensions and templates. This package-composition fragment still requires the host, Data, Security, a database driver and file storage from the complete deployment plan:
 
 ```ini
 [plugins zongsoft discussions]
-nuget:Zongsoft.Discussions
+nuget:Zongsoft.Discussions@1.1.0
 
 [plugins zongsoft discussions web]
-nuget:Zongsoft.Discussions.Web
+nuget:Zongsoft.Discussions.Web@1.1.0
 ```
 
 The Web manifest depends on the domain plugin, whose project targets its public dependencies. Configuration and plugins locate data providers. See the [plugin guide](../Zongsoft.Plugins/README.md) for module composition.

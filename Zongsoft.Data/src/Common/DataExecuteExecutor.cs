@@ -38,71 +38,75 @@ public class DataExecuteExecutor : IDataExecutor<ExecutionStatement>
 
 	protected virtual async ValueTask<bool> OnExecuteAsync(DataExecuteContext context, ExecutionStatement statement, CancellationToken cancellation)
 	{
-		if(!context.IsScalar && context.ResultType != null && context.ResultType != typeof(object))
+		// 非查询的结果类型为空，object 和其他泛型参数一样表示结果集。
+		if(!context.IsScalar && context.ResultType != null)
 		{
-			context.Result = Activator.CreateInstance(typeof(ResultCollection<>).MakeGenericType(context.ResultType), [context, statement]);
+			// 写命令必须在提供程序提交前读完并归还租约，后置回调枚举结果也不能重放写入。
+			var results = (IResultCollection)Activator.CreateInstance(typeof(ResultCollection<>).MakeGenericType(context.ResultType), [context, statement]);
+			context.Result = results.Deferred ? results : await results.BufferAsync(cancellation).ConfigureAwait(false);
 			return false;
 		}
 
-		await using var command = context.Session.Build(context, statement);
+		DbCommand command = null;
+		var executing = false;
 
-		if(statement.IsProcedure)
-			command.CommandType = CommandType.StoredProcedure;
+		try
+		{
+			command = context.Session.Build(context, statement);
+			if(statement.IsProcedure)
+				command.CommandType = CommandType.StoredProcedure;
 
-		if(context.IsScalar)
-			context.Result = await command.ExecuteScalarAsync(cancellation);
-		else
-			context.Result = await command.ExecuteNonQueryAsync(cancellation);
+			executing = true;
+			if(context.IsScalar)
+				context.Result = await command.ExecuteScalarAsync(cancellation).ConfigureAwait(false);
+			else
+				context.Result = await command.ExecuteNonQueryAsync(cancellation).ConfigureAwait(false);
+		}
+		catch(Exception exception)
+		{
+			await DataSession.ReleaseReaderAsync(null, command, exception, execution: context, executing: executing).ConfigureAwait(false);
+			throw;
+		}
 
-		SetOutputs(context, command);
+		await DataSession.ReleaseReaderAsync(null, command, outputs: statement, execution: context).ConfigureAwait(false);
 		return false;
 	}
 	#endregion
 
-	#region 私有方法
-	private static void SetOutputs(DataExecuteContext context, DbCommand command)
+	#region 内部方法
+	internal static void SetOutputs(DataExecuteContext context, ExecutionStatement statement, DbCommand command)
 	{
-		if(command == null || context.Parameters == null)
+		if(command == null)
 			return;
 
-		foreach(var parameter in context.Parameters)
+		Utility.ForEachParameter(statement.Outputs ?? context.Parameters, (Statement: statement, Command: command), static (state, parameter) =>
 		{
-			if(IsOutputParameter(parameter) && TryGetParameter(context, command, parameter.Name, out var dbParameter))
-				parameter.Value = Convert.IsDBNull(dbParameter.Value) ? null : dbParameter.Value;
-		}
+			if(parameter?.Direction is not (ParameterDirection.Output or ParameterDirection.InputOutput or ParameterDirection.ReturnValue))
+				return;
 
-		static bool IsOutputParameter(Parameter parameter) => parameter != null &&
-		(
-			parameter.Direction == ParameterDirection.Output ||
-			parameter.Direction == ParameterDirection.InputOutput ||
-			parameter.Direction == ParameterDirection.ReturnValue
-		);
-
-		static bool TryGetParameter(DataExecuteContext context, DbCommand command, string name, out DbParameter parameter)
-		{
-			name = GetParameterName(name, context.Command.Parameters);
-
-			if(command.Parameters.Contains(name))
+			var name = state.Statement.GetParameterName(parameter.Name);
+			if(name != null && state.Command.Parameters.Contains(name))
 			{
-				parameter = command.Parameters[name];
-				return true;
+				var value = state.Command.Parameters[name].Value;
+				parameter.Value = Convert.IsDBNull(value) ? null : value;
 			}
-
-			parameter = null;
-			return false;
-
-			static string GetParameterName(string name, Metadata.DataCommandParameterCollection parameters) =>
-				parameters != null && parameters.TryGetValue(name, out var parameter) ? (string.IsNullOrEmpty(parameter.Alias) ? parameter.Name : parameter.Alias) : name;
-		}
+		});
 	}
 	#endregion
 
 	#region 嵌套子类
-	private class ResultCollection<T> : IAsyncEnumerable<T>
+	private interface IResultCollection
+	{
+		bool Deferred { get; }
+		ValueTask<object> BufferAsync(CancellationToken cancellation);
+	}
+
+	private sealed class ResultCollection<T> : IAsyncEnumerable<T>, IResultCollection
 	{
 		#region 成员字段
 		private readonly DataExecuteContext _context;
 		private readonly ExecutionStatement _statement;
+		private readonly List<T> _items;
 		#endregion
 
 		#region 构造函数
@@ -110,73 +114,147 @@ public class DataExecuteExecutor : IDataExecutor<ExecutionStatement>
 		{
 			_context = context;
 			_statement = statement;
+
+			if(statement.Command.Mutability != Metadata.DataCommandMutability.None)
+				_items = new List<T>();
 		}
 		#endregion
 
 		#region 遍历迭代
+		public bool Deferred => _items == null;
+
+		public async ValueTask<object> BufferAsync(CancellationToken cancellation)
+		{
+			var iterator = await this.OpenAsync(cancellation).ConfigureAwait(false);
+
+			await using(iterator.ConfigureAwait(false))
+				await iterator.ReadAsync().ConfigureAwait(false);
+
+			return Collections.Enumerable.Asynchronize(_items);
+		}
+
 		public async IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellation)
 		{
-			await using var command = _context.Session.Build(_context, _statement);
-			if(_statement.IsProcedure)
-				command.CommandType = CommandType.StoredProcedure;
+			var iterator = await this.OpenAsync(cancellation).ConfigureAwait(false);
 
-			var reader = await command.ExecuteReaderAsync(cancellation);
-			ResultIterator iterator;
-
-			try
+			await using(iterator.ConfigureAwait(false))
 			{
-				iterator = new ResultIterator(_context.Source.Driver, reader, cancellation);
-			}
-			catch
-			{
-				await reader.DisposeAsync();
-				throw;
-			}
-
-			try
-			{
-				await using(iterator)
-				{
-					while(await iterator.MoveNextAsync())
-						yield return iterator.Current;
-				}
-			}
-			finally
-			{
-				SetOutputs(_context, command);
+				while(await iterator.ReadAsync().ConfigureAwait(false))
+					yield return iterator.Current;
 			}
 		}
+
+		private async ValueTask<ResultIterator> OpenAsync(CancellationToken cancellation)
+		{
+			DbCommand command = null;
+			DbDataReader reader = null;
+			var executing = false;
+
+			try
+			{
+				command = _context.Session.Build(_context, _statement);
+				if(_statement.IsProcedure)
+					command.CommandType = CommandType.StoredProcedure;
+
+				executing = true;
+				reader = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
+				executing = false;
+
+				using var scope = new DataSession.Reading(reader);
+				return new ResultIterator(this, command, reader, cancellation);
+			}
+			catch(Exception exception)
+			{
+				await this.ReleaseAsync(reader, command, exception, executing).ConfigureAwait(false);
+				throw;
+			}
+		}
+
+		private ValueTask ReleaseAsync(DbDataReader reader, DbCommand command, Exception exception, bool executing, bool outputs = false) =>
+			DataSession.ReleaseReaderAsync(reader, command, exception,
+				outputs && _context.Parameters != null ? _statement : null,
+				_context, this.Deferred, executing: executing);
 		#endregion
 
 		#region 嵌套子类
-		private class ResultIterator : IAsyncEnumerator<T>
+		private sealed class ResultIterator : IAsyncDisposable
 		{
-			private readonly DbDataReader _reader;
+			private DbDataReader _reader;
+			private readonly DbCommand _command;
+			private readonly ResultCollection<T> _results;
 			private readonly IDataPopulator _populator;
 			private readonly CancellationToken _cancellation;
 
-			public ResultIterator(IDataDriver driver, DbDataReader reader, CancellationToken cancellation = default)
+			public ResultIterator(ResultCollection<T> results, DbCommand command, DbDataReader reader, CancellationToken cancellation)
 			{
 				_reader = reader ?? throw new ArgumentNullException(nameof(reader));
+				_command = command;
+				_results = results;
 				_cancellation = cancellation;
-
-				_populator = DataEnvironment.Populators.GetPopulator(driver, typeof(T), _reader);
+				_populator = DataEnvironment.Populators.GetPopulator(results._context.Source.Driver, typeof(T), _reader);
 			}
 
-			public T Current { get => _populator.Populate<T>(_reader); }
+			public T Current { get; private set; }
 
-			public async ValueTask<bool> MoveNextAsync()
+			[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder<>))]
+			public async ValueTask<bool> ReadAsync()
 			{
-				_cancellation.ThrowIfCancellationRequested();
+				var reader = _reader;
+				if(reader == null)
+					return false;
 
-				if(await _reader.ReadAsync(_cancellation))
-					return true;
+				var executing = false;
 
-				await this.DisposeAsync();
+				try
+				{
+					using var scope = new DataSession.Reading(reader);
+
+					// 流式读取每次交付一行。可写命令在同一个保护范围内读完，逐行响应取消。
+					while(true)
+					{
+						_cancellation.ThrowIfCancellationRequested();
+
+						executing = true;
+						if(!await scope.ReadAsync(_cancellation).ConfigureAwait(false))
+							break;
+
+						// 填充器可能访问其它连接，其异常不得交给当前驱动转换。
+						executing = false;
+						this.Current = _populator.Populate<T>(reader);
+						if(_results.Deferred)
+							return true;
+
+						_results._items.Add(this.Current);
+					}
+
+					// 只交付首个结果集。后续语句的故障可能在切换结果集或读取某一行时才出现。
+					while(!_results.Deferred)
+					{
+						_cancellation.ThrowIfCancellationRequested();
+						if(!await scope.NextResultAsync(_cancellation).ConfigureAwait(false))
+							break;
+
+						_cancellation.ThrowIfCancellationRequested();
+						while(await scope.ReadAsync(_cancellation).ConfigureAwait(false))
+							_cancellation.ThrowIfCancellationRequested();
+					}
+				}
+				catch(Exception exception)
+				{
+					await this.DisposeAsync(exception, executing).ConfigureAwait(false);
+					throw;
+				}
+
+				await this.DisposeAsync().ConfigureAwait(false);
 				return false;
 			}
-			public ValueTask DisposeAsync() => _reader.DisposeAsync();
 
+			public ValueTask DisposeAsync() => this.DisposeAsync(null);
+			private ValueTask DisposeAsync(Exception exception, bool executing = false)
+			{
+				var reader = Interlocked.Exchange(ref _reader, null);
+				return reader == null ? ValueTask.CompletedTask : _results.ReleaseAsync(reader, _command, exception, executing, true);
+			}
 		}
 		#endregion
 	}

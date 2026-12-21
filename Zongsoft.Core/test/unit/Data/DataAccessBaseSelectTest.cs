@@ -17,6 +17,25 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 	public DataAccessBaseSelectTest() => Mapping.Entities.Add(new DataEntity(null, _entityName));
 	public void Dispose() => Mapping.Entities.Remove(_entityName);
 
+	[Fact]
+	public async Task SelectAsync_ContextCreatedBeforeDisposalFinishesOnce()
+	{
+		await using var accessor = new TestDataAccess();
+		Task disposal = null;
+		accessor.ContextCreated = () =>
+		{
+			disposal = accessor.DisposeAsync().AsTask();
+			Assert.True(accessor.IsDisposed);
+		};
+
+		var result = this.Select(accessor);
+		await disposal;
+		Assert.Equal([1], await CollectAsync(result));
+		Assert.Equal(1, accessor.ProviderCalls);
+		Assert.Equal(1, Assert.Single(accessor.Contexts).DisposeCount);
+		Assert.Throws<ObjectDisposedException>(() => this.Select(accessor));
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
@@ -433,6 +452,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 		}
 
 		public int ProviderCalls => _providerCalls;
+		public Action ContextCreated { get; set; }
 		public int SelectedCalls => _selectedCalls;
 		public Exception FilteringFailure { get; set; }
 		public Exception FilteredFailure { get; set; }
@@ -448,6 +468,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 		{
 			var context = new TestSelectContext(this, name, modelType, grouping, criteria, schema, paging, sortings, options);
 			this.Contexts.Add(context);
+			this.ContextCreated?.Invoke();
 			return context;
 		}
 
@@ -521,7 +542,8 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 		private int _disposeCount;
 
 		public TestSelectContext(IDataAccess dataAccess, string name, Type modelType, Grouping grouping, ICondition criteria, ISchema schema, Paging paging, Sorting[] sortings, IDataSelectOptions options) :
-			base(dataAccess, name, modelType, grouping, criteria, schema, paging, sortings, options) { }
+			base(dataAccess, name, modelType, grouping, criteria, schema, paging, sortings, options)
+		{ }
 
 		public int DisposeCount => _disposeCount;
 		public TaskCompletionSource Disposed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

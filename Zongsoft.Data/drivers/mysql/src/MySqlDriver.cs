@@ -43,6 +43,10 @@ public class MySqlDriver : DataDriverBase
 	#region 私有构造
 	private MySqlDriver()
 	{
+		// InnoDB 死锁和锁表空间耗尽会结束整笔事务。默认的锁等待超时只撤销当前语句。
+		this.Features.Set<Func<DbTransaction, DbException, bool>>(static (transaction, error) =>
+			transaction is MySqlTransaction && error is MySqlException { ErrorCode: MySqlErrorCode.LockDeadlock or MySqlErrorCode.LockTableFull });
+		this.Features.Set<Func<DbTransaction, string, ValueTask>>(RenewSavepointAsync);
 		this.Features.Set<IMultitableFeature>(new MultitableFeature(true, true));
 		this.Features.Set<IReturningFeature>(new Features.MySqlReturningFeature());
 	}
@@ -64,16 +68,9 @@ public class MySqlDriver : DataDriverBase
 					/*
 					 * 参考文档：https://dev.mysql.com/doc/mysql-errors/8.0/en/server-error-reference.html#error_er_data_too_long
 					 */
-					var index = error.Message.IndexOf('\'');
-
-					if(index >= 0)
-					{
-						var last = error.Message.IndexOf('\'', index + 1);
-						var name = error.Message.Substring(index + 1, last - index);
-						return new DataArgumentException(name, error.Message);
-					}
-
-					break;
+					var start = error.Message.IndexOf('\'');
+					var end = start < 0 ? -1 : error.Message.IndexOf('\'', start + 1);
+					return new DataArgumentException(end > start ? error.Message[(start + 1)..end] : null, error);
 				case 1062:
 				case 1586:
 					/*
@@ -81,13 +78,12 @@ public class MySqlDriver : DataDriverBase
 					 * https://dev.mysql.com/doc/mysql-errors/8.0/en/server-error-reference.html#error_er_dup_entry
 					 * https://dev.mysql.com/doc/mysql-errors/8.0/en/server-error-reference.html#error_er_dup_entry_with_key_name
 					 */
-					if(TryGetConstraint(error.Message, out var table, out var key, out var value))
-					{
-						(var kind, var fields) = await GetIndexerAsync(context, table, key, cancellation).ConfigureAwait(false);
-						return new DataConstraintException(NAME, error.Number, kind, key, value, table, fields);
-					}
+					GetConstraint(error.Message, out var table, out var key, out var value);
+					var (kind, fields) = await GetIndexerAsync(context, table, key, cancellation).ConfigureAwait(false);
+					if(string.Equals(key, "PRIMARY", StringComparison.OrdinalIgnoreCase))
+						kind = DataConstraintKind.PrimaryKey;
 
-					return new DataConflictException(NAME, error.Number, null, null, error);
+					return new DataConstraintException(NAME, error.Number, kind, key, value, table, fields, error);
 				case 1216:
 				case 1217:
 				case 1451:
@@ -118,55 +114,71 @@ public class MySqlDriver : DataDriverBase
 		Configuration.MySqlConnectionSettingsDriver.Instance.GetSettings(connectionString).GetOptions();
 	#endregion
 
+	#region 内部方法
+	internal static ValueTask<DataSession.ConnectionLease> AcquireLeaseAsync(IDataAccessContext context, bool suppressed, CancellationToken cancellation)
+	{
+		var acquire = context.GetFeature<Func<bool, CancellationToken, ValueTask<DataSession.ConnectionLease>>>();
+		return acquire == null ? context.Session.AcquireLeaseAsync(suppressed, cancellation) : acquire(suppressed, cancellation);
+	}
+
+	// 只观察租约所属连接的提供程序调用。绑定、输入和回填回调可能在其它连接上失败。
+	internal static async Task<T> ExecuteAsync<T>(IDataAccessContext context, DataSession.ConnectionLease lease,
+		Func<CancellationToken, Task<T>> execute, CancellationToken cancellation)
+	{
+		try
+		{
+			return await execute(cancellation).ConfigureAwait(false);
+		}
+		catch(DbException exception)
+		{
+			context.GetFeature<Action<DataSession.ConnectionLease, DbException>>()?.Invoke(lease, exception);
+			throw;
+		}
+	}
+	#endregion
+
 	#region 保护方法
 	protected override IDataImporter CreateImporter() => new MySqlImporter();
 	protected override ExpressionVisitorBase CreateVisitor() => new MySqlExpressionVisitor();
 	#endregion
 
 	#region 私有方法
-	private static bool TryGetConstraint(string message, out string table, out string name, out string value)
+	// RELEASE 必须先成功才允许重建同名保存点。单独执行 SAVEPOINT 会在原事务已丢失时掩盖故障。
+	private static async ValueTask RenewSavepointAsync(DbTransaction transaction, string name)
+	{
+		await using var command = transaction.Connection.CreateCommand();
+		command.Transaction = transaction;
+		var identifier = "`" + name.Replace("`", "``") + "`";
+		command.CommandText = $"RELEASE SAVEPOINT {identifier}; SAVEPOINT {identifier}";
+		await command.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+	}
+
+	private static void GetConstraint(string message, out string table, out string name, out string value)
 	{
 		table = null;
 		name = null;
 		value = null;
 
-		if(string.IsNullOrEmpty(message))
-			return false;
+		//错误码确定约束类型，只有格式明确时才补充键名和冲突值。
+		const string SEPARATOR = "' for key '";
+		var separator = message?.LastIndexOf(SEPARATOR, StringComparison.Ordinal) ?? -1;
+		if(separator <= 0 || !message.EndsWith('\'') || separator + SEPARATOR.Length >= message.Length - 1)
+			return;
 
-		var end = message.LastIndexOf('\'');
-		var separator = message.LastIndexOf(" for key ", StringComparison.Ordinal);
-		var start = separator >= 0 ? message.IndexOf('\'', separator) : end > 0 ? message.LastIndexOf('\'', end - 1) : -1;
+		var key = message[(separator + SEPARATOR.Length)..^1];
+		var index = key.IndexOf('.');
 
-		if(start > 0 && end > 0)
+		if(index > 0)
 		{
-			var constraint = message.Substring(start + 1, end - start - 1);
-
-			if(constraint != null)
-			{
-				var index = constraint.IndexOf('.');
-
-				if(index > 0)
-				{
-					table = constraint[..index];
-					name = constraint[(index + 1)..];
-				}
-				else
-				{
-					table = null;
-					name = constraint;
-				}
-			}
-
-			end = message.LastIndexOf('\'', separator > 0 ? separator - 1 : start - 1);
-			start = message.IndexOf('\'');
-
-			if(end > 0 && start > 0 && start < end)
-				value = message.Substring(start + 1, end - start - 1);
-
-			return true;
+			table = key[..index];
+			name = key[(index + 1)..];
 		}
+		else
+			name = key;
 
-		return false;
+		var start = message.IndexOf('\'');
+		if(start >= 0 && start < separator)
+			value = message[(start + 1)..separator];
 	}
 
 	private static async ValueTask<(DataConstraintKind, string[])> GetIndexerAsync(IDataAccessContext context, string tableName, string indexName, CancellationToken cancellation)

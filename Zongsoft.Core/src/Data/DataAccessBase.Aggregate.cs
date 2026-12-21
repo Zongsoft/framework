@@ -76,16 +76,26 @@ partial class DataAccessBase
 		//创建数据访问上下文对象
 		using var context = this.CreateAggregateContext(name, aggregate, criteria, options);
 
-		//处理数据访问操作前的回调
-		if(aggregating != null && await aggregating(context, cancellation))
-			return context.GetValue<TValue>();
+		bool interrupted;
 
-		//激发“Aggregating”事件，如果被中断则返回
-		if(await this.OnAggregatingAsync(context, cancellation))
-			return context.GetValue<TValue>();
+		try
+		{
+			interrupted = (aggregating != null && await aggregating(context, cancellation)) || await this.OnAggregatingAsync(context, cancellation);
 
-		//调用数据访问过滤器前事件
-		await this.OnFilteringAsync(context, cancellation);
+			if(!interrupted)
+				await this.OnFilteringAsync(context, cancellation);
+		}
+		catch(Exception cause)
+		{
+			await ReleaseAsync(context, cause);
+			throw;
+		}
+
+		if(interrupted)
+		{
+			await ReleaseAsync(context);
+			return context.GetValue<TValue>();
+		}
 
 		//执行聚合操作方法
 		await this.OnAggregateAsync(context, cancellation);

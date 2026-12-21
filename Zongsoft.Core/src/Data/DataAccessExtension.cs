@@ -115,26 +115,7 @@ public static partial class DataAccessExtension
 		if(items == null)
 			return 0;
 
-		await using var transaction = new Transaction();
-
-		try
-		{
-			int count = 0;
-
-			foreach(var item in items)
-				count += await accessor.UpdateAsync(name, item, (ICondition)null, schema, options, updating, updated, cancellation);
-
-			//提交事务（异步等待真实提交完成，避免阻塞调用线程）
-			await transaction.CommitAsync(cancellation);
-
-			//返回受影响的记录数
-			return count;
-		}
-		catch(Exception exception)
-		{
-			await transaction.RollbackAsync(exception);
-			throw;
-		}
+		return await UpdateBatchAsync(items, item => accessor.UpdateAsync(name, item, (ICondition)null, schema, options, updating, updated, cancellation), cancellation);
 	}
 
 	public static ValueTask<int> UpdateManyAsync<T>(this IDataAccess accessor, IAsyncEnumerable<T> items, CancellationToken cancellation = default) =>
@@ -166,26 +147,96 @@ public static partial class DataAccessExtension
 		if(items == null)
 			return 0;
 
+		return await UpdateBatchAsync(items, item => accessor.UpdateAsync(name, item, (ICondition)null, schema, options, updating, updated, cancellation), cancellation);
+	}
+	#endregion
+
+	#region 内部方法
+	// 归还输入后再提交。读取或更新失败时，保留原始故障和枚举器的清理故障作为回滚原因。
+	internal static async ValueTask<int> UpdateBatchAsync(IEnumerable items, Func<object, ValueTask<int>> update, CancellationToken cancellation)
+	{
 		await using var transaction = new Transaction();
 
 		try
 		{
-			int count = 0;
-
-			await foreach(var item in items.WithCancellation(cancellation))
-				count += await accessor.UpdateAsync(name, item, (ICondition)null, schema, options, updating, updated, cancellation);
-
-			//提交事务（异步等待真实提交完成，避免阻塞调用线程）
+			var count = await ConsumeAsync(items, update);
 			await transaction.CommitAsync(cancellation);
-
-			//返回受影响的记录数
 			return count;
 		}
 		catch(Exception exception)
 		{
-			await transaction.RollbackAsync(exception);
+			await transaction.RollbackAsync(exception, default);
 			throw;
 		}
+	}
+
+	internal static async ValueTask<int> UpdateBatchAsync<T>(IAsyncEnumerable<T> items, Func<T, ValueTask<int>> update, CancellationToken cancellation)
+	{
+		await using var transaction = new Transaction();
+
+		try
+		{
+			var count = await ConsumeAsync(items, update, cancellation);
+			await transaction.CommitAsync(cancellation);
+			return count;
+		}
+		catch(Exception exception)
+		{
+			await transaction.RollbackAsync(exception, default);
+			throw;
+		}
+	}
+	#endregion
+
+	#region 私有方法
+	private static async ValueTask<int> ConsumeAsync(IEnumerable items, Func<object, ValueTask<int>> update)
+	{
+		var count = 0;
+		var input = items.GetEnumerator();
+
+		try
+		{
+			while(input.MoveNext())
+				count += await update(input.Current);
+		}
+		catch(Exception exception)
+		{
+			try { (input as IDisposable)?.Dispose(); }
+			catch(Exception cleanup) when(!ReferenceEquals(exception, cleanup))
+			{
+				throw new AggregateException(exception, cleanup);
+			}
+
+			throw;
+		}
+
+		(input as IDisposable)?.Dispose();
+		return count;
+	}
+
+	private static async ValueTask<int> ConsumeAsync<T>(IAsyncEnumerable<T> items, Func<T, ValueTask<int>> update, CancellationToken cancellation)
+	{
+		var count = 0;
+		var input = items.GetAsyncEnumerator(cancellation);
+
+		try
+		{
+			while(await input.MoveNextAsync())
+				count += await update(input.Current);
+		}
+		catch(Exception exception)
+		{
+			try { await input.DisposeAsync(); }
+			catch(Exception cleanup) when(!ReferenceEquals(exception, cleanup))
+			{
+				throw new AggregateException(exception, cleanup);
+			}
+
+			throw;
+		}
+
+		await input.DisposeAsync();
+		return count;
 	}
 	#endregion
 }

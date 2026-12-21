@@ -65,7 +65,7 @@ public class SQLiteUpsertStatementVisitor : UpsertStatementVisitor
 			if(index++ > 0)
 				context.Write(",");
 
-			if(index % statement.Fields.Count == 1)
+			if((index - 1) % statement.Fields.Count == 0)
 				context.Write("(");
 
 			var parenthesisRequired = value is IStatementBase;
@@ -88,11 +88,11 @@ public class SQLiteUpsertStatementVisitor : UpsertStatementVisitor
 			return;
 		}
 
-		context.WriteLine(" ON CONFLICT DO UPDATE SET ");
-
 		index = 0;
 		if(statement.Updation.Count > 0)
 		{
+			context.WriteLine(" ON CONFLICT DO UPDATE SET ");
+
 			foreach(var item in statement.Updation)
 			{
 				if(index++ > 0)
@@ -122,16 +122,21 @@ public class SQLiteUpsertStatementVisitor : UpsertStatementVisitor
 		{
 			foreach(var field in statement.Fields)
 			{
-				//忽略修改序列字段
-				if(field.Token.Property is Metadata.IDataEntitySimplexProperty simplex && simplex.Sequence != null)
+				//忽略不可变字段和序列字段
+				if(field.Token.Property is Metadata.IDataEntitySimplexProperty simplex && (simplex.Immutable || simplex.Sequence != null))
 					continue;
 
-				if(index++ > 0)
+				if(index++ == 0)
+					context.WriteLine(" ON CONFLICT DO UPDATE SET ");
+				else
 					context.Write(",");
 
 				var fieldName = context.Dialect.GetIdentifier(field.Name);
 				context.Write($"{fieldName}=excluded.{fieldName}");
 			}
+
+			if(index == 0)
+				context.Write(" ON CONFLICT DO NOTHING");
 		}
 	}
 

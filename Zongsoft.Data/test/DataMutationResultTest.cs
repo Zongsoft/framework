@@ -52,7 +52,11 @@ public class DataMutationResultTest
 
 		IEnumerable<Row> Enumerate()
 		{
-			try { foreach(var row in rows) yield return row; }
+			try
+			{
+				foreach(var row in rows)
+					yield return row;
+			}
 			finally { disposed = true; }
 		}
 	}
@@ -111,6 +115,181 @@ public class DataMutationResultTest
 		var command = Assert.Single(fixture.Driver.Commands);
 		Assert.Equal(1, command.DisposeCount);
 		Assert.Equal(1, command.Reader.DisposeCount);
+	}
+
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public async Task ReturnedRowsRetainInputAndReaderCleanupFailures(bool upsert, bool cancel)
+	{
+		var read = new AggregateException(new ApplicationException());
+		var input = new ApplicationException();
+		var close = new ApplicationException();
+		var command = new ApplicationException();
+		using var cancellation = new CancellationTokenSource();
+		var disposals = 0;
+		var rows = Read();
+		await using var fixture = new Fixture(upsert, rows, false);
+		var index = 0;
+		fixture.Driver.Read = _ =>
+		{
+			if(index++ == 0)
+				return Task.FromResult(true);
+
+			if(!cancel)
+				throw read;
+
+			cancellation.Cancel();
+			return Task.FromCanceled<bool>(cancellation.Token);
+		};
+		fixture.Driver.ReaderDispose = () => throw close;
+		fixture.Driver.CommandDispose = () => throw command;
+		var context = fixture.Context;
+		var error = await Assert.ThrowsAsync<AggregateException>(() => upsert ?
+			new DataUpsertExecutor().ExecuteAsync(context, new UpsertStatement(context.Entity, null) { Returning = new() }, cancellation.Token).AsTask() :
+			new DataInsertExecutor().ExecuteAsync(context, new InsertStatement(context.Entity, null) { Returning = new() }, cancellation.Token).AsTask());
+
+		Assert.Equal(4, error.InnerExceptions.Count);
+		if(cancel)
+			Assert.Equal(cancellation.Token, Assert.IsAssignableFrom<OperationCanceledException>(error.InnerExceptions[0]).CancellationToken);
+		else
+			Assert.Same(read, error.InnerExceptions[0]);
+		Assert.Same(input, error.InnerExceptions[1]);
+		Assert.Same(close, error.InnerExceptions[2]);
+		Assert.Same(command, error.InnerExceptions[3]);
+		Assert.Equal(1, disposals);
+		Assert.Same(rows, context.Data);
+		Assert.Equal(1, Assert.Single(fixture.Driver.Commands).Reader.DisposeCount);
+		Assert.Equal(1, Assert.Single(fixture.Driver.Commands).DisposeCount);
+
+		IEnumerable<Row> Read()
+		{
+			try
+			{
+				yield return new Row();
+			}
+			finally
+			{
+				disposals++;
+				throw input;
+			}
+		}
+	}
+
+	[Fact]
+	public async Task SplitBatchRetainsWriteAndInputFailures()
+	{
+		var execution = new ApplicationException();
+		var input = new ApplicationException();
+		var rows = Read();
+		await using var fixture = new Fixture(false, rows, false);
+		var context = fixture.Context;
+		var statement = new InsertStatement(context.Entity, null) { BatchSize = 1 };
+		statement.Fields.Add(statement.Table.CreateField(context.Entity.Properties[nameof(Row.Value)]));
+		statement.Values.Add(Expression.Constant(1));
+		fixture.Driver.Execute = _ => throw execution;
+		var error = await Assert.ThrowsAsync<AggregateException>(() => new DataInsertExecutor().ExecuteAsync(context, statement, default).AsTask());
+		Assert.Equal(new Exception[] { execution, input }, error.InnerExceptions);
+		Assert.Same(rows, context.Data);
+
+		IEnumerable<Row> Read()
+		{
+			try
+			{
+				yield return new Row();
+			}
+			finally { throw input; }
+		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task CountingAndSplittingPreserveInputFailures(bool count)
+	{
+		var source = new FailingInput();
+		await using var fixture = new Fixture(false, source, false);
+		var context = (DataInsertContext)fixture.Context;
+		var statement = new InsertStatement(context.Entity, null) { BatchSize = 1 };
+		statement.Fields.Add(statement.Table.CreateField(context.Entity.Properties[nameof(Row.Value)]));
+		statement.Values.Add(Expression.Constant(1));
+		await using var statements = new InsertStatementBuilder().BuildAsync(context).GetAsyncEnumerator();
+		var error = await Assert.ThrowsAsync<AggregateException>(() => count ?
+			statements.MoveNextAsync().AsTask() :
+			new DataInsertExecutor().ExecuteAsync(context, statement, default).AsTask());
+		Assert.Equal(new Exception[] { source.Read, source.Cleanup }, error.InnerExceptions);
+		Assert.Equal(1, source.Disposals);
+		Assert.Same(source, context.Data);
+		Assert.Empty(fixture.Driver.Commands);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task UnsplitBindingRetainsInputAndCommandFailures(bool failCommand)
+	{
+		var source = new FailingInput();
+		await using var fixture = new Fixture(false, source, false);
+		var context = fixture.Context;
+		var statement = new InsertStatement(context.Entity, null) { BatchSize = 2 };
+		statement.Fields.Add(statement.Table.CreateField(context.Entity.Properties[nameof(Row.Value)]));
+		statement.Values.Add(statement.Parameters.Add(nameof(Row.Value), DataType.Int32));
+		var cleanup = new ApplicationException();
+
+		if(failCommand)
+			fixture.Driver.CommandDispose = () => throw cleanup;
+
+		var error = await Assert.ThrowsAsync<AggregateException>(() => new DataInsertExecutor().ExecuteAsync(context, statement, default).AsTask());
+		if(failCommand)
+		{
+			Assert.Equal(2, error.InnerExceptions.Count);
+			Assert.Same(cleanup, error.InnerExceptions[1]);
+			error = Assert.IsType<AggregateException>(error.InnerExceptions[0]);
+		}
+
+		Assert.Equal(new Exception[] { source.Read, source.Cleanup }, error.InnerExceptions);
+		Assert.Equal(1, source.Disposals);
+		Assert.Same(source, context.Data);
+		Assert.Equal(1, Assert.Single(fixture.Driver.Commands).DisposeCount);
+	}
+
+	[Fact]
+	public async Task DeleteRestrictionRetainsForeignKeyAndCommandFailures()
+	{
+		await using var fixture = new Fixture(false, new Row(), false);
+		var entity = (DataEntity)fixture.Context.Entity;
+		var parent = entity.Properties.Complex("Parent", entity.Name, DataEntityComplexPropertyBehaviors.Restricts);
+		parent.Links = [new(parent, nameof(Row.Value))];
+		using var context = new DataDeleteContext((DataAccess)fixture.Context.DataAccess, entity.Name, Condition.Equal(nameof(Row.Value), 1), null);
+		await using var session = context.Session;
+		var cleanup = new ApplicationException();
+		fixture.Driver.CommandDispose = () => throw cleanup;
+
+		var error = await Assert.ThrowsAsync<AggregateException>(() => new DataDeleteExecutor().ExecuteAsync(context, new DeleteStatement(entity), default).AsTask());
+		Assert.Collection(error.InnerExceptions,
+			failure => Assert.Equal(DataConstraintKind.ForeignKey, Assert.IsType<DataConstraintException>(failure).Kind),
+			failure => Assert.Same(cleanup, failure));
+		Assert.Equal(1, Assert.Single(fixture.Driver.Commands).DisposeCount);
+	}
+
+	private sealed class FailingInput : IEnumerable<Row>, IEnumerator<Row>
+	{
+		public Exception Read { get; } = new ApplicationException();
+		public Exception Cleanup { get; } = new ApplicationException();
+		public int Disposals { get; private set; }
+		public Row Current => throw new InvalidOperationException();
+		object IEnumerator.Current => this.Current;
+		public IEnumerator<Row> GetEnumerator() => this;
+		IEnumerator IEnumerable.GetEnumerator() => this;
+		public bool MoveNext() => throw this.Read;
+		public void Reset() => throw new NotSupportedException();
+		public void Dispose()
+		{
+			this.Disposals++;
+			throw this.Cleanup;
+		}
 	}
 
 	private static DataTable CreateTable()

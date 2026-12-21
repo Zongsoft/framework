@@ -60,6 +60,8 @@ Plugins 测试只项目引用 Plugins，Core 使用 HintPath 程序集引用；W
 
 获得宿主运行授权后可在独立部署目录验证；不能把真实业务部署树原样启动作为最小测试。Windows 终端需 PTY/ConPTY，默认内容根受工作目录影响，复制输出保留 runtimes。检查插件列表后必须继续验证契约调用：发现条目不等于 SDK 版本、配置和网络均正确。DLL 更新重启宿主，不把配置变更通知解释为程序集热替换。
 
+在 [Web 事务测试](../Zongsoft.Plugins.Web/test/unit/TransactionTest.cs) 中，以 `text/plain` 提交 `a,b` 并调用 `DeleteAsync(null, cancellation)`。两项应共享一个事务，成功返回计数 2，第二项失败则保留原异常并回滚。两条路径退出后都应恢复环境事务。对 Release 包另做传递依赖验证，消费项目只直接引用 Plugins.Web 和 Data，分别核对两个目标框架解析出的 Web 和 Core。
+
 ## Web 端点接入
 
 Plugins.Web 的通用构建器不执行网络策略。现有服务扫描发现 Web 宿主的 Kestrel:Endpoints 子项，且尚未注册 WebEndpointCollection 时，由 WebEndpointExtension.Registration 自动调用 AddWebEndpoints(configuration) 和 AddWebEndpointMonitoring。非 Web 宿主或无端点声明时不接入；显式接入优先保留自选配置节和可选监视。接入后，由最终容器延迟捕获插件配置和协议注册、检查跨插件服务器同键异值、调用 KestrelUtility.Convert、以 PostConfigure 应用配置并适配 IPv6 TCP socket。扩展通过 Web 的 AddWebEndpointPipeline 安装私有启动过滤器，位于应用管线之前；不再包装监听工厂或禁止原生地址来源。AddWebEndpointMonitoring 在自动接入时启用重启提示，显式接入时可独立选择，启动订阅、停止/释放解除。详见 [Plugins.Web](../Zongsoft.Plugins.Web/README.zh-Hans.md#监听配置与请求范围)。hosting 入口无须修改；不在通用 Plugins 中增加网络规则。

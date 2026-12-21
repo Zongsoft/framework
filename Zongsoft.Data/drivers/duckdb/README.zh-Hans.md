@@ -14,11 +14,11 @@
 
 [**Z**ongsoft.**D**ata.**D**uckDB](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/duckdb) 是 [_**Z**ongsoft_](https://github.com/Zongsoft/framework) 开源框架中的数据引擎的底层驱动，提供了 [_**D**uckDB_](https://duckdb.org) 数据库访问的相关功能，对上层应用透明，只需将该插件库部署到应用程序的插件目录中即可。
 
-宿主需提供 `Zongsoft.Core` 8.7.0 或更高版本，并加载 `Zongsoft.Data` 8.2.0 或更高版本。
+宿主需提供 `Zongsoft.Core` 8.8.0 或更高版本，并加载 `Zongsoft.Data` 8.3.0 或更高版本。
 
 ## 批量导入
 
-导入支持选择字段，并保留目标表中未指定列的默认值。设置 `IDataImportOptions.ConstraintIgnored` 可忽略支持的约束冲突。导入默认加入 Zongsoft 环境事务，`TransactionSuppressed` 用于退出该事务；没有环境事务时，单次导入批次保持原子性。
+导入支持选择字段，并保留目标表中未指定列的默认值。设置 `IDataImportOptions.ConstraintIgnored` 可忽略支持的约束冲突。约束策略在发现导入成员之前确定，枚举输入时修改选项不会改变本批行为。导入默认加入 Zongsoft 环境事务，`TransactionSuppressed` 用于退出该事务；没有环境事务时，单次导入批次保持原子性。
 
 ## 何时选择 DuckDB
 
@@ -71,6 +71,13 @@ Console.WriteLine(await command.ExecuteScalarAsync());
 
 通过异步数据接口查询和导入，使用 `await foreach` 消费结果，并等待事务与资源释放。DuckDB 底层执行及批量 Appender 保持同步；异步 API 不表示底层数据库 I/O 会让出线程。
 
+对声明为可写的多语句命名命令，`ExecuteScalarAsync` 在提交前读完所有结果集，只返回首个结果集的首行首列。首个结果集无行时返回 `null`，SQL 空值返回 `DBNull.Value`。后续语句执行或读取失败时，启用事务的独立会话会请求回滚。使用环境事务时，请在失败或取消后显式回滚根事务。
+
+DuckDB.NET 1.5.5 可能在事务已失效时静默回滚。请配套使用支持驱动提交前验证的 Zongsoft.Data 和 DuckDB 驱动。`DataSession` 在提交前执行一次轻量查询，包括使用原生租约或自定义数据源的事务。数据源登记的验证器无法覆盖该检查。请通过会话或根事务终结事务，直接调用原生事务的 `Commit` 会绕过验证。
+
+即使 `Error` 处理器已处理命令错误，提交验证失败仍会抛出异常并请求回滚。确认回滚后状态为 `Aborted`，回滚也失败时为 `Undetermined`。部分语句错误不会使事务失效，此时提交仍可能保留先前的写入。
+
+- 使用 DuckDB.NET 1.5.5 反复执行返回多个结果集的脚本时，即使已释放读取器和连接，进程内存仍可能持续增长。请限制结果集的数量和大小。若只需要一个标量，尽量只返回该值，将其他写入放在同一事务的单独命令中执行。
 - 导入字段名必须与映射及实际列类型一致，默认值只应用于省略的目标列。
 - 连接适配器让 DuckDB 自行创建事务，不传递显式 ADO.NET 隔离级别；不能依赖请求不同隔离模式。
 - 复杂/自定义类型可能走前述较慢的逐行参数化导入路径，应测量有代表性的批次。

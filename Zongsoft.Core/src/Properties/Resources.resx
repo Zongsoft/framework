@@ -442,6 +442,8 @@
   <data name="Messaging.QueueUndefined.Message" xml:space="preserve">
 		<value>{0}: The specified '{1}' message queue is not defined.</value>
 	</data>
+	<data name="Completion.Uninitialized.Message" xml:space="preserve"><value>The completion has not been initialized.</value></data>
+	<data name="Completion.SelfWait.Message" xml:space="preserve"><value>An operation cannot wait for a result that depends on its own completion.</value></data>
   <data name="Compressor.Undefined.Message" xml:space="preserve">
 		<value>The compression algorithm '{0}' is not supported.</value>
 	</data>
@@ -1501,4 +1503,10 @@
 	<data name="Unit.UnexpectedConversionUnit.Message" xml:space="preserve"><value>Unit converter {0} returned unit code '{1}' when '{2}' was requested.</value></data>
 	<data name="Scheduler.UnsupportedOptions.Message" xml:space="preserve"><value>No scheduler is registered for options '{0}'.</value></data>
 	<data name="Scheduler.AmbiguousOptions.Message" xml:space="preserve"><value>Options '{0}' match both schedulers '{1}' and '{2}'.</value></data>
+	<data name="Transaction.ActiveChildren.Message" xml:space="preserve"><value>All nested transactions must finish before this transaction can commit.</value></data>
+	<data name="Transaction.Inactive.Message" xml:space="preserve"><value>This transaction or one of its ancestors has already started completion.</value></data>
+	<data name="Transaction.SelfWait.Message" xml:space="preserve"><value>A transaction completion callback cannot wait for its own completion or a pending root transaction condition.</value></data>
+	<data name="Transaction.Decision.Message" xml:space="preserve"><value>The transaction could not complete the requested operation ({0}). Its final status is {1}.</value></data>
+	<data name="Transaction.InvalidResult.Message" xml:space="preserve"><value>The transaction participant did not return a completion result.</value></data>
+	<data name="Transaction.Failures.Message" xml:space="preserve"><value>Transaction {0} finished with status {1} and reported {2} failure(s).</value></data>
 </root>

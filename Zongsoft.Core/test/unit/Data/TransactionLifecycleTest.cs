@@ -55,7 +55,9 @@ public class TransactionLifecycleTest
 					_ => transaction.DisposeAsync().AsTask(),
 				}))));
 
-			Assert.All(concurrent, result => Assert.Same(first, result.Item1));
+			Assert.All(concurrent, result => Assert.False(result.Item1.IsCompleted));
+			Assert.True(transaction.Context.IsCompletionRequested);
+			Assert.False(transaction.Context.IsCompleted);
 			Assert.False(first.IsCompleted);
 			Assert.Equal(1, calls);
 			Assert.Equal(0, notifications);
@@ -69,7 +71,7 @@ public class TransactionLifecycleTest
 			if(fail)
 			{
 				Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => first.WaitAsync(_timeout)));
-				Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => transaction.DisposeAsync().AsTask()));
+				await transaction.DisposeAsync();
 				Assert.Equal(TransactionStatus.Undetermined, transaction.Context.Status);
 			}
 			else
@@ -78,9 +80,20 @@ public class TransactionLifecycleTest
 				Assert.Equal(commit ? TransactionStatus.Committed : TransactionStatus.Aborted, transaction.Context.Status);
 			}
 
-			Assert.Same(first, transaction.CommitAsync());
-			Assert.Same(first, transaction.RollbackAsync());
-			Assert.Same(first, transaction.DisposeAsync().AsTask());
+			for(int i = 0; i < concurrent.Length; i++)
+			{
+				var task = concurrent[i].Item1;
+
+				if(i % 3 == 2)
+					await task.WaitAsync(_timeout);
+				else if(fail)
+					Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => task));
+				else if((i % 3 == 0) != commit)
+					Assert.Same(transaction.Context.Completion, (await Assert.ThrowsAsync<TransactionException>(() => task)).Completion);
+				else
+					Assert.Same(transaction.Context.Completion, await (Task<TransactionCompletion>)task);
+			}
+
 			Assert.Equal(1, notifications);
 			Assert.Equal(1, calls);
 		}
@@ -129,6 +142,8 @@ public class TransactionLifecycleTest
 			await entered.Task.WaitAsync(_timeout);
 			Assert.False(completion.IsCompleted);
 			Assert.Equal(commit ? TransactionStatus.Committed : TransactionStatus.Aborted, status);
+			Assert.False(transaction.Context.IsCompleted);
+			Assert.Null(transaction.Context.Completion);
 			Assert.Equal(["enlistment", "first-started"], trace);
 		}
 		finally { release.TrySetResult(); }
@@ -179,12 +194,11 @@ public class TransactionLifecycleTest
 			var failure = await Assert.ThrowsAsync<AggregateException>(() => transaction.CommitAsync().WaitAsync(_timeout));
 			Assert.Collection(failure.InnerExceptions,
 				error => Assert.Same(first, error),
-				error => Assert.Same(second, error),
-				error => Assert.Same(third, error),
-				error => Assert.Same(fourth, error));
+				error => Assert.Same(second, error));
+			Assert.Equal([first, second, third, fourth], transaction.Context.Completion.Failures.Select(item => item.Exception));
 			Assert.Equal(["enlistment-sync-failure", "enlistment-async-failure", "notification-sync-failure", "notification-async-failure", "last-notification"], trace);
 			Assert.Equal(TransactionStatus.Undetermined, transaction.Context.Status);
-			Assert.Same(failure, await Assert.ThrowsAsync<AggregateException>(() => transaction.DisposeAsync().AsTask()));
+			await transaction.DisposeAsync();
 		}
 		finally
 		{
@@ -232,10 +246,9 @@ public class TransactionLifecycleTest
 			else
 				release.SetResult();
 
-			if(fail)
-				Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => completion.WaitAsync(_timeout)));
-			else
-				await completion.WaitAsync(_timeout);
+			await completion.WaitAsync(_timeout);
+			Assert.Equal(EnlistmentPhase.Rollback, transaction.Context.Completion.RequestedPhase);
+			Assert.Same(fail ? failure : null, transaction.Context.Completion.Failures.SingleOrDefault()?.Exception);
 
 			Assert.Same(expected, Transaction.Current);
 			Assert.Same(expected?.Context, TransactionContext.Current);
@@ -318,18 +331,20 @@ public class TransactionLifecycleTest
 		AggregateException observed = null;
 		var rollbacks = 0;
 		var notifications = 0;
-		var expected = new List<Exception> { cause };
+		var failure = await Record.ExceptionAsync(ExecuteAsync);
 
-		if(failureKind != 1)
-			expected.Add(rollbackFailure);
-		if(failureKind != 0)
-			expected.Add(notificationFailure);
+		if(failureKind == 1)
+			Assert.Same(cause, failure);
+		else
+		{
+			Assert.Same(observed, failure);
+			Assert.Equal([cause, rollbackFailure], observed.InnerExceptions);
+		}
 
-		var failure = await Assert.ThrowsAsync<AggregateException>(ExecuteAsync);
-		Assert.Same(observed, failure);
-		Assert.Equal(expected, failure.InnerExceptions);
+		Assert.Same(cause, transaction.Context.Completion.Exception);
+		Assert.Equal(failureKind != 0, transaction.Context.Completion.Failures.Any(item => item.Exception == notificationFailure));
 		Assert.Equal(failureKind == 1 ? TransactionStatus.Aborted : TransactionStatus.Undetermined, transaction.Context.Status);
-		Assert.Same(failure, await Assert.ThrowsAsync<AggregateException>(() => transaction.DisposeAsync().AsTask()));
+		await transaction.DisposeAsync();
 		Assert.Equal(2, rollbacks);
 		Assert.Equal(2, notifications);
 
@@ -371,6 +386,12 @@ public class TransactionLifecycleTest
 			}
 			catch(Exception exception)
 			{
+				if(failureKind == 1)
+				{
+					await scope.RollbackAsync(exception);
+					throw;
+				}
+
 				observed = await Assert.ThrowsAsync<AggregateException>(() => scope.RollbackAsync(exception));
 				throw observed;
 			}
@@ -403,21 +424,29 @@ public class TransactionLifecycleTest
 			var completion = transaction.RollbackAsync(cause);
 			await entered.Task.WaitAsync(_timeout);
 			Assert.False(completion.IsCompleted);
-			Assert.Same(completion, transaction.RollbackAsync(new NotSupportedException()));
-			Assert.Same(completion, transaction.RollbackAsync());
-			Assert.Same(completion, transaction.CommitAsync());
-			Assert.Same(completion, transaction.DisposeAsync().AsTask());
+			var again = transaction.RollbackAsync(new NotSupportedException());
+			var opposite = transaction.CommitAsync();
+			var disposal = transaction.DisposeAsync().AsTask();
+			Assert.False(again.IsCompleted);
+			Assert.False(opposite.IsCompleted);
+			Assert.False(disposal.IsCompleted);
 			release.SetResult();
 
 			if(fail)
 			{
 				var aggregate = await Assert.ThrowsAsync<AggregateException>(() => completion.WaitAsync(_timeout));
 				Assert.Collection(aggregate.InnerExceptions, error => Assert.Same(cause, error), error => Assert.Same(failure, error));
-				Assert.Same(aggregate, await Assert.ThrowsAsync<AggregateException>(() => transaction.RollbackAsync(new Exception())));
+				Assert.Same(aggregate, await Assert.ThrowsAsync<AggregateException>(() => again));
+				Assert.Same(aggregate, await Assert.ThrowsAsync<AggregateException>(() => opposite));
 			}
 			else
-				await completion.WaitAsync(_timeout);
+			{
+				Assert.Same(await completion.WaitAsync(_timeout), await again);
+				await Assert.ThrowsAsync<TransactionException>(() => opposite);
+			}
 
+			await disposal;
+			Assert.Same(cause, transaction.Context.Completion.Exception);
 			Assert.Equal(1, calls);
 		}
 		finally
@@ -448,9 +477,13 @@ public class TransactionLifecycleTest
 		{
 			var completion = transaction.CommitAsync();
 			Assert.Same(fail ? failure : null, await Record.ExceptionAsync(() => completion));
-			Assert.Same(completion, transaction.RollbackAsync(failure));
-			Assert.Same(fail ? failure : null, await Record.ExceptionAsync(() => transaction.RollbackAsync(failure)));
-			Assert.Same(fail ? failure : null, await Record.ExceptionAsync(() => transaction.DisposeAsync().AsTask()));
+
+			if(fail)
+				Assert.Same(failure, await Record.ExceptionAsync(() => transaction.RollbackAsync(failure)));
+			else
+				await Assert.ThrowsAsync<TransactionException>(() => transaction.RollbackAsync(failure));
+
+			await transaction.DisposeAsync();
 			Assert.Equal([EnlistmentPhase.Commit], phases);
 			Assert.Equal(fail ? TransactionStatus.Undetermined : TransactionStatus.Committed, transaction.Context.Status);
 		}
@@ -509,6 +542,10 @@ public class TransactionLifecycleTest
 
 	private sealed class CallbackEnlistment(Func<EnlistmentContext, CancellationToken, ValueTask> callback) : IEnlistment
 	{
-		public ValueTask OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation = default) => callback(context, cancellation);
+		public async ValueTask<EnlistmentResult> OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation = default)
+		{
+			await callback(context, cancellation);
+			return new(context.Phase, null);
+		}
 	}
 }

@@ -340,6 +340,24 @@ namespace Zongsoft.Properties {
         }
         
         /// <summary>
+        ///   查找类似 An operation cannot wait for a result that depends on its own completion. 的本地化字符串。
+        /// </summary>
+        internal static string Completion_SelfWait_Message {
+            get {
+                return ResourceManager.GetString("Completion.SelfWait.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 The completion has not been initialized. 的本地化字符串。
+        /// </summary>
+        internal static string Completion_Uninitialized_Message {
+            get {
+                return ResourceManager.GetString("Completion.Uninitialized.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 The compression algorithm &apos;{0}&apos; does not support single-block operations. 的本地化字符串。
         /// </summary>
         internal static string Compressor_BlockUnsupported_Message {
@@ -3210,6 +3228,60 @@ namespace Zongsoft.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 All nested transactions must finish before this transaction can commit. 的本地化字符串。
+        /// </summary>
+        internal static string Transaction_ActiveChildren_Message {
+            get {
+                return ResourceManager.GetString("Transaction.ActiveChildren.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 The transaction could not complete the requested operation ({0}). Its final status is {1}. 的本地化字符串。
+        /// </summary>
+        internal static string Transaction_Decision_Message {
+            get {
+                return ResourceManager.GetString("Transaction.Decision.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Transaction {0} finished with status {1} and reported {2} failure(s). 的本地化字符串。
+        /// </summary>
+        internal static string Transaction_Failures_Message {
+            get {
+                return ResourceManager.GetString("Transaction.Failures.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 This transaction or one of its ancestors has already started completion. 的本地化字符串。
+        /// </summary>
+        internal static string Transaction_Inactive_Message {
+            get {
+                return ResourceManager.GetString("Transaction.Inactive.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 The transaction participant did not return a completion result. 的本地化字符串。
+        /// </summary>
+        internal static string Transaction_InvalidResult_Message {
+            get {
+                return ResourceManager.GetString("Transaction.InvalidResult.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 A transaction completion callback cannot wait for its own completion or a pending root transaction condition. 的本地化字符串。
+        /// </summary>
+        internal static string Transaction_SelfWait_Message {
+            get {
+                return ResourceManager.GetString("Transaction.SelfWait.Message", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 The type &apos;{0}&apos; must implement the &apos;{1}&apos; interface. 的本地化字符串。
         /// </summary>

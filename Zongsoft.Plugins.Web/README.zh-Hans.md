@@ -36,7 +36,9 @@ flowchart LR
 dotnet add package Zongsoft.Plugins.Web
 ```
 
-该包会引入 `Zongsoft.Core`、`Zongsoft.Plugins` 和 `Zongsoft.Web`。可部署应用通常还要在应用目录中放置插件清单与选项文件。
+`Zongsoft.Plugins.Web` 8.2.0 的最低依赖版本为 `Zongsoft.Core` 8.8.0、`Zongsoft.Web` 8.3.0 和 `Zongsoft.Plugins` 8.2.0。宿主显式引用这些包时也要满足相同的下限。使用数据引擎时，同步升级到 `Zongsoft.Data` 8.3.0 或更高版本及配套驱动。重新编译调用事务终结接口的插件，避免批量删除时找不到 `CommitAsync`。
+
+可部署应用通常还要在应用目录中放置插件清单与选项文件。
 
 ## 快速开始
 
@@ -65,7 +67,7 @@ await application.RunAsync();
 
 ### 1. 从现有控制器理解消费边界
 
-[ForumController](../../discussions/src/api/Controllers/ForumController.cs) 位于真实的 [Web 类库](../../discussions/src/api/Zongsoft.Discussions.Web.csproj)，继承框架服务控制器。下面保留该类的一个实际动作，其余动作省略：
+[ForumController](../../discussions/api/Controllers/ForumController.cs) 位于真实的 [Web 类库](../../discussions/api/Zongsoft.Discussions.Web.csproj)，继承框架服务控制器。下面保留该类的一个实际动作，其余动作省略：
 
 ```csharp
 [ControllerName("Forums")]
@@ -73,9 +75,9 @@ public class ForumController : ServiceController<Forum, ForumService>
 {
 	[ActionName("Moderators")]
 	[HttpGet("{id}/[action]")]
-	public IEnumerable<UserProfile> GetModerators(ushort id)
+	public IAsyncEnumerable<UserProfile> GetModerators(ushort id, CancellationToken cancellation = default)
 	{
-		return this.DataService.GetModerators(id, this.Request.Headers.GetDataSchema());
+		return this.DataService.GetModeratorsAsync(id, this.Request.Headers.GetDataSchema(), cancellation);
 	}
 }
 ```
@@ -84,7 +86,7 @@ public class ForumController : ServiceController<Forum, ForumService>
 
 ### 2. 使用真实清单与部署产物
 
-[Zongsoft.Discussions.Web.plugin](../../discussions/src/api/Zongsoft.Discussions.Web.plugin) 的 manifest 摘录：
+[Zongsoft.Discussions.Web.plugin](../../discussions/api/Zongsoft.Discussions.Web.plugin) 的 manifest 摘录：
 
 ```xml
 <manifest>
@@ -97,14 +99,14 @@ public class ForumController : ServiceController<Forum, ForumService>
 </manifest>
 ```
 
-部署使用[领域清单](../../discussions/src/Zongsoft.Discussions.deploy)和 [Web 清单](../../discussions/src/api/Zongsoft.Discussions.Web.deploy)，保留业务 `.option`、`.mapping`、身份扩展和模板。包组合片段如下，宿主自身及 Data、Security、数据库驱动、文件存储仍需按完整方案部署：
+部署使用[领域清单](../../discussions/src/Zongsoft.Discussions.deploy)和 [Web 清单](../../discussions/api/Zongsoft.Discussions.Web.deploy)，保留业务 `.option`、`.mapping`、身份扩展和模板。包组合片段如下，宿主自身及 Data、Security、数据库驱动、文件存储仍需按完整方案部署：
 
 ```ini
 [plugins zongsoft discussions]
-nuget:Zongsoft.Discussions
+nuget:Zongsoft.Discussions@1.1.0
 
 [plugins zongsoft discussions web]
-nuget:Zongsoft.Discussions.Web
+nuget:Zongsoft.Discussions.Web@1.1.0
 ```
 
 Web 清单依赖领域插件，领域项目只面向其公共依赖；数据提供者由配置与插件体系定位。详细模块装配见[插件框架](../Zongsoft.Plugins/README.zh-Hans.md)。

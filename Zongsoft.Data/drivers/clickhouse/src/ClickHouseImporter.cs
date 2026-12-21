@@ -26,6 +26,7 @@ using ClickHouse.Driver.Compression;
 
 using Zongsoft.Reflection;
 using Zongsoft.Data.Common;
+using Zongsoft.Data.Features;
 using Zongsoft.Data.Metadata;
 
 namespace Zongsoft.Data.ClickHouse;
@@ -40,12 +41,19 @@ public class ClickHouseImporter : DataImporterBase
 	/// <returns>表示异步导入操作的任务。</returns>
 	protected override async ValueTask OnImportAsync(DataImportContext context, MemberCollection members, CancellationToken cancellation = default)
 	{
+		var options = context.GetFeature<DataImportOptions>() ?? throw new InvalidOperationException();
+		var acquire = context.GetFeature<Func<bool, CancellationToken, ValueTask<DataSession.ConnectionLease>>>() ?? throw new InvalidOperationException();
+
+		// 独立导入的输入回调可以终结环境事务，必须在读取输入前借出连接。
+		await using var independent = context.Session.InTransaction && (options.TransactionSuppressed || context.Source.Features.Get<ITransactionFeature>()?.Suppressed == true) ?
+			await acquire(options.TransactionSuppressed, cancellation).ConfigureAwait(false) : null;
 		var records = await GetRecordsAsync(context, members, cancellation).ConfigureAwait(false);
+
 		if(records == null)
 			return;
 
-		await using var lease = await context.Session.AcquireLeaseAsync(context.Options.TransactionSuppressed, cancellation);
-		var connection = (ClickHouseConnection)lease.Connection;
+		await using var lease = independent == null ? await acquire(options.TransactionSuppressed, cancellation).ConfigureAwait(false) : null;
+		var connection = (ClickHouseConnection)(independent ?? lease).Connection;
 		using var client = new ClickHouseClient(connection.Settings);
 		context.Count = (int)await client.InsertBinaryAsync(context.Entity.GetTableName(), context.Members, records, GetOptions(connection), cancellation);
 	}
@@ -65,21 +73,37 @@ public class ClickHouseImporter : DataImporterBase
 
 		//构建导入的数据记录集
 		var records = new List<object[]>();
+		var input = GetRecordsAsync(context).GetAsyncEnumerator(cancellation);
 
-		await foreach(var item in GetRecordsAsync(context).WithCancellation(cancellation).ConfigureAwait(false))
+		try
 		{
-			var target = item;
-			var record = new object[members.Count];
-
-			for(int i = 0; i < members.Count; i++)
+			while(await input.MoveNextAsync().ConfigureAwait(false))
 			{
-				var prepared = await members[i].GetValueAsync(target, cancellation).ConfigureAwait(false);
-				target = prepared.Target;
-				record[i] = prepared.Value is null or DBNull ? null : prepared.Value;
+				var target = input.Current;
+				var record = new object[members.Count];
+
+				for(int i = 0; i < members.Count; i++)
+				{
+					var prepared = await members[i].GetValueAsync(target, cancellation).ConfigureAwait(false);
+					target = prepared.Target;
+					record[i] = prepared.Value is null or DBNull ? null : prepared.Value;
+				}
+
+				records.Add(record);
+			}
+		}
+		catch(Exception error)
+		{
+			try { await input.DisposeAsync().ConfigureAwait(false); }
+			catch(Exception cleanup) when(!ReferenceEquals(error, cleanup))
+			{
+				throw new AggregateException(error, cleanup);
 			}
 
-			records.Add(record);
+			throw;
 		}
+
+		await input.DisposeAsync().ConfigureAwait(false);
 
 		return records;
 	}

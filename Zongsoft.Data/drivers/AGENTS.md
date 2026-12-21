@@ -6,11 +6,13 @@
 
 - 先判断行为是通用引擎契约还是单一数据库差异；单一差异不得下沉到公共接口。
 - 沿用目标驱动现有 StatementBuilder、Visitor、Binder、Slotter 和 Importer 扩展方式。
-- 通用包版本由根 `Directory.Packages.props` 管理；非通用及第三方 Provider 包版本在驱动 `.csproj` 中使用 `VersionOverride` 定义。多目标框架的传递依赖冲突应按目标框架分析。
+- 通用第三方包版本由根 `Directory.Packages.props` 管理。各驱动在 `.csproj` 的 Release 包引用中用 `VersionOverride` 分别声明 `Zongsoft.Core` 和 `Zongsoft.Data` 的最低兼容版本。驱动专用包和数据库提供程序包也使用 `VersionOverride`。按目标框架分析传递依赖冲突。
 - 驱动插件、部署文件、连接设置和 README 必须与实现保持一致。
 - SQLite、DuckDB 为进程内数据库；其它驱动测试通常需要对应 `*-pod.yaml` 或外部数据库，运行前动态确认。
 
 - 数据库扩展点使用异步契约，逐行导入须传递 MemberValue.Target；提供程序同步边界和 TDengine 私有适配器的所有权见 [数据引擎技能](../SKILL.md#驱动异步边界)。
+
+- 输入枚举器、写入器和复制流按各驱动的所有权顺序释放。覆盖输入失败、释放失败和两者同时发生的用例，保留原始异常及其顺序，同一异常实例只记录一次。
 
 ## 验证
 

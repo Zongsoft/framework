@@ -36,19 +36,28 @@ public class DataExistExecutor : IDataExecutor<ExistStatement>
 	protected virtual async ValueTask<bool> OnExecuteAsync(DataExistContext context, ExistStatement statement, CancellationToken cancellation)
 	{
 		//根据生成的脚本创建对应的数据命令
-		await using var command = context.Session.Build(context, statement);
+		var command = context.Session.Build(context, statement);
 
-		//处理语句的插槽替换运算
-		StatementSlotter.Evaluate(context, statement, command);
+		try
+		{
+			//处理语句的插槽替换运算
+			StatementSlotter.Evaluate(context, statement, command);
 
-		//执行命令
-		var result = await command.ExecuteScalarAsync(cancellation);
+			//执行命令
+			var result = await command.ExecuteScalarAsync(cancellation).ConfigureAwait(false);
 
-		if(result == null || System.Convert.IsDBNull(result))
-			context.Result = false;
-		else
-			context.Result = Zongsoft.Common.Convert.ConvertValue<int>(result) > 0;
+			if(result == null || System.Convert.IsDBNull(result))
+				context.Result = false;
+			else
+				context.Result = Zongsoft.Common.Convert.ConvertValue<int>(result) > 0;
+		}
+		catch(Exception exception)
+		{
+			await DataSession.ReleaseAfterFailureAsync(command, exception).ConfigureAwait(false);
+			throw;
+		}
 
+		await command.DisposeAsync().ConfigureAwait(false);
 		return true;
 	}
 	#endregion

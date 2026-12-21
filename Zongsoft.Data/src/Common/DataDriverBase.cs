@@ -72,25 +72,36 @@ public abstract class DataDriverBase : IDataDriver
 		//创建指定语句的数据命令
 		var command = this.CreateCommand(this.Visitor.Visit(statement), CommandType.Text);
 
-		//设置数据命令的参数集
-		foreach(var parameter in statement.Parameters)
+		try
 		{
-			//通过命令创建一个新的空参数
-			var dbParameter = command.CreateParameter();
+			//设置数据命令的参数集
+			foreach(var parameter in statement.Parameters)
+			{
+				//通过命令创建一个新的空参数
+				var dbParameter = command.CreateParameter();
 
-			//设置参数对象的各属性的初始值
-			//注意：不能设置参数的DbType属性，因为不同数据提供程序可能因为不支持特定类型而导致异常
-			dbParameter.ParameterName = parameter.Name;
-			dbParameter.Direction = parameter.Direction;
+				//设置参数对象的各属性的初始值
+				//注意：不能设置参数的DbType属性，因为不同数据提供程序可能因为不支持特定类型而导致异常
+				dbParameter.ParameterName = parameter.Name;
+				dbParameter.Direction = parameter.Direction;
 
-			//设置命令参数各属性
-			this.SetParameter(dbParameter, parameter);
+				//设置命令参数各属性
+				this.SetParameter(dbParameter, parameter);
 
-			//将参数加入到命令的参数集中
-			command.Parameters.Add(dbParameter);
+				//将参数加入到命令的参数集中
+				command.Parameters.Add(dbParameter);
+			}
+
+			return command;
 		}
+		catch(Exception exception)
+		{
+			// 命令尚未交给会话，也未绑定连接。由同步工厂释放初始化失败的命令。
+			try { command.Dispose(); }
+			catch(Exception cleanup) { throw new AggregateException(exception, cleanup); }
 
-		return command;
+			throw;
+		}
 	}
 	#endregion
 

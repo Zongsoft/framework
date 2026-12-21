@@ -61,22 +61,32 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 
 	protected virtual async ValueTask<bool> OnExecuteAsync(DataUpdateContext context, SelectStatement statement, CancellationToken cancellation)
 	{
-		await using var command = context.Session.Build(context, statement);
-		StatementSlotter.Evaluate(context, statement, command);
-		await statement.BindAsync(context, command, cancellation);
+		var command = context.Session.Build(context, statement);
+		DbDataReader reader = null;
 
-		await using(var reader = await command.ExecuteReaderAsync(cancellation))
+		try
 		{
+			StatementSlotter.Evaluate(context, statement, command);
+			await statement.BindAsync(context, command, cancellation).ConfigureAwait(false);
+			reader = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
+
 			if(context.Options.HasReturning(out _))
 			{
-				while(await reader.ReadAsync(cancellation))
+				using var scope = new DataSession.Reading(reader);
+				while(await scope.ReadAsync(cancellation).ConfigureAwait(false))
 				{
 					cancellation.ThrowIfCancellationRequested();
 					DataReturning.Populate(context, reader);
 				}
 			}
 		}
+		catch(Exception exception)
+		{
+			await DataSession.ReleaseReaderAsync(reader, command, exception).ConfigureAwait(false);
+			throw;
+		}
 
+		await DataSession.ReleaseReaderAsync(reader, command).ConfigureAwait(false);
 		return true;
 	}
 	#endregion
@@ -84,18 +94,17 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 	#region 私有方法
 	private static async ValueTask<bool> RetrieveSequenceAsync(IDataMutateContext context, Schema schema, SelectStatement statement, CancellationToken cancellation)
 	{
-		//根据生成的脚本创建对应的数据命令
-		await using var command = context.Session.Build(context, statement);
+		var command = context.Session.Build(context, statement);
+		DbDataReader reader = null;
 
-		//处理语句的插槽替换运算
-		StatementSlotter.Evaluate(context, statement, command);
-
-		//绑定命令参数
-		await statement.BindAsync(context, command, cancellation);
-
-		await using(var reader = await command.ExecuteReaderAsync(cancellation))
+		try
 		{
-			if(await reader.ReadAsync(cancellation))
+			StatementSlotter.Evaluate(context, statement, command);
+			await statement.BindAsync(context, command, cancellation).ConfigureAwait(false);
+			reader = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
+
+			using var scope = new DataSession.Reading(reader);
+			if(await scope.ReadAsync(cancellation).ConfigureAwait(false))
 			{
 				for(int i = 0; i < reader.FieldCount; i++)
 				{
@@ -107,41 +116,49 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 							member = child;
 
 						var data = context.Data;
-						SetSequenceValue(data, member, reader.GetValue(i));
+						SetSequenceValue(data, member, reader, i);
 						context.Data = data;
 					}
 				}
 			}
 		}
+		catch(Exception exception)
+		{
+			await DataSession.ReleaseReaderAsync(reader, command, exception).ConfigureAwait(false);
+			throw;
+		}
 
+		await DataSession.ReleaseReaderAsync(reader, command).ConfigureAwait(false);
 		return true;
 	}
 
-	private static void SetSequenceValue(object data, SchemaMember member, object value)
+	private static void SetSequenceValue(object data, SchemaMember member, DbDataReader reader, int ordinal)
 	{
+		var value = reader.GetValue(ordinal);
 		if(data == null || value == null || Convert.IsDBNull(value))
 			return;
 
 		if(Utility.IsMultiple(data, out var enumerable))
 		{
-			if(member.Token.Property.IsSimplex(out var simplex) && simplex.Sequence.IsBuiltin)
-			{
-				var id = Zongsoft.Common.Convert.ConvertValue<long>(value);
+			var builtin = member.Token.Property.IsSimplex(out var simplex) && simplex.Sequence.IsBuiltin;
+			var id = builtin ? Zongsoft.Common.Convert.ConvertValue<long>(value) : 0;
+			var input = enumerable.GetEnumerator();
 
-				foreach(var item in enumerable)
-				{
-					var current = item;
-					member.Token.SetValue(ref current, id++);
-				}
-			}
-			else
+			try
 			{
-				foreach(var item in enumerable)
+				while(input.MoveNext())
 				{
-					var current = item;
-					member.Token.SetValue(ref current, value);
+					var current = input.Current;
+					member.Token.SetValue(ref current, builtin ? id++ : value);
 				}
 			}
+			catch(Exception exception)
+			{
+				DataSession.ReleaseInputAfterFailure(input, exception, reader);
+				throw;
+			}
+
+			(input as IDisposable)?.Dispose();
 		}
 		else
 			member.Token.SetValue(ref data, value);
@@ -193,48 +210,7 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 		#region 遍历迭代
 		public async IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellation)
 		{
-			await using var command = _context.Session.Build(_context, _statement);
-
-			if(_parameters == null)
-				StatementSlotter.Evaluate(_context, _statement, command);
-			else
-			{
-				foreach(var parameter in _parameters)
-					command.Parameters[parameter.Key].Value = parameter.Value;
-			}
-
-			var reader = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
-			LazyIterator iterator;
-
-			try
-			{
-				//如果启用了分页，则先获取分页信息
-				if(_paging != null && _paging.IsPaged())
-				{
-					//首先执行分页查询
-					if(await reader.ReadAsync(cancellation).ConfigureAwait(false))
-						_paging.Total = (long)Convert.ChangeType(reader.GetValue(0), typeof(long));
-
-					//将读取器移到数据查询
-					await reader.NextResultAsync(cancellation).ConfigureAwait(false);
-
-					//激发分页完成事件
-					var handlers = this.Paginated;
-					if(handlers != null)
-					{
-						var args = new PagingEventArgs(_context.Name, _paging);
-						foreach(Func<object, PagingEventArgs, CancellationToken, ValueTask> handler in handlers.GetInvocationList())
-							await handler(this, args, cancellation).ConfigureAwait(false);
-					}
-				}
-
-				iterator = new LazyIterator(_context, _statement, reader, _skip, cancellation);
-			}
-			catch
-			{
-				await reader.DisposeAsync().ConfigureAwait(false);
-				throw;
-			}
+			var iterator = await this.OpenAsync(cancellation).ConfigureAwait(false);
 
 			await using(iterator.ConfigureAwait(false))
 			{
@@ -246,20 +222,69 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 		public async ValueTask<IEnumerable> MaterializeAsync(bool array, CancellationToken cancellation)
 		{
 			var items = new List<T>();
+			var iterator = await this.OpenAsync(cancellation).ConfigureAwait(false);
 
-			await foreach(var item in this.WithCancellation(cancellation).ConfigureAwait(false))
-				items.Add(item);
+			await using(iterator.ConfigureAwait(false))
+				await iterator.ReadAsync(items).ConfigureAwait(false);
 
 			return array ? items.ToArray() : items;
+		}
+
+		private async ValueTask<LazyIterator> OpenAsync(CancellationToken cancellation)
+		{
+			var command = _context.Session.Build(_context, _statement);
+			DbDataReader reader = null;
+
+			try
+			{
+				if(_parameters == null)
+					StatementSlotter.Evaluate(_context, _statement, command);
+				else
+				{
+					foreach(var parameter in _parameters)
+						command.Parameters[parameter.Key].Value = parameter.Value;
+				}
+
+				reader = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
+				using var scope = new DataSession.Reading(reader);
+
+				//如果启用了分页，则先获取分页信息
+				if(_paging != null && _paging.IsPaged())
+				{
+					//首先执行分页查询
+					if(await scope.ReadAsync(cancellation).ConfigureAwait(false))
+						_paging.Total = (long)Convert.ChangeType(reader.GetValue(0), typeof(long));
+
+					//将读取器移到数据查询
+					await scope.NextResultAsync(cancellation).ConfigureAwait(false);
+
+					//激发分页完成事件
+					var handlers = this.Paginated;
+					if(handlers != null)
+					{
+						var args = new PagingEventArgs(_context.Name, _paging);
+						foreach(Func<object, PagingEventArgs, CancellationToken, ValueTask> handler in handlers.GetInvocationList())
+							await handler(this, args, cancellation).ConfigureAwait(false);
+					}
+				}
+
+				return new LazyIterator(_context, _statement, command, reader, _skip, cancellation);
+			}
+			catch(Exception exception)
+			{
+				await DataSession.ReleaseReaderAsync(reader, command, exception).ConfigureAwait(false);
+				throw;
+			}
 		}
 		#endregion
 
 		#region 数据迭代
-		private class LazyIterator : IAsyncEnumerator<T>
+		private sealed class LazyIterator : IAsyncEnumerator<T>
 		{
 			#region 成员变量
 			private T _current;
 			private DbDataReader _reader;
+			private readonly DbCommand _command;
 			private readonly int _skip;
 			private readonly IDataPopulator _populator;
 			private readonly DataSelectContext _context;
@@ -269,7 +294,7 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 			#endregion
 
 			#region 构造函数
-			public LazyIterator(DataSelectContext context, SelectStatement statement, DbDataReader reader, int skip, CancellationToken cancellation = default)
+			public LazyIterator(DataSelectContext context, SelectStatement statement, DbCommand command, DbDataReader reader, int skip, CancellationToken cancellation = default)
 			{
 				var entity = context.Entity;
 
@@ -285,6 +310,7 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 
 				_context = context;
 				_statement = statement;
+				_command = command;
 				_reader = reader;
 				_skip = skip;
 				_cancellation = cancellation;
@@ -300,7 +326,11 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 			#region 公共成员
 			public T Current => _current;
 
-			public async ValueTask<bool> MoveNextAsync()
+			public ValueTask<bool> MoveNextAsync() => this.ReadAsync(null);
+
+			// 流式枚举一次只取一行，集合成员在同一保护范围内读完，均不把保护带到调用方。
+			[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder<>))]
+			public async ValueTask<bool> ReadAsync(List<T> items)
 			{
 				var reader = _reader;
 
@@ -309,17 +339,32 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 
 				try
 				{
-					_cancellation.ThrowIfCancellationRequested();
+					using var scope = new DataSession.Reading(reader);
 
-					if(await reader.ReadAsync(_cancellation).ConfigureAwait(false))
+					while(true)
 					{
-						_current = await this.PopulateAsync().ConfigureAwait(false);
-						return true;
+						_cancellation.ThrowIfCancellationRequested();
+
+						if(!await scope.ReadAsync(_cancellation).ConfigureAwait(false))
+							break;
+
+						var model = _populator.Populate<T>(reader);
+
+						if(model != null && _slaves != null)
+							await this.PopulateSlavesAsync(model).ConfigureAwait(false);
+
+						if(items == null)
+						{
+							_current = model;
+							return true;
+						}
+
+						items.Add(model);
 					}
 				}
-				catch
+				catch(Exception exception)
 				{
-					await this.DisposeAsync().ConfigureAwait(false);
+					await this.DisposeAsync(exception).ConfigureAwait(false);
 					throw;
 				}
 
@@ -329,16 +374,6 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 			#endregion
 
 			#region 私有方法
-			private async ValueTask<T> PopulateAsync()
-			{
-				var model = _populator.Populate<T>(_reader);
-
-				if(model != null && _slaves != null)
-					await this.PopulateSlavesAsync(model).ConfigureAwait(false);
-
-				return model;
-			}
-
 			private async ValueTask PopulateSlavesAsync(T model)
 			{
 				foreach(var slave in DataExecutorUtility.Unwrap(_statement.Slaves))
@@ -453,12 +488,13 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 			#endregion
 
 			#region 处置方法
-			public async ValueTask DisposeAsync()
+			public ValueTask DisposeAsync() => this.DisposeAsync(null);
+
+			private ValueTask DisposeAsync(Exception cause)
 			{
 				var reader = Interlocked.Exchange(ref _reader, null);
 
-				if(reader != null)
-					await reader.DisposeAsync().ConfigureAwait(false);
+				return reader == null ? ValueTask.CompletedTask : DataSession.ReleaseReaderAsync(reader, _command, cause);
 			}
 			#endregion
 		}

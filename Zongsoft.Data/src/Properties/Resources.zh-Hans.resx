@@ -261,6 +261,21 @@
   <data name="Constraint.InvalidActor.Message" xml:space="preserve">
     <value>约束参与者“{0}”的值无效。</value>
   </data>
+  <data name="DataSession.ActiveReader.Message" xml:space="preserve">
+    <value>当前连接已有活动读取器，写入命令不能脱离事务执行。</value>
+  </data>
+  <data name="DataSession.WaitingForLeases.Message" xml:space="preserve">
+    <value>数据源“{0}”的会话终结已等待 {1} 秒，仍有 {2} 个共享连接活动尚未结束。</value>
+  </data>
+  <data name="DataSession.SelfWait.Message" xml:space="preserve">
+    <value>回调不能等待依赖该回调结束的数据操作或资源。</value>
+  </data>
+  <data name="DataSession.ConnectionBusy.Message" xml:space="preserve">
+    <value>请等待当前操作结束后再使用同一事务连接。</value>
+  </data>
+  <data name="DataSession.ReaderBusy.Message" xml:space="preserve">
+    <value>请等待当前读取结束后再发起其他读取或处置读取器。</value>
+  </data>
   <data name="DataSession.Completed.Message" xml:space="preserve">
     <value>数据会话已经完成。</value>
   </data>

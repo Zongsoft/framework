@@ -75,16 +75,18 @@ internal static class StatementBatch
 
 		try
 		{
-			foreach(var item in items)
-			{
-				batch.Add(item);
-				if(batch.Count < size)
-					continue;
+			var input = items.GetEnumerator();
 
-				Apply(batch.Count);
-				yield return size == 1 ? batch[0] : batch;
-				batch = Utility.CreateList(data);
+			try
+			{
+				while(Utility.ReadBatch(ref input, batch, size))
+				{
+					Apply(batch.Count);
+					yield return size == 1 ? batch[0] : batch;
+					batch = Utility.CreateList(data);
+				}
 			}
+			finally { (input as IDisposable)?.Dispose(); }
 
 			if(batch.Count > 0)
 			{

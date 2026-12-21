@@ -340,6 +340,131 @@ public class DataExecutorUtilityTest
 		}
 	}
 
+	[Theory]
+	[InlineData("preparation", false)]
+	[InlineData("preparation", true)]
+	[InlineData("execution", false)]
+	[InlineData("execution", true)]
+	[InlineData("completion", false)]
+	[InlineData("completion", true)]
+	public async Task NamedCommand_MapsOnlyExecutorFailures(string stage, bool failCleanup)
+	{
+		var command = new DataCommand(null, $"Features{Guid.NewGuid():N}", DataCommandMutability.Insert);
+		var cause = new ProviderException();
+		var cleanup = new ApplicationException();
+		var executions = 0;
+		Exception reported = null;
+		var driver = new Driver { Build = Build };
+		await using var access = new DataAccess("Features");
+		access.Provider.Multiplexer = new Multiplexer(new DataConnectorTest.DataSourceMocker(driver));
+		access.Provider.Executor = new Executor((_, _, _) =>
+		{
+			executions++;
+			return stage == "execution" ? ValueTask.FromException(cause) : ValueTask.CompletedTask;
+		});
+		access.Provider.Error += (_, args, _) =>
+		{
+			reported = args.Exception;
+			return ValueTask.CompletedTask;
+		};
+
+		Mapping.Commands.Add(command);
+
+		try
+		{
+			using var context = new DataExecuteContext(access, command.Name, true, typeof(int), null);
+			await using var session = context.Session;
+			var failure = await Record.ExceptionAsync(() => access.Provider.ExecuteAsync(context, CancellationToken.None).AsTask());
+
+			Assert.Same(failure, reported);
+			Assert.Equal(stage == "preparation" ? 0 : 1, executions);
+			Assert.Same(stage == "execution" ? cause : null, driver.Mapped);
+
+			if(failCleanup)
+				Assert.Equal(new Exception[] { cause, cleanup }, Assert.IsType<AggregateException>(failure).InnerExceptions);
+			else
+				Assert.Same(cause, failure);
+		}
+		finally { Mapping.Commands.Remove(command.QualifiedName); }
+
+		async IAsyncEnumerable<IStatementBase> Build([EnumeratorCancellation] CancellationToken cancellation)
+		{
+			var statement = new ExecutionStatement(command);
+			statement.Features.Set<IStatementExecutionFeature>(new Feature
+			{
+				Before = (_, _, _) => stage == "preparation" ? throw cause : ValueTask.CompletedTask,
+				After = (_, _, _) => stage == "completion" ? ValueTask.FromException(cause) : ValueTask.CompletedTask,
+			});
+
+			try
+			{
+				yield return new StatementGroup([statement]);
+			}
+			finally
+			{
+				await Task.Yield();
+
+				if(failCleanup)
+					throw cleanup;
+			}
+		}
+	}
+
+	[Theory]
+	[InlineData("construction", false)]
+	[InlineData("execution", false)]
+	[InlineData("execution", true)]
+	[InlineData("success", true)]
+	[InlineData("success", false)]
+	public async Task NamedCommand_PreparationStatementMapsOnlyExecutionFailures(string stage, bool failCleanup)
+	{
+		var command = new DataCommand(null, $"Preparation{Guid.NewGuid():N}", DataCommandMutability.Insert);
+		var cause = new ProviderException();
+		var cleanup = new ProviderException();
+		var driver = new Driver
+		{
+			Build = Build,
+			CreationFailure = stage == "construction" ? cause : null,
+			Execute = stage == "execution" ? _ => throw cause : null,
+			CommandDispose = failCleanup ? () => throw cleanup : null,
+		};
+		await using var access = new DataAccess("Preparation");
+		access.Provider.Multiplexer = new Multiplexer(new DataConnectorTest.DataSourceMocker(driver));
+		Mapping.Commands.Add(command);
+
+		try
+		{
+			using var context = new DataExecuteContext(access, command.Name, true, typeof(int), null);
+			await using var session = context.Session;
+			var failure = await Record.ExceptionAsync(() => access.Provider.ExecuteAsync(context, TestContext.Current.CancellationToken).AsTask());
+
+			Assert.Same(stage == "execution" ? cause : null, driver.Mapped);
+			Assert.All(driver.Commands, item => Assert.Equal(1, item.DisposeCount));
+
+			if(stage == "success" && !failCleanup)
+			{
+				Assert.Null(failure);
+				Assert.Equal(1, context.Result);
+			}
+			else if(stage == "execution" && failCleanup)
+				Assert.Equal(new Exception[] { cause, cleanup }, Assert.IsType<AggregateException>(failure).InnerExceptions);
+			else
+				Assert.Same(failCleanup ? cleanup : cause, failure);
+		}
+		finally { Mapping.Commands.Remove(command.QualifiedName); }
+
+		async IAsyncEnumerable<IStatementBase> Build([EnumeratorCancellation] CancellationToken cancellation)
+		{
+			var preparation = new PreparationStatement();
+			preparation.Slaves.Add(new ExecutionStatement(command));
+			yield return new StatementGroup([preparation]);
+			await Task.CompletedTask;
+		}
+	}
+
+	private sealed class PreparationStatement : StatementBase;
+	private sealed class ProviderException : System.Data.Common.DbException;
+
 	private sealed class Feature : IStatementExecutionFeature
 	{
 		public Func<IDataAccessContext, IReadOnlyList<IStatementBase>, CancellationToken, ValueTask> Before { get; init; }
@@ -370,6 +495,12 @@ public class DataExecutorUtilityTest
 	{
 		public Func<CancellationToken, IAsyncEnumerable<IStatementBase>> Build { get; set; }
 		public override IStatementBuilder Builder => this;
+		public Exception CreationFailure { get; init; }
+		public Exception Mapped { get; private set; }
+		public override System.Data.Common.DbCommand CreateCommand(IDataAccessContextBase context, IStatementBase statement) =>
+			this.CreationFailure == null ? base.CreateCommand(context, statement) : throw this.CreationFailure;
+		public override ValueTask<Exception> OnErrorAsync(IDataAccessContext context, Exception exception, CancellationToken cancellation = default) =>
+			ValueTask.FromResult(this.Mapped = exception);
 		public IAsyncEnumerable<IStatementBase> BuildAsync(IDataAccessContext context, CancellationToken cancellation = default) => this.Build(cancellation);
 	}
 

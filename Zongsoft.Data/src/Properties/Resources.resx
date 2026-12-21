@@ -261,6 +261,21 @@
   <data name="Constraint.InvalidActor.Message" xml:space="preserve">
     <value>The constraint actor &apos;{0}&apos; is an invalid value.</value>
   </data>
+  <data name="DataSession.ActiveReader.Message" xml:space="preserve">
+    <value>An active reader is using the connection. The write command cannot run outside the transaction.</value>
+  </data>
+  <data name="DataSession.WaitingForLeases.Message" xml:space="preserve">
+    <value>Session completion for data source “{0}” has waited {1} seconds. There are {2} pending operations on the shared connection.</value>
+  </data>
+  <data name="DataSession.SelfWait.Message" xml:space="preserve">
+    <value>A callback cannot wait for a data operation or resource that depends on the callback itself.</value>
+  </data>
+  <data name="DataSession.ConnectionBusy.Message" xml:space="preserve">
+    <value>Finish the current operation before using the same transaction connection again.</value>
+  </data>
+  <data name="DataSession.ReaderBusy.Message" xml:space="preserve">
+    <value>Finish the current read before starting another read or disposing the reader.</value>
+  </data>
   <data name="DataSession.Completed.Message" xml:space="preserve">
     <value>The data session has already been completed.</value>
   </data>

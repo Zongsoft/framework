@@ -12,6 +12,7 @@
 
 > 💡 在 `clone` 本项目源码后，需要使用 `git submodule update` 命令来更新 [子模块](.gitmodules)。
 
+> - 升级到 Core 8.8.0 时，按[事务契约](Zongsoft.Core/README.zh-Hans.md#事务)重新编译调用方，并核对[数据引擎与驱动](Zongsoft.Data/README.zh-Hans.md)和 [Web 宿主](Zongsoft.Plugins.Web/README.zh-Hans.md)的配套版本。
 > - 🛠️ 开发时使用 [代码规范检查](#code-analysis) 核对编码风格与构建诊断。
 > - 📦 维护者发布包前，请先阅读 [NuGet 发布指南](PUBLISHING.zh-Hans.md)。
 

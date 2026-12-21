@@ -1,9 +1,11 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Data;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Collections.Generic;
 
 using Zongsoft.Data.Common;
@@ -14,6 +16,47 @@ namespace Zongsoft.Data.Tests;
 
 public abstract class DriverFeatureTestBase(IDataDriver driver, bool updateOlder, bool multitable, bool insertReturning = true, bool connectionSharing = false)
 {
+	internal static void AssertPackageAssemblies<TDriver>() where TDriver : IDataDriver
+	{
+		var assemblies = new[] { typeof(Transaction).Assembly, typeof(DataSession).Assembly, typeof(TDriver).Assembly };
+		var hashes = Environment.GetEnvironmentVariable("ZONGSOFT_DATA_TEST_PACKAGE_HASHES")?.Split(',');
+
+		if(hashes != null)
+			Assert.Equal(assemblies.Length, hashes.Length);
+
+		for(int i = 0; i < assemblies.Length; i++)
+		{
+			var assembly = assemblies[i];
+			Assert.Equal(assembly.GetName().Name + ".dll", Path.GetRelativePath(AppContext.BaseDirectory, assembly.Location));
+
+			if(hashes != null)
+			{
+				using var stream = File.OpenRead(assembly.Location);
+				Assert.Equal(hashes[i], Convert.ToHexString(SHA256.HashData(stream)));
+			}
+		}
+	}
+
+	[Fact]
+	public void UpsertWithOnlyImmutableColumnsDoesNotReplaceStoredValues()
+	{
+		var entity = new Metadata.DataEntity(null, "Sample");
+		var id = entity.Properties.Simplex("Id", DataType.Int32, false, true);
+		var owner = entity.Properties.Simplex("Owner", DataType.Int32, false, true);
+		entity.SetKey("Id");
+		var statement = new UpsertStatement(entity, null);
+		statement.Fields.Add(statement.Table.CreateField(id));
+		statement.Fields.Add(statement.Table.CreateField(owner));
+		statement.Values.Add(Expression.Constant(1));
+		statement.Values.Add(Expression.Constant(2));
+
+		using var command = driver.CreateCommand(null, statement);
+		Assert.Contains("Owner", command.CommandText);
+		Assert.DoesNotContain("excluded.", command.CommandText, StringComparison.OrdinalIgnoreCase);
+		Assert.DoesNotContain("=VALUES(", command.CommandText, StringComparison.OrdinalIgnoreCase);
+		Assert.DoesNotContain("WHEN MATCHED", command.CommandText, StringComparison.OrdinalIgnoreCase);
+	}
+
 	[Fact]
 	public void BindDateOnlyAndTimeOnly()
 	{
@@ -43,7 +86,11 @@ public abstract class DriverFeatureTestBase(IDataDriver driver, bool updateOlder
 	public void BindNullValues(bool databaseNull)
 	{
 		var statement = new SelectStatement();
-		var types = new[] { DataType.Date, DataType.Time, DataType.DateTime, DataType.UInt32, DataType.String };
+		var types = new[]
+		{
+			DataType.Date, DataType.Time, DataType.DateTime, DataType.DateTimeOffset,
+			DataType.Int16, DataType.Int64, DataType.UInt32, DataType.Decimal, DataType.Boolean, DataType.Guid, DataType.String,
+		};
 
 		foreach(var type in types)
 		{
@@ -65,6 +112,28 @@ public abstract class DriverFeatureTestBase(IDataDriver driver, bool updateOlder
 				driver.Setter.SetValue(parameter, databaseNull ? null : DBNull.Value);
 				Assert.Same(DBNull.Value, parameter.Value);
 			}
+		}
+	}
+
+	[Theory]
+	[InlineData(DbType.Int16, (short)0)]
+	[InlineData(DbType.Int64, 0L)]
+	public void BindIntegerZeroAndNull(DbType type, object zero)
+	{
+		var statement = new SelectStatement();
+		var number = statement.Parameters.Add("number", type);
+		number.Value = zero;
+		statement.Select.Members.Add(number);
+
+		using var command = driver.CreateCommand(null, statement);
+		var parameter = command.Parameters[0];
+		Assert.Equal(zero, parameter.Value);
+
+		if(driver.Setter != null)
+		{
+			driver.Setter.SetValue(parameter, null);
+			Assert.Same(DBNull.Value, parameter.Value);
+			Assert.Equal(type, parameter.DbType);
 		}
 	}
 

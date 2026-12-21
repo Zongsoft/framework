@@ -44,6 +44,7 @@ public class ExecutionStatementBuilder : IStatementBuilder<DataExecuteContext>
 	private IEnumerable<IStatementBase> Build(DataExecuteContext context)
 	{
 		var statement = this.CreateStatement(context);
+		statement.ParameterOffset = statement.Parameters.Count;
 
 		if(context.Options.Strict)
 			BindStrictly(context, statement);
@@ -55,45 +56,62 @@ public class ExecutionStatementBuilder : IStatementBuilder<DataExecuteContext>
 
 	private static void Bind(DataExecuteContext context, ExecutionStatement statement)
 	{
+		// 预置参数只供构建器使用，调用方只能按声明的逻辑名传值。
+		var resolve = statement.ParameterOffset != 0;
 		foreach(var parameter in context.Command.Parameters)
-			statement.Parameters.Add(Expression.Parameter(parameter));
+		{
+			var expression = Expression.Parameter(parameter);
+			if(!string.IsNullOrEmpty(parameter.Alias))
+				expression.Name = parameter.Alias;
 
-		if(statement.Parameters.Count == 0 || context.Parameters == null)
+			resolve |= expression.Name != parameter.Name || expression.Name == ParameterExpression.ANONYMOUS;
+			statement.Parameters.Add(expression);
+		}
+
+		if(statement.Parameters.Count == 0)
 			return;
 
-		foreach(var input in context.Parameters)
-		{
-			if(input?.Direction is not (ParameterDirection.Input or ParameterDirection.InputOutput))
-				continue;
+		if(context.Parameters is not null and not ICollection<Parameter>)
+			statement.Outputs = [];
 
-			if(statement.Parameters.TryGetValue(input.Name, out var parameter))
+		Utility.ForEachParameter(context.Parameters, (Statement: statement, Resolve: resolve), static (state, input) =>
+		{
+			if(input?.Direction is ParameterDirection.Output or ParameterDirection.InputOutput or ParameterDirection.ReturnValue)
+				state.Statement.Outputs?.Add(input);
+
+			if(input?.Direction is not (ParameterDirection.Input or ParameterDirection.InputOutput))
+				return;
+
+			var name = state.Resolve ? state.Statement.GetParameterName(input.Name) : input.Name;
+			if(name != null && state.Statement.Parameters.TryGetValue(name, out var parameter))
 				parameter.Value = input.Value;
-		}
+		});
 	}
 
 	private static void BindStrictly(DataExecuteContext context, ExecutionStatement statement)
 	{
 		var inputs = new Dictionary<string, Parameter>(StringComparer.OrdinalIgnoreCase);
 
-		if(context.Parameters != null)
+		Utility.ForEachParameter(context.Parameters, (Targets: context.Command.Parameters, Inputs: inputs), static (state, input) =>
 		{
-			foreach(var input in context.Parameters)
-			{
-				if(input == null)
-					throw new ArgumentException(Properties.Resources.ExecutionStatement_NullParameter_Message, nameof(context.Parameters));
+			if(input == null)
+				throw new ArgumentException(Properties.Resources.ExecutionStatement_NullParameter_Message, nameof(DataExecuteContext.Parameters));
 
-				if(!context.Command.Parameters.TryGetValue(input.Name, out var target))
-					throw new ArgumentException(Properties.Resources.ExecutionStatement_UnknownParameter_Message, input.Name);
+			if(!state.Targets.TryGetValue(input.Name, out var target))
+				throw new ArgumentException(Properties.Resources.ExecutionStatement_UnknownParameter_Message, input.Name);
 
-				if(input.Direction != target.Direction)
-					throw new ArgumentException(
-						string.Format(CultureInfo.CurrentCulture, Properties.Resources.ExecutionStatement_InvalidDirection_Message, target.Direction),
-						input.Name);
+			if(input.Direction != target.Direction)
+				throw new ArgumentException(
+					string.Format(CultureInfo.CurrentCulture, Properties.Resources.ExecutionStatement_InvalidDirection_Message, target.Direction),
+					input.Name);
 
-				if(!inputs.TryAdd(input.Name, input))
-					throw new ArgumentException(Properties.Resources.ExecutionStatement_DuplicateParameter_Message, input.Name);
-			}
-		}
+			if(!state.Inputs.TryAdd(input.Name, input))
+				throw new ArgumentException(Properties.Resources.ExecutionStatement_DuplicateParameter_Message, input.Name);
+		});
+
+		// 执行前回调也可启用严格绑定，此时上下文构造时尚未快照参数。
+		if(context.Parameters is not null and not ICollection<Parameter>)
+			statement.Outputs = inputs.Values;
 
 		foreach(var target in context.Command.Parameters)
 		{

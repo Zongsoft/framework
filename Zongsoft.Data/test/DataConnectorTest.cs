@@ -8,6 +8,7 @@ using System.Collections.Concurrent;
 using Zongsoft.Data.Common;
 
 using Zongsoft.Data.Features;
+using Zongsoft.Data.Transactions;
 
 namespace Zongsoft.Data.Tests;
 
@@ -316,7 +317,10 @@ public partial class DataConnectorTest
 		Assert.Same(connection, session.Connection);
 		await last.DisposeAsync();
 		await pending.WaitAsync(_timeout);
-		await Task.WhenAll(repeated).WaitAsync(_timeout);
+		var opposite = completion == SessionCompletion.Commit ? 1 : 0;
+		await Assert.ThrowsAsync<DataException>(() => repeated[opposite].WaitAsync(_timeout));
+		await Task.WhenAll(repeated[1 - opposite], repeated[2]).WaitAsync(_timeout);
+		Assert.True(session.IsCompleted);
 		await last.DisposeAsync();
 		await first.DisposeAsync();
 		Assert.Null(session.Connection);
@@ -575,7 +579,8 @@ public partial class DataConnectorTest
 		using var cancellation = new CancellationTokenSource();
 		var completion = ambient.CommitAsync(cancellation.Token);
 
-		Assert.True(session.IsCompleted);
+		Assert.True(session.IsCompletionRequested);
+		Assert.False(session.IsCompleted);
 		cancellation.Cancel();
 		Assert.False(completion.IsCompleted);
 		Assert.Equal(0, transaction.CommitCount);
@@ -648,10 +653,13 @@ public partial class DataConnectorTest
 
 		await lease.DisposeAsync();
 
-		var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => CompleteSessionAsync(session, completion));
+		if(failure is TerminationFailure.Commit or TerminationFailure.Rollback)
+			Assert.Same(driver.Errors[failure], await Assert.ThrowsAsync<InvalidOperationException>(() => CompleteSessionAsync(session, completion)));
+		else
+			await CompleteSessionAsync(session, completion);
 
-		Assert.Same(driver.Errors[failure], exception);
-		Assert.Same(exception, await Assert.ThrowsAsync<InvalidOperationException>(() => session.DisposeAsync().AsTask()));
+		await session.DisposeAsync();
+		Assert.Same(driver.Errors[failure], Assert.Single(session.Completion.Failures).Exception);
 		Assert.Equal(1, transaction.DisposeCount);
 		Assert.Equal(1, connection.DisposeCount);
 		Assert.Null(session.Transaction);
@@ -672,13 +680,14 @@ public partial class DataConnectorTest
 
 		await lease.DisposeAsync();
 
-		var exception = await Assert.ThrowsAsync<AggregateException>(() => CompleteSessionAsync(session, completion));
-
-		Assert.Collection(exception.InnerExceptions,
-			error => Assert.Same(driver.Errors[action], error),
-			error => Assert.Same(driver.Errors[TerminationFailure.TransactionDispose], error),
-			error => Assert.Same(driver.Errors[TerminationFailure.ConnectionDispose], error));
-		Assert.Same(exception, await Assert.ThrowsAsync<AggregateException>(() => session.DisposeAsync().AsTask()));
+		var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => CompleteSessionAsync(session, completion));
+		Assert.Same(driver.Errors[action], exception);
+		Assert.Equal(TransactionStatus.Undetermined, session.Completion.Status);
+		Assert.Collection(session.Completion.Failures,
+			item => Assert.Same(driver.Errors[action], item.Exception),
+			item => Assert.Same(driver.Errors[TerminationFailure.TransactionDispose], item.Exception),
+			item => Assert.Same(driver.Errors[TerminationFailure.ConnectionDispose], item.Exception));
+		await session.DisposeAsync();
 		Assert.Equal(1, transaction.DisposeCount);
 		Assert.Equal(1, connection.DisposeCount);
 		Assert.Null(session.Transaction);
@@ -880,7 +889,7 @@ public partial class DataConnectorTest
 
 	private static async Task AssertSessionCompletedAsync(DataSession session)
 	{
-		Assert.True(session.IsCompleted);
+		Assert.True(session.IsCompletionRequested);
 		await Assert.ThrowsAsync<DataException>(() => session.AcquireLeaseAsync().AsTask());
 	}
 
@@ -896,6 +905,7 @@ public partial class DataConnectorTest
 		private readonly ConcurrentQueue<Zongsoft.Diagnostics.LogEntry> _entries = new();
 
 		public string Name => nameof(RecordingLogger);
+		public Func<ValueTask> OnLog { get; init; }
 		public IReadOnlyCollection<Zongsoft.Diagnostics.LogEntry> Entries => _entries;
 
 		public ValueTask FlushAsync(CancellationToken cancellation = default) => ValueTask.CompletedTask;
@@ -910,7 +920,7 @@ public partial class DataConnectorTest
 			if(log is Zongsoft.Diagnostics.LogEntry entry)
 				_entries.Enqueue(entry);
 
-			return ValueTask.CompletedTask;
+			return this.OnLog?.Invoke() ?? ValueTask.CompletedTask;
 		}
 	}
 
@@ -946,7 +956,8 @@ public partial class DataConnectorTest
 			};
 		}
 
-		public string Name => "Test";
+		public Func<string> GetName { get; set; }
+		public string Name => this.GetName == null ? "Test" : this.GetName();
 		public string ConnectionString => "Server=database.example.com;Port=3306;Database=sample;UserName=tester;Password=secret;";
 		public DataAccessMode Mode { get; set; } = DataAccessMode.All;
 		public IDataDriver Driver { get; }

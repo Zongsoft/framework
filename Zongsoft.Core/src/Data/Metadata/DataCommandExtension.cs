@@ -22,6 +22,7 @@ namespace Zongsoft.Data.Metadata;
 
 public static class DataCommandExtension
 {
+	#region 公共方法
 	public static DataCommand Add(this DataCommandCollection commands, string qualifiedName, DataCommandType type = DataCommandType.Text) => Add(commands, qualifiedName, DataCommandMutability.None, type);
 	public static DataCommand Add(this DataCommandCollection commands, string qualifiedName, DataCommandMutability mutability, DataCommandType type = DataCommandType.Text)
 	{
@@ -52,13 +53,7 @@ public static class DataCommandExtension
 	{
 		ArgumentNullException.ThrowIfNull(command);
 		command.Scriptor?.SetScript(driver, script);
-
-		if(parameters != null)
-		{
-			foreach(var parameter in parameters)
-				command.Parameters.Add(parameter);
-		}
-
+		ForEachParameter(command, parameters, static (target, parameter, _) => target.Parameters.Add(parameter));
 		return command;
 	}
 
@@ -71,4 +66,49 @@ public static class DataCommandExtension
 		command.Parameters.Add(new DataCommandParameter(name, type, length, value, direction));
 		return command;
 	}
+	#endregion
+
+	#region 内部方法
+	// 登记与核对均只遍历一次声明。自定义枚举器释放失败时仍保留先前的读取或处理异常。
+	internal static int ForEachParameter(IDataCommand command, IEnumerable<IDataCommandParameter> parameters, Action<IDataCommand, IDataCommandParameter, int> action)
+	{
+		if(parameters == null)
+			return 0;
+
+		if(parameters is IDataCommandParameter[] array)
+		{
+			for(int i = 0; i < array.Length; i++)
+				action(command, Require(array[i]), i);
+
+			return array.Length;
+		}
+
+		var index = 0;
+		var iterator = parameters.GetEnumerator();
+
+		try
+		{
+			while(iterator.MoveNext())
+				action(command, Require(iterator.Current), index++);
+		}
+		catch(Exception failure)
+		{
+			try
+			{
+				iterator.Dispose();
+			}
+			catch(Exception cleanup) when(!ReferenceEquals(failure, cleanup))
+			{
+				throw new AggregateException(failure, cleanup);
+			}
+
+			throw;
+		}
+
+		iterator.Dispose();
+		return index;
+
+		static IDataCommandParameter Require(IDataCommandParameter parameter) => parameter ?? throw new ArgumentException(null, nameof(parameters));
+	}
+	#endregion
 }

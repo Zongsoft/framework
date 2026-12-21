@@ -106,7 +106,8 @@ public class SelectTest(DatabaseFixture database)
 
 		var roles = accessor.SelectAsync<RoleModel>(
 			Condition.GreaterThanEqual(nameof(RoleModel.RoleId), 100),
-			Paging.Limit(10));
+			Paging.Limit(10),
+			Sorting.Ascending(nameof(RoleModel.RoleId)));
 
 		var index = 0;
 		await foreach(var role in roles)
@@ -119,7 +120,8 @@ public class SelectTest(DatabaseFixture database)
 
 		roles = accessor.SelectAsync<RoleModel>(
 			Condition.GreaterThanEqual(nameof(RoleModel.RoleId), 100),
-			Paging.Limit(20, 30));
+			Paging.Limit(20, 30),
+			Sorting.Ascending(nameof(RoleModel.RoleId)));
 
 		index = 0;
 		await foreach(var role in roles)

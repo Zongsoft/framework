@@ -15,7 +15,9 @@
  */
 
 using System;
-using System.Linq;
+using System.Data.Common;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Collections;
 using System.Collections.Generic;
 
@@ -61,20 +63,17 @@ public class DataExistContext : DataExistContextBase, IDataAccessContext, Common
 	#endregion
 
 	#region 重写方法
-	public override TFeature GetFeature<TFeature>()
-	{
-		if(typeof(TFeature).IsAssignableTo(typeof(IDataRecordGetter)))
-			return (TFeature)this.Source.Driver.Getter;
-		if(typeof(TFeature).IsAssignableTo(typeof(IDataParameterSetter)))
-			return (TFeature)this.Source.Driver.Setter;
-
-		return default;
-	}
+	public override TFeature GetFeature<TFeature>() => DataAccessContextUtility.GetFeature<TFeature>(this);
 	#endregion
 }
 
 public class DataExecuteContext : DataExecuteContextBase, IDataAccessContext, Common.Expressions.IAliasable
 {
+	#region 内部属性
+	// 保留当前命令的异常归属，等待独立会话回滚后再由驱动转换。
+	internal DataSession.CommandFailure ExecutionFailure { get; set; }
+	#endregion
+
 	#region 构造函数
 	/// <summary>创建命令执行上下文。严格绑定时只枚举一次输入序列，以便使用同一组参数回填输出。</summary>
 	/// <param name="dataAccess">执行命令的数据访问器。</param>
@@ -84,7 +83,7 @@ public class DataExecuteContext : DataExecuteContextBase, IDataAccessContext, Co
 	/// <param name="parameters">调用方提供的命令参数。</param>
 	/// <param name="options">执行选项，省略时使用默认选项。</param>
 	public DataExecuteContext(DataAccess dataAccess, string name, bool isScalar, Type resultType, IEnumerable<Parameter> parameters, IDataExecuteOptions options = null) :
-		base(dataAccess, name, isScalar, resultType, options?.Strict == true ? parameters?.ToArray() : parameters, options)
+		base(dataAccess, name, isScalar, resultType, options?.Strict == true ? Utility.SnapshotParameters(parameters) : parameters, options)
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
@@ -100,15 +99,7 @@ public class DataExecuteContext : DataExecuteContextBase, IDataAccessContext, Co
 	#endregion
 
 	#region 重写方法
-	public override TFeature GetFeature<TFeature>()
-	{
-		if(typeof(TFeature).IsAssignableTo(typeof(IDataRecordGetter)))
-			return (TFeature)this.Source.Driver.Getter;
-		if(typeof(TFeature).IsAssignableTo(typeof(IDataParameterSetter)))
-			return (TFeature)this.Source.Driver.Setter;
-
-		return default;
-	}
+	public override TFeature GetFeature<TFeature>() => DataAccessContextUtility.GetFeature<TFeature>(this);
 	#endregion
 }
 
@@ -132,20 +123,17 @@ public class DataAggregateContext : DataAggregateContextBase, IDataAccessContext
 	#endregion
 
 	#region 重写方法
-	public override TFeature GetFeature<TFeature>()
-	{
-		if(typeof(TFeature).IsAssignableTo(typeof(IDataRecordGetter)))
-			return (TFeature)this.Source.Driver.Getter;
-		if(typeof(TFeature).IsAssignableTo(typeof(IDataParameterSetter)))
-			return (TFeature)this.Source.Driver.Setter;
-
-		return default;
-	}
+	public override TFeature GetFeature<TFeature>() => DataAccessContextUtility.GetFeature<TFeature>(this);
 	#endregion
 }
 
 public class DataImportContext : DataImportContextBase, IDataAccessContext
 {
+	#region 内部属性
+	// 在成员发现调用验证器提供者前决定本次导入的连接和约束行为。
+	internal (bool TransactionSuppressed, bool ConstraintIgnored)? CapturedOptions { get; set; }
+	#endregion
+
 	#region 构造函数
 	public DataImportContext(DataAccess dataAccess, string name, object data, IEnumerable<string> members, IDataImportOptions options = null) : base(dataAccess, name, data, members, options)
 	{
@@ -163,13 +151,26 @@ public class DataImportContext : DataImportContextBase, IDataAccessContext
 	#region 重写方法
 	public override TFeature GetFeature<TFeature>()
 	{
-		if(typeof(TFeature).IsAssignableTo(typeof(IDataRecordGetter)))
-			return (TFeature)this.Source.Driver.Getter;
-		if(typeof(TFeature).IsAssignableTo(typeof(IDataParameterSetter)))
-			return (TFeature)this.Source.Driver.Setter;
+		if(typeof(TFeature) == typeof(DataImportOptions))
+			return this.GetOptions<TFeature>();
 
-		return default;
+		if(typeof(TFeature) == typeof(Func<bool, CancellationToken, ValueTask<DataSession.ConnectionLease>>))
+			return (TFeature)(object)(Func<bool, CancellationToken, ValueTask<DataSession.ConnectionLease>>)this.AcquireLeaseAsync;
+
+		return DataAccessContextUtility.GetFeature<TFeature>(this);
 	}
+	#endregion
+
+	#region 私有方法
+	private ValueTask<DataSession.ConnectionLease> AcquireLeaseAsync(bool suppressed, CancellationToken cancellation) =>
+		this.Session.AcquireLeaseAsync(this, suppressed, cancellation);
+
+	private TFeature GetOptions<TFeature>() => this.CapturedOptions is { } options ?
+		(TFeature)(object)new DataImportOptions
+		{
+			TransactionSuppressed = options.TransactionSuppressed,
+			ConstraintIgnored = options.ConstraintIgnored,
+		} : default;
 	#endregion
 }
 
@@ -194,15 +195,7 @@ public class DataDeleteContext : DataDeleteContextBase, IDataMutateContext, Comm
 	#endregion
 
 	#region 重写方法
-	public override TFeature GetFeature<TFeature>()
-	{
-		if(typeof(TFeature).IsAssignableTo(typeof(IDataRecordGetter)))
-			return (TFeature)this.Source.Driver.Getter;
-		if(typeof(TFeature).IsAssignableTo(typeof(IDataParameterSetter)))
-			return (TFeature)this.Source.Driver.Setter;
-
-		return default;
-	}
+	public override TFeature GetFeature<TFeature>() => DataAccessContextUtility.GetFeature<TFeature>(this);
 	#endregion
 }
 
@@ -227,15 +220,7 @@ public class DataInsertContext : DataInsertContextBase, IDataMutateContext, Comm
 	#endregion
 
 	#region 重写方法
-	public override TFeature GetFeature<TFeature>()
-	{
-		if(typeof(TFeature).IsAssignableTo(typeof(IDataRecordGetter)))
-			return (TFeature)this.Source.Driver.Getter;
-		if(typeof(TFeature).IsAssignableTo(typeof(IDataParameterSetter)))
-			return (TFeature)this.Source.Driver.Setter;
-
-		return default;
-	}
+	public override TFeature GetFeature<TFeature>() => DataAccessContextUtility.GetFeature<TFeature>(this);
 	#endregion
 }
 
@@ -260,15 +245,7 @@ public class DataUpdateContext : DataUpdateContextBase, IDataMutateContext, Comm
 	#endregion
 
 	#region 重写方法
-	public override TFeature GetFeature<TFeature>()
-	{
-		if(typeof(TFeature).IsAssignableTo(typeof(IDataRecordGetter)))
-			return (TFeature)this.Source.Driver.Getter;
-		if(typeof(TFeature).IsAssignableTo(typeof(IDataParameterSetter)))
-			return (TFeature)this.Source.Driver.Setter;
-
-		return default;
-	}
+	public override TFeature GetFeature<TFeature>() => DataAccessContextUtility.GetFeature<TFeature>(this);
 	#endregion
 }
 
@@ -293,15 +270,7 @@ public class DataUpsertContext : DataUpsertContextBase, IDataMutateContext, Comm
 	#endregion
 
 	#region 重写方法
-	public override TFeature GetFeature<TFeature>()
-	{
-		if(typeof(TFeature).IsAssignableTo(typeof(IDataRecordGetter)))
-			return (TFeature)this.Source.Driver.Getter;
-		if(typeof(TFeature).IsAssignableTo(typeof(IDataParameterSetter)))
-			return (TFeature)this.Source.Driver.Setter;
-
-		return default;
-	}
+	public override TFeature GetFeature<TFeature>() => DataAccessContextUtility.GetFeature<TFeature>(this);
 	#endregion
 }
 
@@ -326,33 +295,74 @@ public class DataSelectContext : DataSelectContextBase, IDataAccessContext, Comm
 	#endregion
 
 	#region 重写方法
-	public override TFeature GetFeature<TFeature>()
-	{
-		if(typeof(TFeature).IsAssignableTo(typeof(IDataRecordGetter)))
-			return (TFeature)this.Source.Driver.Getter;
-		if(typeof(TFeature).IsAssignableTo(typeof(IDataParameterSetter)))
-			return (TFeature)this.Source.Driver.Setter;
-
-		return default;
-	}
+	public override TFeature GetFeature<TFeature>() => DataAccessContextUtility.GetFeature<TFeature>(this);
 	#endregion
 }
 
 internal static class DataAccessContextUtility
 {
 	#region 公共方法
+	public static TFeature GetFeature<TFeature>(IDataAccessContext context)
+	{
+		if(typeof(TFeature).IsAssignableTo(typeof(IDataRecordGetter)))
+			return context.Source.Driver.Getter is TFeature getter ? getter : default;
+		if(typeof(TFeature).IsAssignableTo(typeof(IDataParameterSetter)))
+			return context.Source.Driver.Setter is TFeature setter ? setter : default;
+
+		// 驱动借用原生连接时显式绑定当前操作，不能凭继承的异步上下文获得复用权限。
+		if(typeof(TFeature) == typeof(Func<bool, CancellationToken, ValueTask<DataSession.ConnectionLease>>) && context is IDataMutateContext)
+		{
+			var owner = context;
+			return (TFeature)(object)(Func<bool, CancellationToken, ValueTask<DataSession.ConnectionLease>>)
+				((suppressed, cancellation) => owner.Session.AcquireLeaseAsync(owner, suppressed, cancellation));
+		}
+
+		if(context is DataImportContext or IDataMutateContext)
+		{
+			if(typeof(TFeature) == typeof(Action<DataSession.ConnectionLease, DbException>))
+				return (TFeature)(object)(Action<DataSession.ConnectionLease, DbException>)DataSession.Observe;
+
+			if(typeof(TFeature) == typeof(Func<DataSession.ConnectionLease, DbDataReader, DbDataReader>))
+				return (TFeature)(object)(Func<DataSession.ConnectionLease, DbDataReader, DbDataReader>)DataSession.BorrowReader;
+		}
+
+		// 仅在进入提供程序之前中断时请求。环境会话及已接受决议的独立会话均由原有终结路径负责。
+		if(typeof(TFeature) == typeof(IAsyncDisposable) && context.Session is { InTransaction: false, IsCompletionRequested: false } session)
+			return (TFeature)(object)new OperationCleanup(session);
+
+		return default;
+	}
+
+	public static bool IsClosing(TransactionContext context)
+	{
+		for(; context != null; context = context.Parent)
+		{
+			if(context.IsCompletionRequested)
+				return true;
+		}
+
+		return false;
+	}
+
 	/// <summary>为当前操作取得会话。活动事务中的所有操作必须与首次选定的数据源兼容。</summary>
 	/// <param name="context">当前数据访问上下文。</param>
 	/// <returns>返回新建的会话或根事务已登记的会话。</returns>
 	/// <exception cref="DataException">当前操作无法使用事务已选定的数据源。</exception>
+	/// <exception cref="ObjectDisposedException">取得提供程序之前数据访问器已被处置。</exception>
 	public static DataSession GetSession(IDataAccessContext context)
 	{
 		const string KEY = "Zongsoft.Data:DataSession";
-		var multiplexer = context.Provider.Multiplexer;
+		var provider = context.Provider;
+		ObjectDisposedException.ThrowIf(provider == null, context.DataAccess);
+
+		var multiplexer = provider.Multiplexer;
 		var ambient = TransactionContext.Current?.Root;
 
-		if(ambient == null || ambient.Status != Transactions.TransactionStatus.Active)
+		if(ambient == null)
 			return new DataSession(multiplexer.GetSource(context));
+
+		if(IsClosing(TransactionContext.Current))
+			throw new DataException(Properties.Resources.DataSession_AmbientTransactionCompleted_Message);
 
 		//构造会话时即登记事务回调，必须避免并发工厂重复登记。
 		lock(ambient.Parameters)
@@ -369,6 +379,13 @@ internal static class DataAccessContextUtility
 
 			return session;
 		}
+	}
+	#endregion
+
+	#region 嵌套子类
+	private sealed class OperationCleanup(DataSession session) : IAsyncDisposable
+	{
+		public ValueTask DisposeAsync() => session.RollbackAsync();
 	}
 	#endregion
 }

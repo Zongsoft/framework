@@ -66,20 +66,36 @@ public class DeleteStatement : MutateStatement
 					foreach(var property in restrictions[target.Entity.QualifiedName])
 					{
 						cancellation.ThrowIfCancellationRequested();
-						var check = CreateCheck(((IAliasable)context).Aliaser, deletion, target, property);
-						await using var command = context.Session.Build(context, check);
-						StatementSlotter.Evaluate(context, check, command);
-						await check.BindAsync((IDataMutateContextBase)context, command, cancellation).ConfigureAwait(false);
-
-						var result = await command.ExecuteScalarAsync(cancellation).ConfigureAwait(false);
-						if(result != null && result != DBNull.Value)
-							throw new DataConstraintException(context.Source.Driver.Name, 0, DataConstraintKind.ForeignKey,
-								$"{property.Entity.QualifiedName}.{property.Name}", null,
-								target.Name, property.Links.Select(link => link.ForeignKey.GetFieldName()).ToArray(),
-								property.Entity.GetTableName(), property.Links.Select(link => link.GetAnchors() is [var anchor] ? anchor.GetFieldName() : link.Anchor).ToArray());
+						await CheckAsync(context, deletion, target, property, cancellation).ConfigureAwait(false);
 					}
 				}
 			}
+		}
+
+		private static async ValueTask CheckAsync(IDataAccessContext context, DeleteStatement deletion, TableIdentifier target, IDataEntityComplexProperty property, CancellationToken cancellation)
+		{
+			var check = CreateCheck(((IAliasable)context).Aliaser, deletion, target, property);
+			var command = context.Session.Build(context, check);
+
+			try
+			{
+				StatementSlotter.Evaluate(context, check, command);
+				await check.BindAsync((IDataMutateContextBase)context, command, cancellation).ConfigureAwait(false);
+
+				var result = await command.ExecuteScalarAsync(cancellation).ConfigureAwait(false);
+				if(result != null && result != DBNull.Value)
+					throw new DataConstraintException(context.Source.Driver.Name, 0, DataConstraintKind.ForeignKey,
+						$"{property.Entity.QualifiedName}.{property.Name}", null,
+						target.Name, property.Links.Select(link => link.ForeignKey.GetFieldName()).ToArray(),
+						property.Entity.GetTableName(), property.Links.Select(link => link.GetAnchors() is [var anchor] ? anchor.GetFieldName() : link.Anchor).ToArray());
+			}
+			catch(Exception exception)
+			{
+				await DataSession.ReleaseAfterFailureAsync(command, exception).ConfigureAwait(false);
+				throw;
+			}
+
+			await command.DisposeAsync().ConfigureAwait(false);
 		}
 
 		private static SelectStatement CreateCheck(Aliaser aliaser, DeleteStatement deletion, TableIdentifier target, IDataEntityComplexProperty property)

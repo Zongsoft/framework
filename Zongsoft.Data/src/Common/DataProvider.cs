@@ -18,9 +18,7 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Collections;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 
 using Zongsoft.Configuration;
 using Zongsoft.Data.Common.Expressions;
@@ -89,8 +87,15 @@ public class DataProvider : IDataProvider
 	#region 执行方法
 	public async ValueTask ExecuteAsync(IDataAccessContext context, CancellationToken cancellation)
 	{
-		//激发“Executing”事件
-		await this.OnExecutingAsync(context, cancellation);
+		try
+		{
+			await this.OnExecutingAsync(context, cancellation);
+		}
+		catch(Exception exception)
+		{
+			await AbortAsync(context.Session, exception);
+			throw;
+		}
 
 		try
 		{
@@ -130,9 +135,14 @@ public class DataProvider : IDataProvider
 
 			if(context is IDataMutateContext mutation)
 				mutation.Count = 0;
+			else if(context is DataExecuteContext execution)
+				execution.Result = null;
 
-			//尝试回滚当前数据会话
-			await context.Session.RollbackAsync(CancellationToken.None);
+			// 已接受的独立提交不能再次回滚，也不能让操作级错误处理忽略提交故障。
+			if(!context.Session.InTransaction && context.Session.IsCompletionRequested)
+				throw;
+
+			await RollbackAsync(context.Session, ex);
 
 			//激发“Error”事件
 			var handledException = await this.OnErrorAsync(context, ex, CancellationToken.None);
@@ -145,8 +155,16 @@ public class DataProvider : IDataProvider
 			if(object.ReferenceEquals(ex, handledException))
 				throw;
 
-			throw handledException is DataException ? handledException :
-				  new DataException(Properties.Resources.DataProvider_ExecutionFailed_Message, handledException);
+			// 仅直接传播本次命令由引擎合并的故障，驱动或事件处理器替换的异常仍按原规则包装。
+			if(handledException is DataException || context is DataExecuteContext command && ReferenceEquals(handledException, command.ExecutionFailure?.Error))
+				throw handledException;
+
+			throw new DataException(Properties.Resources.DataProvider_ExecutionFailed_Message, handledException);
+		}
+		finally
+		{
+			if(context is DataExecuteContext execution)
+				execution.ExecutionFailure = null;
 		}
 
 		//激发“Executed”事件
@@ -157,12 +175,19 @@ public class DataProvider : IDataProvider
 	#region 导入方法
 	public async ValueTask ImportAsync(DataImportContext context, CancellationToken cancellation)
 	{
-		//激发“Executing”事件
-		await this.OnExecutingAsync(context, cancellation);
+		try
+		{
+			await this.OnExecutingAsync(context, cancellation);
+		}
+		catch(Exception exception)
+		{
+			await AbortAsync(context.Session, exception);
+			throw;
+		}
 
 		try
 		{
-			await context.Source.Driver.Importer.ImportAsync(context, cancellation);
+			await context.Session.ImportAsync(context, importer: null, cancellation);
 
 			//尝试提交当前数据会话
 			await context.Session.CommitAsync(cancellation);
@@ -171,8 +196,11 @@ public class DataProvider : IDataProvider
 		{
 			context.Count = 0;
 
-			//尝试回滚当前数据会话
-			await context.Session.RollbackAsync(CancellationToken.None);
+			// 已接受的独立提交不能再次回滚，也不能让操作级错误处理忽略提交故障。
+			if(!context.Session.InTransaction && context.Session.IsCompletionRequested)
+				throw;
+
+			await RollbackAsync(context.Session, ex);
 
 			//激发“Error”事件
 			var handledException = await this.OnErrorAsync(context, ex, CancellationToken.None);
@@ -186,7 +214,7 @@ public class DataProvider : IDataProvider
 				throw;
 
 			throw handledException is DataException ? handledException :
-				  new DataException(Properties.Resources.DataProvider_ExecutionFailed_Message, handledException);
+				new DataException(Properties.Resources.DataProvider_ExecutionFailed_Message, handledException);
 		}
 
 		//激发“Executed”事件
@@ -203,11 +231,7 @@ public class DataProvider : IDataProvider
 
 			try
 			{
-				await foreach(var batch in GetBatchesAsync(data, cancellation).ConfigureAwait(false))
-				{
-					mutation.Data = batch;
-					await this.ExecuteStatementsAsync(context, cancellation);
-				}
+				await this.ExecuteBatchesAsync(mutation, cancellation).ConfigureAwait(false);
 			}
 			finally
 			{
@@ -223,7 +247,19 @@ public class DataProvider : IDataProvider
 	protected virtual async ValueTask<Exception> OnErrorAsync(IDataAccessContext context, Exception exception, CancellationToken cancellation)
 	{
 		//通知数据驱动器发生了一个异常
-		exception = await context.Source.Driver.OnErrorAsync(context, exception, cancellation);
+		if(context is DataExecuteContext execution)
+			exception = await MapExecutionErrorAsync(execution, exception, cancellation);
+		else
+		{
+			try
+			{
+				exception = await context.Source.Driver.OnErrorAsync(context, exception, cancellation);
+			}
+			catch(Exception mapping) when(!ReferenceEquals(mapping, exception))
+			{
+				throw new AggregateException(exception, mapping);
+			}
+		}
 
 		//如果驱动器已经处理了异常则返回空
 		if(exception == null)
@@ -236,8 +272,20 @@ public class DataProvider : IDataProvider
 			//构建错误事件参数对象
 			var args = new DataAccessErrorEventArgs(context, exception);
 
-			//激发“Error”事件
-			await this.RaiseAsync(error, args, cancellation);
+			try
+			{
+				await this.RaiseAsync(error, args, cancellation);
+			}
+			catch(Exception notification) when(!ReferenceEquals(notification, exception))
+			{
+				// 处理器可能重抛本次命令已合并的执行或清理异常。保留原组，不展开第三方聚合。
+				if(context is DataExecuteContext command && command.ExecutionFailure?.Match(exception)?.Group is { } group &&
+					group.InnerExceptions.Contains(notification, ReferenceEqualityComparer.Instance))
+					System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(group);
+
+				// 保留通知前的驱动转换结果及其清理故障，通知异常独立列在后面。
+				throw new AggregateException(exception, notification);
+			}
 
 			//如果异常处理已经完成则返回空，否则返回处理后的异常
 			return args.ExceptionHandled ? null : args.Exception;
@@ -251,38 +299,137 @@ public class DataProvider : IDataProvider
 	#endregion
 
 	#region 私有方法
-	private static async IAsyncEnumerable<IList> GetBatchesAsync(object data, [EnumeratorCancellation] CancellationToken cancellation)
+	private static async ValueTask<Exception> MapExecutionErrorAsync(DataExecuteContext context, Exception exception, CancellationToken cancellation)
+	{
+		// 独立会话回滚后驱动才能另取连接查询元数据。仅拆开本次命令在释放资源时合并的故障。
+		var failure = context.ExecutionFailure?.Match(exception);
+
+		if(exception is OperationCanceledException || failure is { Original: null })
+			return exception;
+
+		var group = failure?.Group;
+		var cause = failure?.Original ?? exception;
+
+		try
+		{
+			var mapped = await context.Source.Driver.OnErrorAsync(context, cause, cancellation);
+			if(group == null)
+				return mapped;
+
+			if(mapped == null || group.InnerExceptions.Contains(mapped, ReferenceEqualityComparer.Instance))
+				return group;
+
+			var errors = group.InnerExceptions.ToArray();
+			var index = Array.FindIndex(errors, error => ReferenceEquals(error, cause));
+			if(index < 0)
+				return group;
+
+			errors[index] = mapped;
+			group = new AggregateException(errors);
+		}
+		catch(Exception mapping)
+		{
+			if(ReferenceEquals(mapping, cause) || group?.InnerExceptions.Contains(mapping, ReferenceEqualityComparer.Instance) == true)
+				return exception;
+
+			group = group == null ? new AggregateException(cause, mapping) : new AggregateException(group.InnerExceptions.Append(mapping));
+		}
+
+		context.ExecutionFailure = new(group, null);
+		return group;
+	}
+
+	// 在原调用流中调用前置方法，仅共享失败清理。前置故障不进入操作级错误转换。
+	private static ValueTask AbortAsync(DataSession session, Exception cause) =>
+		session.InTransaction || session.IsCompletionRequested ? ValueTask.CompletedTask : RollbackAsync(session, cause);
+
+	private static async ValueTask RollbackAsync(DataSession session, Exception cause)
+	{
+		try
+		{
+			await session.RollbackAsync(CancellationToken.None);
+		}
+		catch(Exception error) when(!ReferenceEquals(error, cause))
+		{
+			//保留原始操作故障及独立的回滚故障。
+			throw new AggregateException(cause, error);
+		}
+	}
+
+	private async ValueTask ExecuteBatchesAsync(IDataMutateContext context, CancellationToken cancellation)
 	{
 		const int CAPACITY = 256;
 
-		var batch = Utility.CreateList(data);
+		var batch = Utility.CreateList(context.Data);
+		var input = Utility.EnumerateAsync(context.Data).GetAsyncEnumerator(cancellation);
 
-		await foreach(var item in Utility.EnumerateAsync(data).WithCancellation(cancellation).ConfigureAwait(false))
+		try
 		{
-			cancellation.ThrowIfCancellationRequested();
+			while(await input.MoveNextAsync().ConfigureAwait(false))
+			{
+				cancellation.ThrowIfCancellationRequested();
+				batch.Add(input.Current);
+				if(batch.Count < CAPACITY)
+					continue;
 
-			batch.Add(item);
-			if(batch.Count < CAPACITY)
-				continue;
-
-			yield return batch;
-			batch = Utility.CreateList(batch);
+				context.Data = batch;
+				await this.ExecuteStatementsAsync(context, cancellation).ConfigureAwait(false);
+				batch = Utility.CreateList(batch);
+			}
+		}
+		catch(Exception exception)
+		{
+			await DataSession.ReleaseAfterFailureAsync(input, exception).ConfigureAwait(false);
+			throw;
 		}
 
+		await input.DisposeAsync().ConfigureAwait(false);
 		if(batch.Count > 0)
-			yield return batch;
+		{
+			context.Data = batch;
+			await this.ExecuteStatementsAsync(context, cancellation).ConfigureAwait(false);
+		}
 	}
 
 	private async ValueTask ExecuteStatementsAsync(IDataAccessContext context, CancellationToken cancellation)
 	{
-		//根据上下文生成对应执行语句集
-		var statements = context.Source.Driver.Builder.BuildAsync(context, cancellation);
+		IAsyncEnumerator<IStatementBase> statements = null;
+		var executing = false;
 
-		await foreach(var statement in statements.ConfigureAwait(false))
+		try
 		{
-			//由执行器执行语句
-			await DataExecutorUtility.ExecuteAsync(context, statement,
-				ReferenceEquals(_executor, DataExecutor.Instance) ? context.Source.Driver.Executor : _executor, cancellation).ConfigureAwait(false);
+			statements = context.Source.Driver.Builder.BuildAsync(context, cancellation).GetAsyncEnumerator();
+
+			while(await statements.MoveNextAsync().ConfigureAwait(false))
+			{
+				var statement = statements.Current;
+				executing = true;
+				await DataExecutorUtility.ExecuteAsync(context, statement,
+					ReferenceEquals(_executor, DataExecutor.Instance) ? context.Source.Driver.Executor : _executor, cancellation).ConfigureAwait(false);
+				executing = false;
+			}
+		}
+		catch(Exception exception)
+		{
+			// 迭代器的 finally 也可能在最后一次 MoveNextAsync 中执行。
+			var execution = context as DataExecuteContext;
+			if(!executing && execution != null)
+				execution.ExecutionFailure = new(exception);
+
+			if(statements != null)
+				await DataSession.ReleaseAfterFailureAsync(statements, exception, execution: execution).ConfigureAwait(false);
+
+			throw;
+		}
+
+		try
+		{
+			await statements.DisposeAsync().ConfigureAwait(false);
+		}
+		catch(Exception cleanup) when(context is DataExecuteContext execution)
+		{
+			execution.ExecutionFailure = new(cleanup);
+			throw;
 		}
 	}
 

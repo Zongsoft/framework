@@ -21,7 +21,7 @@ using System.Threading.Tasks;
 namespace Zongsoft.Data.Common;
 
 /// <summary>表示数据导入器的接口。</summary>
-/// <remarks>注意：数据导入即不参与环境事务也不支持数据事务。</remarks>
+/// <remarks>导入是否参与事务取决于驱动和导入选项。使用共享租约时，输入回调不得等待所属会话或根事务终结。</remarks>
 public interface IDataImporter
 {
 	ValueTask ImportAsync(DataImportContext context, CancellationToken cancellation = default);

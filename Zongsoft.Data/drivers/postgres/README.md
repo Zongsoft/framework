@@ -76,9 +76,17 @@ Use the asynchronous methods on `IDataAccess` / `IDataService<T>` and consume qu
 
 Duplicate keys raise `DataConstraintException` (`Code = 23505`), foreign-key conflicts raise `DataConflictException` (`Code = 23503`), and oversized strings raise `DataArgumentException`. The original database exception is retained as `InnerException`. Constraint, table, and column names depend on the information available from the database; the field list may be empty, and the conflicting `Value` is not provided. Other database errors retain their original exception.
 
+### Pre-commit validation
+
+PostgreSQL can roll back a failed transaction when asked to commit it. Use matching versions of `Zongsoft.Data` and the PostgreSQL driver that support pre-commit validation. Complete the transaction through the root transaction or standalone session. Committing the native transaction directly bypasses the check.
+
+The driver executes `SELECT 1` on the same connection and transaction before commit. This adds one database round trip per transaction, even when it contains multiple writes. Rollbacks and sessions without a database transaction skip the check.
+
+Catching a statement error or handling the `Error` event can leave the transaction in a failed state. In that case a commit raises `PostgresException` (SQLSTATE `25P02`) and the session attempts a rollback. The session reports `Aborted` after a confirmed rollback or `Undetermined` if rollback fails. After successfully rolling back to a savepoint created before the error, you can commit the remaining writes.
+
 ## Compatibility and Testing
 
-The host must provide `Zongsoft.Core` 8.7.0 or later and load `Zongsoft.Data` 8.2.0 or later.
+The host must provide `Zongsoft.Core` 8.8.0 or later and load `Zongsoft.Data` 8.3.0 or later.
 
 Database behavior is not completely portable. Verify identifier casing, null and comparison rules, date/time precision, generated values, transaction semantics, and bulk-import constraints on the same server/provider versions used in production. Repository tests require an explicitly configured disposable database and are not ordinary offline unit tests.
 

@@ -46,14 +46,26 @@ public class StatementBinder : IStatementBinder
 				{
 					var index = 0;
 					var sequences = GetSequenceFields(statement);
+					var input = items.GetEnumerator();
 
-					foreach(var item in items)
+					try
 					{
-						if(sequences != null)
-							await SetSequenceValueAsync(context, sequences, item, cancellation);
+						while(input.MoveNext())
+						{
+							var item = input.Current;
+							if(sequences != null)
+								await SetSequenceValueAsync(context, sequences, item, cancellation);
 
-						await BindParametersAsync(context, command, item, lines[index++].OfType<ParameterExpression>(), cancellation).ConfigureAwait(false);
+							await BindParametersAsync(context, command, item, lines[index++].OfType<ParameterExpression>(), cancellation).ConfigureAwait(false);
+						}
 					}
+					catch(Exception exception)
+					{
+						DataSession.ReleaseInputAfterFailure(input, exception);
+						throw;
+					}
+
+					(input as IDisposable)?.Dispose();
 				}
 			}
 			else

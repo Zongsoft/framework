@@ -6,6 +6,20 @@ namespace Zongsoft.Data.Tests;
 public class DataServiceMutabilityTest
 {
 	[Fact]
+	public void InitializersHonorExplicitFalseAndInferredUpsert()
+	{
+		var writable = new DataServiceMutability { Insertable = true, Updatable = true, Deletable = true };
+		Assert.True(writable.Upsertable);
+		Assert.False((writable with { Upsertable = false }).Upsertable);
+
+		var readOnly = writable with { Insertable = false, Updatable = false, Deletable = false };
+		Assert.Equal(DataServiceMutability.None, readOnly);
+		Assert.False(readOnly.Upsertable);
+		Assert.True((readOnly with { Upsertable = true }).Upsertable);
+		Assert.False((DataServiceMutability.All with { Upsertable = false }).Upsertable);
+	}
+
+	[Fact]
 	public void TestParse()
 	{
 		var succeed = DataServiceMutability.TryParse("  \t", out var result);

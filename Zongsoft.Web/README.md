@@ -31,6 +31,8 @@ See the [ASP.NET Core MVC overview](https://learn.microsoft.com/aspnet/core/mvc/
 dotnet add package Zongsoft.Web
 ```
 
+`Zongsoft.Web` 8.3.0 requires `Zongsoft.Core` 8.8.0 or later. Bulk deletion calls the transaction completion API. Update the Web and Core assemblies loaded by the host together. Plugin-based web hosts also require `Zongsoft.Plugins.Web` 8.2.0 or later.
+
 ## Real Controller: Discussions Forums
 
 [ForumController](../../discussions/api/Controllers/ForumController.cs) exposes the forum domain service over HTTP. This excerpt contains its declaration and moderator-query action, not invented models or the complete source file:
@@ -41,9 +43,9 @@ public class ForumController : ServiceController<Forum, ForumService>
 {
 	[ActionName("Moderators")]
 	[HttpGet("{id}/[action]")]
-	public IEnumerable<UserProfile> GetModerators(ushort id)
+	public IAsyncEnumerable<UserProfile> GetModerators(ushort id, CancellationToken cancellation = default)
 	{
-		return this.DataService.GetModerators(id, this.Request.Headers.GetDataSchema());
+		return this.DataService.GetModeratorsAsync(id, this.Request.Headers.GetDataSchema(), cancellation);
 	}
 }
 ```
@@ -56,7 +58,7 @@ Deploy the complete domain and Web plugins and configure data, security and site
 
 ## HTTP Conventions
 
-Standard service write actions support explicit model-validation ownership (Zongsoft.Core 8.5.0 or later). When the service validator implements both `IDataServiceValidator` and `Zongsoft.Data.IModelValidator`, the service validates model rules after preparing the write; otherwise MVC validates the model. Partial writes can use `ModelValidatorContext.Members` to explicitly select the members to validate. JSON syntax, conversion, and required-body binding errors remain effective. Derived controllers can use `TryValidateModel(model, out result)` or await `TryValidateModelAsync(model, cancellation)`, which returns `(IsValid, Result)`. The awaitable helper completes synchronously by default; asynchronous model rules execute during the service write. A successful helper result permits the service call and does not mean deferred rules have already run. These helpers do not suppress validation before an action; standard service write actions already configure their body parameters for deferred validation.
+Standard service write actions support explicit model-validation ownership (Zongsoft.Core 8.8.0 or later). When the service validator implements both `IDataServiceValidator` and `Zongsoft.Data.IModelValidator`, the service validates model rules after preparing the write; otherwise MVC validates the model. Partial writes can use `ModelValidatorContext.Members` to explicitly select the members to validate. JSON syntax, conversion, and required-body binding errors remain effective. Derived controllers can use `TryValidateModel(model, out result)` or await `TryValidateModelAsync(model, cancellation)`, which returns `(IsValid, Result)`. The awaitable helper completes synchronously by default; asynchronous model rules execute during the service write. A successful helper result permits the service call and does not mean deferred rules have already run. These helpers do not suppress validation before an action; standard service write actions already configure their body parameters for deferred validation.
 
 An ordinary `ControllerBase` controller can call the `WebUtility` extensions `this.TryValidateModel(model, service, out result)` or `this.TryValidateModelAsync(model, service, cancellation)`, passing the `IDataService` that performs the write. A null service or a validator that does not implement `Zongsoft.Data.IModelValidator` uses MVC validation. Invalid input uses `ApiBehaviorOptions.InvalidModelStateResponseFactory`, or returns 422 when the automatic model-state filter is suppressed.
 

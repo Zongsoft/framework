@@ -12,6 +12,7 @@ The ecosystem of pluggable applications is a big strength of _**Z**ongsoft_, hel
 
 > 💡 After cloning this project's source code, you need to use the `git submodule update` command to update the [submodules](.gitmodules).
 
+> - When upgrading to Core 8.8.0, rebuild callers against the [transaction contract](Zongsoft.Core/README.md#transactions) and check the matching [data engine and driver versions](Zongsoft.Data/README.md) and [Web host dependencies](Zongsoft.Plugins.Web/README.md).
 > - 🛠️ Contributors can use the [code analysis checks](#code-analysis) to verify coding style and build diagnostics.
 > - 📦 Maintainers should read the [NuGet publishing guide](PUBLISHING.md) before releasing packages.
 

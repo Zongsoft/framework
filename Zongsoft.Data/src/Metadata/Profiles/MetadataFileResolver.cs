@@ -222,16 +222,16 @@ public class MetadataFileResolver
 					break;
 				case XML_PROPERTY_ELEMENT:
 					var property = new DataEntitySimplexProperty(entity,
-					                   reader.GetAttribute(XML_NAME_ATTRIBUTE),
-					                   DataType.Get(GetAttributeValue<string>(reader, XML_TYPE_ATTRIBUTE)),
-					                   GetAttributeValue(reader, XML_IMMUTABLE_ATTRIBUTE, false))
+						reader.GetAttribute(XML_NAME_ATTRIBUTE),
+						DataType.Get(GetAttributeValue<string>(reader, XML_TYPE_ATTRIBUTE)),
+						nullable: GetAttributeValue(reader, XML_NULLABLE_ATTRIBUTE, true),
+						immutable: GetAttributeValue(reader, XML_IMMUTABLE_ATTRIBUTE, false))
 					{
 						Hint = GetAttributeValue<string>(reader, XML_HINT_ATTRIBUTE),
 						Alias = GetAttributeValue<string>(reader, XML_ALIAS_ATTRIBUTE) ?? GetAttributeValue<string>(reader, XML_FIELD_ATTRIBUTE),
 						Length = GetAttributeValue<int>(reader, XML_LENGTH_ATTRIBUTE),
 						Precision = GetAttributeValue<byte>(reader, XML_PRECISION_ATTRIBUTE),
 						Scale = GetAttributeValue<byte>(reader, XML_SCALE_ATTRIBUTE),
-						Nullable = GetAttributeValue(reader, XML_NULLABLE_ATTRIBUTE, true),
 						Sortable = GetAttributeValue(reader, XML_SORTABLE_ATTRIBUTE, false),
 					};
 

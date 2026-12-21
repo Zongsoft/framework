@@ -17,7 +17,16 @@
 
 它的核心思路很简单：用声明式写法描述要访问的数据形状和实体关系，由数据引擎生成 SQL。这样，大多数查询、写入和导航访问都不需要手写 SQL 或类 SQL 字符串。
 
-运行数据引擎需要 `Zongsoft.Core` 8.7.0 或更高版本。
+`Zongsoft.Data` 8.3.0 需要 `Zongsoft.Core` 8.8.0 或更高版本及配套的数据库驱动。宿主加载的 Core 程序集须提供 `IDataExecuteOptions.Strict`，且事务的 `CommitAsync` 和 `RollbackAsync` 须返回 `Task<TransactionCompletion>`。调用这些方法的应用和插件应使用配套的 Core 重新编译。
+
+与 Data 8.3.0 配套的驱动版本如下。按实际使用的数据库选用驱动。宿主与插件应加载同一份 Core 和 Data，混用旧程序集可能在批量写入或提交时触发类型加载或方法缺失错误。
+
+| 驱动包 | 版本 | 驱动包 | 版本 |
+| --- | --- | --- | --- |
+| `Zongsoft.Data.SQLite` | 4.2.0 | `Zongsoft.Data.DuckDB` | 1.2.0 |
+| `Zongsoft.Data.MySql` | 8.2.0 | `Zongsoft.Data.MsSql` | 8.2.0 |
+| `Zongsoft.Data.PostgreSql` | 2.2.0 | `Zongsoft.Data.ClickHouse` | 3.2.0 |
+| `Zongsoft.Data.Influx` | 1.2.0 | `Zongsoft.Data.TDengine` | 3.2.0 |
 
 <a name="feature"></a>
 ## 特性
@@ -73,9 +82,11 @@ var canDeleteMultiple = source.Features.Get<IMultitableFeature>()?.CanDelete ?? 
 
 `Get<TFeature>()` 按注册的精确类型查找，本地未注册时查询父集合。数据源注册覆盖对应驱动的实例；`Set<TFeature>(null)` 移除本地覆盖。实例可能被并发共享，不应保存单次操作状态。集合应在操作开始前配置，且不负责释放特性实例。
 
+提交前检查由驱动负责。`DataSession` 只使用驱动登记的 `IValidator<DbTransaction>`。数据源使用独立的特性集合或登记同类型的实例，都不会替代驱动的检查。
+
 事务行为由 `ITransactionFeature.Suppressed` 声明，默认实现 `TransactionFeature(bool suppressed = false)` 保存不可变属性，`Instance` 是默认不抑制事务的共享实例。注册 `new TransactionFeature(suppressed: true)` 可禁用事务；未注册或 `Suppressed` 为 `false` 时保持默认事务行为。数据源可通过注册默认实例覆盖父集合中的事务抑制声明。
 
-`IConnectionSharingFeature.CanShare(IDataSource)` 判断当前数据源是否允许多个活动读取器共享同一连接。默认实现 `ConnectionSharingFeature` 返回 `false`，可注册其共享实例 `Instance` 禁用数据源的连接共享，也可继承该类重写 `CanShare` 提供共享能力。未注册或返回 `false` 时，已有活动读取器期间的新读取器使用独立连接。特性可从驱动继承，也可由数据源覆盖；SQL Server 驱动根据当前数据源的连接配置提供这项能力。
+`IConnectionSharingFeature.CanShare(IDataSource)` 判断当前数据源是否允许多个活动读取器共享同一连接。默认实现 `ConnectionSharingFeature` 返回 `false`，可注册其共享实例 `Instance` 禁用数据源的连接共享，也可继承该类重写 `CanShare` 提供共享能力。未注册或返回 `false` 时，已有活动读取器期间的并发查询可使用独立连接。事务写入不能切换到独立连接。若写入需要打开读取器（例如带返回值的写入或声明可写且返回结果集的命名命令），此时会在执行前抛出 `DataException`。标量和非查询命令仍使用原连接，能否执行取决于提供程序。请先结束读取，再发起写入。特性可从驱动继承，也可由数据源覆盖；SQL Server 驱动根据当前数据源的连接配置提供这项能力。
 
 `FeatureCollection` 的 `Count` 和枚举只包含本地注册；枚举项为契约类型与实例的键值对。注册、替换和移除统一使用 `Set<TFeature>`。
 
@@ -321,7 +332,7 @@ Department.Manager.FullName,
 常用映射元素如下：
 
 - `entity` 定义实体到数据表的映射。`table` 是物理表名（省略时默认使用 `命名空间_实体名`，命名空间为空则使用实体名，也支持 `alias` 作为表名的别名写法）；`inherits` 指向父实体；`driver` 将实体限定到指定数据驱动；`immutable="true"` 表示除新增外不允许变更。
-- `property` 定义简单属性到字段的映射。常用属性包括 `type`、`field`、`nullable`、`length`、`precision`、`scale`、`default`、`sequence`、`sortable`、`immutable`。
+- `property` 定义简单属性到字段的映射。常用属性包括 `type`、`field`、`nullable`、`length`、`precision`、`scale`、`default`、`sequence`、`sortable`、`immutable`。 `nullable` 默认是 `true`，`immutable` 默认是 `false`。设置 `immutable="true"` 后，新增和增改的插入分支可以写入该列，普通更新和增改的更新分支会忽略调用方提供的该列值。
 - `sequence="*"` 表示使用数据库内置自增或序列；`sequence="#"` 表示使用 Zongsoft 默认外部序号器；`sequence="#Name"` 表示指定名称的外部序号器；`sequence="#Name@seed/interval"` 可同时指定序号器的种子值与递增量；`sequence="#(ParentId)"` 表示按指定引用属性分组的外部序号器；`sequence="Entity:Property"` 表示引用另一实体属性的序号器。
 - `complexProperty` 定义导航属性。`port` 指向目标实体，也可以指向目标实体的导航属性，譬如 `ForumUser:User`。`multiplicity` 支持 `?`（一对零或一，默认）、`!`（一对一）、`*`（一对多）；`link` 定义外键属性与当前实体的关联（`anchor` 指定本体实体侧的锚点，省略时与 `port` 同名）；`constraints` 可添加固定的导航过滤条件（`actor` 省略时按多重性推断：一对多默认为 `Foreign`，其余为 `Principal`）。
 - `command` 定义命名 SQL 命令或存储过程，可通过 `ExecuteAsync`、`ExecuteAsync<T>`、`ExecuteScalarAsync` 调用。`type` 支持 `text`（默认）与 `procedure`；`mutability` 用来声明命令对数据的读写特性，它不只是描述性元数据，也是配置读写分离后数据源选择器的路由依据：`none` 选择可读数据源，`delete`、`insert`、`update`、`upsert` 选择可写数据源。选择器不会通过分析 SQL 文本来推断读写特性。加载器对枚举值的解析不区分大小写，但为通过 XSD 校验，建议统一使用小写。
@@ -332,7 +343,7 @@ Department.Manager.FullName,
 
 命名命令默认根据实参推断类型。传入 `new DataExecuteOptions { Strict = true }` 可按映射声明的名称、方向和类型绑定参数。`IDataExecuteOptions.Strict` 独立于 `Parameters` 中的自定义参数。
 
-严格绑定时，参数名忽略大小写。未知参数、重复名称、方向不匹配或超过声明长度的值都会导致调用失败。省略输入时使用映射声明的 `value`，没有默认值则调用失败。显式传入 `null` 或 `DBNull.Value` 会绑定数据库空值。输出参数和返回值按声明顺序保留。
+严格绑定时，参数名忽略大小写。未知参数、重复名称、方向不匹配或超过声明长度的值都会导致调用失败。省略输入时使用映射声明的 `value`，没有默认值则调用失败。显式传入 `null` 或 `DBNull.Value` 会绑定数据库空值。输出参数和返回值按声明顺序保留。传入 `Parameter[]` 时，严格绑定会复用该数组。命令执行、结果枚举和输出参数回填全部结束前，请勿替换数组元素或修改参数。
 
 [Zongsoft.Data.xsd](Zongsoft.Data.xsd) 定义映射 XML 格式。存储过程使用 `type="procedure"`，并将 alias 指向已有过程；输出参数声明对应方向，通过传入的 `Parameter` 对象返回。完整消费查询，或结束枚举并等待枚举器释放后，再读取输出参数。
 
@@ -804,7 +815,23 @@ return Condition.Exists("Forum.Users",
 <a name="usage-execute"></a>
 ### 执行操作
 
-`ExecuteAsync` 用于执行映射文件中定义的命名 `command`。适合 SQL 语句、存储过程，以及无法自然归入某个实体 CRUD 操作的命令。声明的 `mutability` 是数据源选择器进行读写路由的依据：`mutability="none"` 选择可读数据源，`insert`、`update`、`delete`、`upsert` 选择可写数据源；选择器不会检查 SQL 脚本来判断读写特性。未声明 `mutability` 的命令会被视为可写命令 _（按 `Delete|Insert|Update` 处理）_，如无必要不必显式声明。
+`ExecuteAsync` 用于执行映射文件中定义的命名 `command`。适合 SQL 语句、存储过程，以及无法自然归入某个实体 CRUD 操作的命令。声明的 `mutability` 是数据源选择器进行读写路由的依据：`mutability="none"` 选择可读数据源，`insert`、`update`、`delete`、`upsert` 选择可写数据源；选择器不会检查 SQL 脚本来判断读写特性。未声明 `mutability` 的命令会被视为可写命令 _（按 `Delete|Insert|Update` 处理）_。通过代码调用 `Mapping.Commands.Add(name)` 时默认为 `None`，写入命令须指定相应的 `DataCommandMutability`。
+
+通过 `Mapping.Commands.Script(driver, mutability, script)` 注册匿名命令时，相同驱动和脚本按 `mutability` 分别缓存。省略该参数默认为只读，写入脚本须显式声明可变性。请使用返回命令的 `QualifiedName` 调用。
+
+省略参数声明或传入空集合可取回已登记的命令。传入非空声明时，参数的数量、顺序、名称、类型、长度、方向、别名和默认值必须一致。SQL 占位符按原样比较。有别名时，别名区分大小写，逻辑名称忽略大小写。无别名时，声明名就是占位符，须与首次登记的拼写一致。执行时仍按逻辑名称忽略大小写匹配实参。`DateTime` 默认值的刻度和 `Kind` 必须相同，`DateTimeOffset` 还要求偏移量相同。`Single` 和 `Double` 按位比较，`Decimal` 的数值、小数位数和符号必须相同。其他默认值按 `object.Equals` 比较。如果两个相等对象转换为数据库参数后有不同表示，请通过执行参数传值。声明集合中含有 `null` 元素时抛出 `ArgumentException`。
+
+输入绑定和输出回填都使用声明的逻辑名称。声明名或别名为 `?` 时，框架按匿名占位符的出现顺序生成 `p1`、`p2` 等参数名。例如，声明名为 `Amount`、别名为 `?` 的首个匿名参数，在 SQLite 脚本中写作 `@p1`，调用时使用 `Amount`。同一命令内的实际参数名必须在忽略大小写后仍唯一，包括自动生成的名称。即使数据库区分大小写，也不能同时使用 `@A` 和 `@a`。自定义语句构建器预置的参数由构建器提供值，未声明的实参不能覆盖这些参数。
+
+如果声明冲突、命令类型不再是 `Text`、脚本或可变性发生变化，`Script` 会抛出 `InvalidOperationException`。遍历参数和释放枚举器同时失败时，`AggregateException` 按发生顺序保留两项不同的异常。两处抛出同一异常实例时只传播一次。登记或执行期间请勿修改共享命令的元数据。每次调用所需的不同值请通过执行参数传入。
+
+`ExecuteAsync<T>` 在开始枚举时执行命令。每次重新枚举都会重新执行。可写命令只缓存并返回首个结果集，提交前会读完后续结果集、回填输出参数并释放命令。后置回调和调用方共享首个结果集的缓存。`T` 为 `object` 或 `dynamic` 时，默认返回每行首列的原值，数据库空值为 `DBNull.Value`。大结果集的只读命令应声明 `mutability="none"`，以便流式读取。
+
+后续语句执行或读取失败会使整个可写命令失败。在启用数据库事务的独立会话中，框架会请求回滚。使用环境事务时，调用方应在失败或取消后显式回滚根事务。独立会话提交后，停止枚举或取消读取缓存不会撤销写入。
+
+如果前置或后置回调提供自定义异步结果，`ExecuteAsync<T>` 会在枚举结束或提前退出时等待枚举器释放。读取与释放分别失败时，`AggregateException` 依次保留读取异常和释放异常，读取被取消时也遵循此规则。
+
+直接构造 `DataExecuteContext` 时，非查询使用 `isScalar: false` 和 `resultType: null`。非标量命令指定 `typeof(object)` 表示返回结果集。
 
 Discussions 当前采用实体操作，并未部署论坛统计命令；映射中不存在 `Forum.GetStatistics` 或 `Forum.RefreshStatistics`，不能直接调用这些名称。
 
@@ -930,6 +957,8 @@ await this.DataAccess.InsertAsync(forum, "*, Users{*}");
 
 <a name="usage-import"></a>
 ### 导入操作
+
+调用 `DataServiceBase<TModel>.ImportAsync` 时，只要输入流不是 `null`，服务就会先检查 `CanImport`。该属性默认取 `CanInsert`，派生服务可以单独重写。禁用导入时抛出 `InvalidOperationException`，允许导入时仍需通过授权。
 
 `ImportAsync` 用于批量导入数据。调用时传入目标实体名、数据集合，以及需要导入的成员列表。
 
@@ -1162,6 +1191,56 @@ await transaction.CommitAsync(cancellation);
 ```
 
 `accessor` 为 IDataAccess，订单和明细由调用方提供。未提交时释放事务会回滚；事务不能回滚文件或对象存储写入。普通应用调用应保留授权与校验器。
+
+提交或回滚前先结束读取并归还共享租约。使用 `await using` 管理事务范围，显式等待 `CommitAsync()` 或 `RollbackAsync()`。提交决议接受后不可取消。退出未终结的作用域会自动回滚，隐式回滚失败由框架记录，不覆盖业务异常。需要确认回滚成功时请显式回滚。
+
+会话终结等待共享连接上的活动结束。活动包括排队、打开连接、启动数据库事务以及使用租约。等待 30 秒后仍有活动时，框架向 `Zongsoft.Data.Transactions` 记录一次警告并继续等待。警告本身不能证明租约泄漏。归还最后一个共享租约会等待会话终结，终结仍在接受决议的调用环境中执行。
+
+环境事务统一终结已登记的会话。会话的操作级提交和回滚不决定环境事务的结果。提前处置会话可能使其先回滚，此时根提交抛出 `TransactionException`。仅有一个已确认回滚的参与者时根状态为 `Aborted`。已确认部分提交、部分回滚时为 `Partial`。无法确认整体结果时为 `Undetermined`。嵌套回滚使根事务只能回滚，根提交会在完成回滚后抛错。成功后请求相反决议也会抛错，不再执行数据库操作。子事务尚未终结时，父事务提交会抛出 `InvalidOperationException`，稍后可重试。子事务终结后须先退出该范围，才能在父事务中继续访问数据。没有实际数据库事务的会话发生决议冲突，仍由显式操作报告，但不会改变已确认的数据库事务状态。
+
+`DataSession.IsCompletionRequested` 表示已接受会话决议，`IsCompleted` 表示会话终结结果已形成。`DataSession.Completion` 保存实际决议、数据库状态和故障。没有创建数据库事务时状态为空。查看 `transaction.Context.Completion` 可取得[完整事务结果](../Zongsoft.Core/README.zh-Hans.md#事务)。资源清理或 `Completed` 回调失败不改变已确认的提交或回滚，也不会让成功操作抛错。框架通过 `Zongsoft.Data.Transactions` 日志来源报告未传播的故障。故障报告、等待警告和 `Trace` 兜底报告都在环境事务之外执行。提前处置会话时，回滚回调保留同一根事务下的当前范围，不能借此跳过已关闭的子事务或恢复被抑制的环境事务。
+
+通过数据访问器或直接调用内置导入器时，使用共享连接的输入回调不得等待所属会话的处置、根事务的终结或未决的事务条件，否则抛出 `InvalidOperationException`。支持事务的内置驱动在发现导入成员前确定本次操作的 `TransactionSuppressed` 和 `ConstraintIgnored`。回调修改原始选项不会改变本次导入的连接或约束策略。在环境事务中启用 `TransactionSuppressed` 时，导入使用独立连接。
+
+**数据引擎和驱动必须配套升级。** 不支持将依赖可变导入选项或直接借用会话连接的旧驱动与当前引擎混用。自定义上下文重写 `GetFeature<TFeature>()` 时，应将未处理的请求转交给 `base.GetFeature<TFeature>()`。
+
+自定义导入器通过 `context.GetFeature<DataImportOptions>()` 获取本次导入的事务与约束设置，附加参数仍从 `context.Options.Parameters` 读取。需要会话租约时，使用当前上下文提供的工厂，按本次设置借用连接。
+
+```csharp
+var options = context.GetFeature<DataImportOptions>() ?? throw new InvalidOperationException();
+var acquire = context.GetFeature<Func<bool, CancellationToken, ValueTask<DataSession.ConnectionLease>>>() ?? throw new InvalidOperationException();
+await using var lease = await acquire(options.TransactionSuppressed, cancellation);
+```
+
+每次导入使用自己的上下文。导入期间请勿更改事务和约束选项，也不要将工厂或租约用于其他操作。内置导入器缺少必要特性时会在写入前抛出 `InvalidOperationException`。同一导入请求切换共享连接和独立连接时抛出 `ArgumentException`。
+
+导入失败或取消后，`DataImportContext.Count` 为零，直接调用内置导入器也遵循此约定。该计数表示本次操作的结果，独立连接上已经写入的批次是否保留取决于驱动的事务行为。
+
+使用 SQL Server、PostgreSQL、ClickHouse 或 DuckDB 导入时，如果读取或处理记录失败，随后释放输入枚举器又失败，可从 `AggregateException.InnerExceptions` 中依次取得操作异常和释放异常。同一异常实例只抛出一次。DuckDB 关闭追加器时如果刷新失败，前面的异常或异常组作为第一项保留，刷新异常排列在后。DuckDB 在每批导入成功后删除该批临时表，同一环境事务内可以连续导入多批数据。若导入失败，应回滚所在事务。
+
+使用共享连接时，请在读取、分页通知（`Paginated`）、写入返回值处理或导入结束后再等待会话或根事务终结。引擎调用 `IReturningFeature` 或直接调用 `ReturningFeature.ExecuteAsync` 时，在特性内等待所属会话处置或根事务终结会抛出 `InvalidOperationException`。禁用数据库事务后，读取器仍可能占用会话，此限制仍然适用。绕过引擎直接调用自行实现的接口时，调用方须避免这类等待。流式枚举提前退出时，请释放枚举器后再等待提交。命令和读取器的释放回调不得再次等待自身释放，否则会抛出 `InvalidOperationException`。驱动根据读取器异常判定事务是否失效时也受此限制。
+
+重写 `DataSession.DisposeAsync(bool)` 时应等待 `base.DisposeAsync(disposing)`。在重写方法中调用并等待同一会话的公开 `DisposeAsync()` 会导致该方法等待自身完成。
+
+对已绑定会话主连接的命令调用 `PrepareAsync` 时，会话会等待准备操作完成再终结。尚未绑定连接的命令按驱动自身的规则准备。调用方负责协调外部连接和独立连接上的操作。
+
+共享读取器执行异步读取时，对它发起另一次读取、`CloseAsync` 或 `DisposeAsync` 会抛出 `InvalidOperationException`。请等待当前读取结束后再试。处置一旦开始，后续处置请求共享同一次释放结果，新的异步读取会抛出 `ObjectDisposedException`。使用独立读取器时，请等待当前读取结束再发起下一次操作或处置。自定义写入处理器必须在返回前等待所有读取完成。引擎只会接管共享会话读取器上尚未结束的读取，并将失败或取消传给写入操作。模拟返回值的特性若通过连接租约直接创建原生读取器，填充回调必须自行等待并观察读取结果。特性须在填充回调退出后释放自己创建的读取器和命令，并保留回调异常及清理故障。重复处置只返回资源清理结果。处理器负责观察收回前已完成的读取及自行发起的其他任务。处理器已经捕获的读取故障不会在收回时再次抛出。若处理器和遗留读取均返回成功，操作仍会因处理器提前退出而抛出 `InvalidOperationException`。
+
+流式查询、命名命令、聚合查询、存在性检查、通用命令和写入后的返回值查询遇到单个故障时直接传播原异常。若执行、读取、释放输入或语句枚举器、释放读取器及其独占连接、提取输出参数或释放命令时发生多个故障，`AggregateException.InnerExceptions` 按发生顺序保留这些异常。跨多个资源范围的清理失败可能产生嵌套的聚合异常。提供程序抛出的聚合异常保留其实例和内部结构，包括从另一次操作重新抛出的聚合异常。提前结束枚举也要释放枚举器。
+
+`DataConnector.ConnectAsync<TResult>` 的连接工厂在返回前一直占用连接器。如果会话有操作正在排队等待同一个连接器，工厂内等待该会话或所属事务终结会导致死锁。请先让工厂完成连接建立，再由外层调用方终结事务。
+
+`DataConnector.Failed` 订阅者保留调用方的环境事务，默认连接故障日志在环境事务之外执行。每次连接失败都按注册顺序等待处理器执行。通知期间，已排队的其他连接请求可以继续执行，因此不同故障的通知可能重叠。处理器可以复用立即可用的连接。只有确认不存在反向依赖时，才可等待其他排队会话终结。两个失败处理器若相互等待对方的会话回滚，会导致死锁。处理器不能等待当前正在打开连接的会话终结，也不能在同一连接器上再次排队。需要重试或回滚时，请在外层捕获原始连接异常后处理。
+
+除 `SelectAsync` 的独立准备阶段外，访问器同步前置委托写入的 `AsyncLocal` 在同一操作的执行和后置回调中可见。`ExecuteAsync<T>` 首次枚举时才启动操作。操作阶段结束后，延迟结果从首行起使用枚举方当前的执行上下文。严格模式下，若枚举参数时处置了访问器，取得提供程序前会抛出 `ObjectDisposedException`。已取得提供程序的操作可以继续。
+
+前置处理短路或失败时，框架会等待尚未终结的独立会话回滚。已发起终结的调用方负责等待其完成。环境会话仍由根事务终结。前置处理和回滚都失败时，`AggregateException` 先保留前置异常，再保留回滚异常。参数枚举、命令执行或读取失败且资源释放也失败时，同样按发生顺序保留异常。在同一读取器的收回和清理过程中，多次观察到同一个异常实例时只报告一次。
+
+SQLite、MySQL 和 PostgreSQL 的重复键错误抛出 `DataConstraintException`，可通过 `Kind` 判断已识别的主键或唯一约束。数据库外键冲突抛出 `DataConflictException`。`Code` 保留错误码（SQLite 使用扩展码），`InnerException` 保留原始异常。约束名、表名或字段可能缺失。锁等待、死锁或序列化错误不属于这两类，不能据此推断事务已回滚或直接重试提交。
+
+执行命令、批量写入或导入时，若驱动转换异常的过程中又抛出其他异常，`AggregateException` 依次保留操作异常和转换异常。同一异常实例只保留一次。
+
+命名命令执行失败时，驱动转换数据库错误，原始异常保留在转换异常中。`IStatementExecutionFeature` 的执行前后回调以及命令构造、结果填充和资源释放抛出的异常保留原样。扩展构建器在命名命令组中加入的通用准备语句也遵循此规则。即使填充器抛出其他连接的数据库异常，当前命令后续结果集的执行错误仍可单独转换。如果回滚本身也失败，框架直接聚合原始操作异常和回滚异常，跳过驱动转换和 `Error` 事件。若命令释放也失败，可从 `AggregateException.InnerExceptions` 中依次取得转换后的执行异常和清理异常。`Error` 处理器可以标记错误已处理或替换异常。若替换为新的 `AggregateException`，调用方收到的 `DataException` 将其保留为 `InnerException`。若处理器另抛异常，框架会先保留通知时的完整错误，再保留处理器异常。重新抛出同一实例不会重复聚合。只读结果集在枚举时打开，打开或读取失败会从枚举操作传出，已读取的行可能只是部分结果。若驱动在关闭读取器时检查剩余结果集，切换结果集时收到的数据库错误也会在枚举结束或提前退出时以转换后的异常传出。此时引擎不会再次触发操作级 `Error` 事件。
 
 <a name="usage-other"></a>
 ### 其他

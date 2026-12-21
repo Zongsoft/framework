@@ -56,10 +56,10 @@ public interface IDataDriver
 
 	#region 方法定义
 	/// <summary>当发生一个错误的通知方法。</summary>
-	/// <param name="context">发生异常的数据访问上下文。</param>
+	/// <param name="context">发生异常的数据访问上下文。事务提交时没有单一操作上下文，此时为空。</param>
 	/// <param name="exception">发生的异常对象。</param>
 	/// <param name="cancellation">指定的异步取消标记。</param>
-	/// <returns>返回的新异常，如果为空则忽略该异常。</returns>
+	/// <returns>返回转换后的异常，返回空可忽略操作异常。提交失败不能忽略，只接受以内层异常保留原错误的 <see cref="DataAccessException"/>。</returns>
 	ValueTask<Exception> OnErrorAsync(IDataAccessContext context, Exception exception, CancellationToken cancellation = default);
 
 	/// <summary>创建一个数据命令对象。</summary>

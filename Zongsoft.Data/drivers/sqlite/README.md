@@ -72,11 +72,19 @@ Specify the database using `Database`, `DataSource`, `Data Source`, or `Filename
 
 Use the asynchronous methods on `IDataAccess` / `IDataService<T>` and consume query results with `await foreach`. Await transaction completion, rollback, and resource disposal. Imports accept in-memory collections and asynchronous sources, and operations propagate cancellation tokens. SQLite executes database operations synchronously underneath these APIs; asynchronous calls do not make its database I/O nonblocking.
 
+Writable named commands with multiple statements consume every result set before commit. `ExecuteAsync<T>` returns only the first result set. `ExecuteScalarAsync` takes its first row and column, returning `null` for an empty first result and `DBNull.Value` for SQL null. Non-generic `ExecuteAsync` returns the cumulative `RecordsAffected` reported by the SQLite provider. For scripts mixing writes with statements such as `CREATE TABLE` or `DROP TABLE`, this count can differ from the number of rows changed. If a later statement or read fails, an independent transactional session requests rollback. SQLite may still execute subsequent statements when disposing the reader after cancellation or a read failure. With an ambient transaction, explicitly roll back the root.
+
 🚨 Never commit production connection strings. Use deployment-time configuration or a secret provider, grant the database identity only the required permissions, and verify destructive mutations against a disposable database first.
+
+SQL placeholders are case-sensitive. Match the placeholder exactly in the parameter declaration or its alias. Callers may pass values by logical name without matching case. To correct a cached anonymous declaration, stop using the command, remove its registration and register it again with the correct spelling.
+
+If one SQL statement uses both `@p1` and `:p1`, specify both full placeholders in the declarations or aliases. The unprefixed name `p1` generated for `?` is ambiguous in SQLite.
+
+If an asynchronous import fails during enumeration or writing and disposing the input enumerator also fails, `AggregateException.InnerExceptions` retains the operation error followed by the disposal error. Primary key, unique and foreign key violations retain their structured exceptions and underlying SQLite errors.
 
 ## Compatibility and Testing
 
-The host must provide `Zongsoft.Core` 8.7.0 or later and load `Zongsoft.Data` 8.2.0 or later.
+The host must provide `Zongsoft.Core` 8.8.0 or later and load `Zongsoft.Data` 8.3.0 or later.
 
 Database behavior is not completely portable. Verify identifier casing, null and comparison rules, date/time precision, generated values, transaction semantics, and bulk-import constraints on the same server/provider versions used in production. Repository tests require an explicitly configured disposable database and are not ordinary offline unit tests.
 

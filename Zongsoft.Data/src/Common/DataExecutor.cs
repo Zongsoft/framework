@@ -15,6 +15,7 @@
  */
 
 using System;
+using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -139,8 +140,24 @@ public class DataExecutor : IDataExecutor
 
 	private static async ValueTask<bool> ExecuteCommandAsync(IDataAccessContext context, IStatementBase statement, CancellationToken cancellation)
 	{
-		await using var command = context.Session.Build(context, statement);
-		return await command.ExecuteNonQueryAsync(cancellation) > 0;
+		var execution = context as DataExecuteContext;
+		DbCommand command = null;
+		bool continued;
+
+		try
+		{
+			command = context.Session.Build(context, statement);
+			continued = await command.ExecuteNonQueryAsync(cancellation).ConfigureAwait(false) > 0;
+		}
+		catch(Exception exception)
+		{
+			// 命名命令组中的通用语句也只转换执行错误，构造失败时尚未取得命令。
+			await DataSession.ReleaseReaderAsync(null, command, exception, execution: execution, executing: command != null).ConfigureAwait(false);
+			throw;
+		}
+
+		await DataSession.ReleaseReaderAsync(null, command, execution: execution).ConfigureAwait(false);
+		return continued;
 	}
 	#endregion
 }

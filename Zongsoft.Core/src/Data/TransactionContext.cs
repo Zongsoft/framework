@@ -20,6 +20,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 
+using Zongsoft.Common;
 using Zongsoft.Data.Transactions;
 
 namespace Zongsoft.Data;
@@ -28,7 +29,7 @@ namespace Zongsoft.Data;
 public sealed partial class TransactionContext
 {
 	#region 公共事件
-	/// <summary>当事务上下文完成时发生。</summary>
+	/// <summary>在事务状态确定后按订阅顺序通知。处理器不得等待自身终结，子事务处理器不得等待根事务条件。</summary>
 	public event Func<object, EventArgs, CancellationToken, ValueTask> Completed;
 	#endregion
 
@@ -37,8 +38,13 @@ public sealed partial class TransactionContext
 	#endregion
 
 	#region 成员字段
-	private TaskCompletionSource _completion;
+	private readonly Scoper _termination = new();
+	private volatile TaskCompletionSource<TransactionCompletion> _completion;
+	private volatile TransactionCompletion _result;
+	private volatile TransactionStatus _status;
 	private volatile int _rollbackOnly;
+	private int _descendants;
+	private bool _exited;
 	private readonly Queue<IEnlistment> _enlistments;
 	#endregion
 
@@ -50,9 +56,11 @@ public sealed partial class TransactionContext
 		this.Root = parent?.Root ?? this;
 		this.Identifier = $"{Guid.NewGuid():N}";
 		this.IsolationLevel = isolationLevel;
-		this.Status = TransactionStatus.Active;
 		this.Parameters = new();
-		_enlistments = new();
+		_status = TransactionStatus.Active;
+
+		// 同一根下的所有范围共用登记队列和终结锁。
+		_enlistments = parent?._enlistments ?? new();
 		this.OnInitialized();
 	}
 	#endregion
@@ -75,13 +83,22 @@ public sealed partial class TransactionContext
 	/// <summary>获取根事务上下文。</summary>
 	public TransactionContext Root { get; }
 
-	/// <summary>获取事务的最终状态。</summary>
-	public TransactionStatus Status { get; private set; }
+	/// <summary>获取当前事务状态。终结结果在 <see cref="Completed" /> 通知前确定。</summary>
+	public TransactionStatus Status => _status;
 
-	/// <summary>获取当前事务是否已经完成。</summary>
-	public bool IsCompleted => this.Status != TransactionStatus.Active;
+	/// <summary>获取完成通知结束后形成的不可变结果，尚未形成时为空。</summary>
+	public TransactionCompletion Completion => _result;
 
-	/// <summary>获取事务范围的共享参数。</summary>
+	/// <summary>获取一个值，指示当前上下文是否已接受终结决议。</summary>
+	public bool IsCompletionRequested => _completion != null;
+
+	/// <summary>获取一个值，指示根事务是否已被标记为只能回滚。</summary>
+	public bool IsRollbackOnly => this.Root._rollbackOnly != 0;
+
+	/// <summary>获取一个值，指示当前事务的 <see cref="Completion" /> 是否已形成。</summary>
+	public bool IsCompleted => _result != null;
+
+	/// <summary>获取当前事务范围的参数集合。</summary>
 	public Collections.Parameters Parameters { get; }
 	#endregion
 
@@ -91,20 +108,53 @@ public sealed partial class TransactionContext
 	#endregion
 
 	#region 公共方法
+	/// <summary>在没有环境事务的异步调用流中执行指定操作，保留其它异步上下文。</summary>
+	/// <remarks>操作可以创建独立事务。操作异常传递给调用方，终结重入保护仍然生效。</remarks>
+	/// <param name="action">要执行的异步操作。</param>
+	/// <returns>等待指定操作结束的任务。</returns>
+	public static async ValueTask SuppressAsync(Func<ValueTask> action)
+	{
+		ArgumentNullException.ThrowIfNull(action);
+		_current.Value = null;
+		await action().ConfigureAwait(false);
+	}
+
 	/// <summary>向根事务登记一个事务处理过程的回调。</summary>
 	/// <param name="enlistment">要登记的非空事务回调。</param>
-	/// <returns>登记成功返回真；事务已开始终结或回调已登记时返回假。</returns>
-	public bool Enlist(IEnlistment enlistment)
+	/// <returns>登记成功返回 <see langword="true" />。指定范围或同根的当前范围已开始终结，或者同一实例已登记时，返回 <see langword="false" />。</returns>
+	public bool Enlist(IEnlistment enlistment) => this.Enlist(enlistment, out _);
+
+	/// <summary>登记事务参与者并取得根事务等待其活动时所需的作用域。</summary>
+	/// <param name="enlistment">要登记的事务参与者。</param>
+	/// <param name="scoper">登记成功时返回根事务共享的作用域，失败时为空。</param>
+	/// <returns>登记成功返回 <see langword="true" />，重复登记或相关范围已关闭时返回 <see langword="false" />。</returns>
+	/// <remarks>在根事务终结必须等待的操作内进入此作用域，可防止操作反向等待根事务。进入作用域不会切换环境事务。</remarks>
+	/// <exception cref="ArgumentNullException"><paramref name="enlistment" /> 为空。</exception>
+	public bool Enlist(IEnlistment enlistment, out Scoper scoper)
 	{
+		scoper = null;
+
 		if(enlistment == null)
 			throw new ArgumentNullException(nameof(enlistment));
 
-		if(object.ReferenceEquals(this, this.Root))
-			return this.EnlistCore(enlistment);
-
-		lock(this.Root._enlistments)
+		lock(_enlistments)
 		{
-			return _completion == null && this.Root.EnlistCore(enlistment);
+			// 显式指定同根的其它范围不能绕过当前范围。两条祖先链与登记在同一把锁内检查。
+			var current = Current;
+
+			if(!this.IsActive() || (current != null && !ReferenceEquals(current, this) && ReferenceEquals(current.Root, this.Root) && !current.IsActive()))
+				return false;
+
+			// 登记锁内不能调用参与者的相等性实现。
+			foreach(var item in _enlistments)
+			{
+				if(ReferenceEquals(item, enlistment))
+					return false;
+			}
+
+			_enlistments.Enqueue(enlistment);
+			scoper = this.Root._termination;
+			return true;
 		}
 	}
 	#endregion
@@ -112,28 +162,40 @@ public sealed partial class TransactionContext
 	#region 内部方法
 	/// <summary>将指定上下文设为当前调用流的环境事务。</summary>
 	/// <param name="context">进入的事务上下文。</param>
-	internal static void Enter(TransactionContext context) => _current.Value = context;
-	/// <summary>退出当前上下文并恢复其父上下文。</summary>
-	/// <param name="context">要退出的事务上下文；非当前上下文时不执行。</param>
-	internal static void Exit(TransactionContext context)
+	internal static void Enter(TransactionContext context)
 	{
-		if(object.ReferenceEquals(_current.Value, context))
-			_current.Value = context.Parent;
+		if(context.Parent != null)
+		{
+			lock(context._enlistments)
+			{
+				if(!context.Parent.IsActive())
+					throw new InvalidOperationException(Properties.Resources.Transaction_Inactive_Message);
+
+				for(var ancestor = context.Parent; ancestor != null; ancestor = ancestor.Parent)
+					ancestor._descendants++;
+			}
+		}
+
+		_current.Value = context;
 	}
 
-	/// <summary>提交事务并等待登记的异步回调全部结束。</summary>
+	/// <summary>提交事务并等待当前范围的完成通知结束。</summary>
 	/// <param name="cancellation">仅在提交决议被接受前响应的取消令牌。</param>
 	/// <returns>事务提交及完成通知结束的任务。</returns>
-	internal Task CommitAsync(CancellationToken cancellation = default) => this.CompleteAsync(EnlistmentPhase.Commit, null, cancellation);
-	/// <summary>回滚事务并等待登记的异步回调全部结束。</summary>
+	internal Task<TransactionCompletion> CommitAsync(CancellationToken cancellation = default) => this.CompleteAsync(Signal.Commit, null, cancellation);
+
+	/// <summary>回滚事务并等待当前范围的完成通知结束。</summary>
 	/// <param name="cancellation">调用方的取消令牌；事务终结不受取消影响。</param>
 	/// <returns>事务回滚及完成通知结束的任务。</returns>
-	internal Task RollbackAsync(CancellationToken cancellation = default) => this.CompleteAsync(EnlistmentPhase.Rollback, null, CancellationToken.None);
+	internal Task<TransactionCompletion> RollbackAsync(CancellationToken cancellation = default) => this.CompleteAsync(Signal.Rollback, null, CancellationToken.None);
+
 	/// <summary>回滚事务，并在终结失败时合并引发回滚的业务异常。</summary>
 	/// <param name="exception">仅在首次接受回滚决议时采用的业务异常。</param>
 	/// <param name="cancellation">调用方的取消令牌；事务终结不受取消影响。</param>
-	/// <returns>事务回滚及完成通知结束的共享任务。</returns>
-	internal Task RollbackAsync(Exception exception, CancellationToken cancellation = default) => this.CompleteAsync(EnlistmentPhase.Rollback, exception, CancellationToken.None);
+	/// <returns>事务回滚及完成通知结束的任务。</returns>
+	internal Task<TransactionCompletion> RollbackAsync(Exception exception, CancellationToken cancellation = default) => this.CompleteAsync(Signal.Rollback, exception, CancellationToken.None);
+
+	internal ValueTask DisposeAsync() => new(this.RequestAsync(Signal.Dispose));
 	#endregion
 
 	#region 重写方法
@@ -151,133 +213,31 @@ public sealed partial class TransactionContext
 	#endregion
 
 	#region 私有方法
-	/// <summary>在事务尚未终结时登记不重复的回调。</summary>
-	/// <param name="enlistment">待登记的事务回调。</param>
-	/// <returns>登记成功返回 <see langword="true"/>，否则返回 <see langword="false"/>。</returns>
-	private bool EnlistCore(IEnlistment enlistment)
+	// 在根登记锁内检查整个范围，避免越过已结束的中间层。
+	private bool IsActive()
 	{
-		lock(this.Root._enlistments)
+		for(var context = this; context != null; context = context.Parent)
 		{
-			if(_completion != null || _enlistments.Contains(enlistment))
+			if(context.IsCompletionRequested)
 				return false;
-
-			_enlistments.Enqueue(enlistment);
-			return true;
 		}
+
+		return true;
 	}
 
-	/// <summary>接受一次终结决议，所有调用方等待同一完成结果。</summary>
-	/// <param name="phase">请求的终结阶段。</param>
-	/// <param name="cause">首次终结失败时需要保留的业务异常。</param>
-	/// <param name="cancellation">只在提交决议被接受前响应的取消令牌。</param>
-	/// <returns>所有登记回调及完成通知结束的共享任务。</returns>
-	private Task CompleteAsync(EnlistmentPhase phase, Exception cause, CancellationToken cancellation = default)
+	private void Exit()
 	{
-		IEnlistment[] enlistments;
-		TaskCompletionSource completion;
+		_exited = true;
 
-		lock(this.Root._enlistments)
-		{
-			if(_completion != null)
-				return _completion.Task;
+		if(!ReferenceEquals(_current.Value, this))
+			return;
 
-			if(cancellation.IsCancellationRequested)
-				return Task.FromCanceled(cancellation);
+		var parent = this.Parent;
 
-			_completion = completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		while(parent != null && parent._exited)
+			parent = parent.Parent;
 
-			if(this.Parent != null)
-			{
-				if(phase is EnlistmentPhase.Abort or EnlistmentPhase.Rollback)
-					this.Root._rollbackOnly = 1;
-
-				enlistments = [];
-			}
-			else
-			{
-				if(phase == EnlistmentPhase.Commit && _rollbackOnly != 0)
-					phase = EnlistmentPhase.Rollback;
-
-				enlistments = [.. _enlistments];
-				_enlistments.Clear();
-			}
-		}
-
-		//先发布共享任务，再调用外部回调；所有失败由该任务传递给等待者
-		_ = this.CompleteAsyncCore(phase, cause, enlistments, completion);
-
-		//返回共享任务给所有等待者，避免重复调用外部回调
-		return completion.Task;
+		_current.Value = parent;
 	}
-
-	private async Task CompleteAsyncCore(EnlistmentPhase phase, Exception cause, IEnlistment[] enlistments, TaskCompletionSource completion)
-	{
-		try
-		{
-			List<Exception> exceptions = null;
-
-			foreach(var enlistment in enlistments)
-			{
-				try
-				{
-					await enlistment.OnEnlistAsync(new EnlistmentContext(this.Transaction, phase), CancellationToken.None).ConfigureAwait(false);
-				}
-				catch(Exception exception)
-				{
-					(exceptions ??= []).Add(exception);
-				}
-			}
-
-			this.Status = exceptions == null ? ToStatus(phase) : TransactionStatus.Undetermined;
-			this.OnFinalized();
-
-			var handlers = this.Completed;
-			if(handlers != null)
-			{
-				foreach(Func<object, EventArgs, CancellationToken, ValueTask> handler in handlers.GetInvocationList())
-				{
-					try
-					{
-						await handler(this, EventArgs.Empty, CancellationToken.None).ConfigureAwait(false);
-					}
-					catch(Exception exception)
-					{
-						(exceptions ??= []).Add(exception);
-					}
-				}
-			}
-
-			if(exceptions == null)
-				completion.TrySetResult();
-			else
-				completion.TrySetException(GetException(cause, exceptions));
-		}
-		catch(Exception exception)
-		{
-			completion.TrySetException(GetException(cause, [exception]));
-		}
-
-		static Exception GetException(Exception cause, List<Exception> exceptions)
-		{
-			if(cause == null)
-				return exceptions.Count == 1 ? exceptions[0] : new AggregateException(exceptions);
-
-			//业务异常只在终结失败时参与聚合，不参与事务状态判定
-			exceptions.RemoveAll(exception => object.ReferenceEquals(exception, cause));
-			exceptions.Insert(0, cause);
-
-			return new AggregateException(exceptions);
-		}
-	}
-
-	/// <summary>将事务终结阶段转换为最终状态。</summary>
-	/// <param name="phase">事务终结阶段。</param>
-	/// <returns>对应的提交、终止或未决状态。</returns>
-	private static TransactionStatus ToStatus(EnlistmentPhase phase) => phase switch
-	{
-		EnlistmentPhase.Abort or EnlistmentPhase.Rollback => TransactionStatus.Aborted,
-		EnlistmentPhase.Commit => TransactionStatus.Committed,
-		_ => TransactionStatus.Undetermined,
-	};
 	#endregion
 }

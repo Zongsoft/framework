@@ -84,21 +84,61 @@ public class DataCommandCollection() : ICollection<IDataCommand>
 		ArgumentException.ThrowIfNullOrEmpty(driver);
 		ArgumentException.ThrowIfNullOrEmpty(script);
 
-		var key = GetKey($"{driver.ToUpperInvariant()}:{script}");
+		// 可变性决定读写路由和结果读取时机，相同脚本的不同声明不能共享命令。
+		var key = GetKey($"{(int)mutability:X}:{driver.Length}:{driver.ToUpperInvariant()}:{script}");
 
-		return _dictionary.GetOrAdd(key, (key, argument) =>
+		IEnumerable<IDataCommandParameter> declarations = parameters;
+
+		if(!_dictionary.TryGetValue(key, out var command))
 		{
-			var command = new DataCommand(null, key, argument.mutability)
-				.Script(argument.driver, argument.script);
+			// 在锁外登记参数。若已有其他调用率先登记，使用候选命令的参数核对，避免再次枚举输入。
+			var candidate = new DataCommand(null, key, mutability).Script(driver, script, parameters);
+			command = _dictionary.GetOrAdd(key, candidate);
 
-			if(argument.parameters != null)
-			{
-				foreach(var parameter in argument.parameters)
-					command.Parameters.Add(parameter);
-			}
+			if(ReferenceEquals(command, candidate))
+				return command;
 
-			return command;
-		}, (driver, mutability, script, parameters));
+			declarations = candidate.Parameters;
+		}
+
+		// 无声明时允许按键检索后再链式登记。参数枚举可能重入，结束后再核对命令。
+		var count = DataCommandExtension.ForEachParameter(command, declarations, CheckParameter);
+
+		if((count > 0 && count != command.Parameters.Count) || command.Type != DataCommandType.Text ||
+			command.Mutability != mutability || command.Scriptor?.GetScript(driver) != script)
+			throw Duplicate(key);
+
+		return command;
+
+		static InvalidOperationException Duplicate(string name) => new(string.Format(Properties.Resources.DataCommand_Duplicate_Message, name));
+
+		static void CheckParameter(IDataCommand command, IDataCommandParameter parameter, int index)
+		{
+			var existing = command.Parameters;
+			if(index >= existing.Count)
+				throw Duplicate(command.QualifiedName);
+
+			var current = existing[index];
+			// 无别名时名称还承担 SQL 占位符的绑定，拼写必须完全相同。
+			if((string.IsNullOrEmpty(current.Alias) ? current.Name != parameter.Name : !existing.Comparer.Equals(current.Name, parameter.Name)) ||
+				current.Type != parameter.Type ||
+				current.Direction != parameter.Direction ||
+				current.Length != parameter.Length ||
+				current.Alias != parameter.Alias ||
+				!EqualsDefault(current.Value, parameter.Value))
+				throw Duplicate(command.QualifiedName);
+		}
+
+		// 日期时间的种类和偏移量、浮点数的位表示及十进制数的小数位数和符号均会影响驱动绑定。
+		static bool EqualsDefault(object left, object right) => left switch
+		{
+			DateTime date => right is DateTime other && date.Ticks == other.Ticks && date.Kind == other.Kind,
+			DateTimeOffset timestamp => right is DateTimeOffset other && timestamp.EqualsExact(other),
+			float number => right is float other && BitConverter.SingleToInt32Bits(number) == BitConverter.SingleToInt32Bits(other),
+			double number => right is double other && BitConverter.DoubleToInt64Bits(number) == BitConverter.DoubleToInt64Bits(other),
+			decimal number => right is decimal other && number.Scale == other.Scale && decimal.IsNegative(number) == decimal.IsNegative(other) && number == other,
+			_ => object.Equals(left, right),
+		};
 
 		static string GetKey(string text)
 		{

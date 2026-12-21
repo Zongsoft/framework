@@ -57,8 +57,8 @@ public static class DataExecutorUtility
 			return await execute(cancellation).ConfigureAwait(false);
 
 		var scope = new ExecutionScope(context, _scope.Value);
-		var features = new Dictionary<IStatementExecutionFeature, List<IStatementBase>>(ReferenceEqualityComparer.Instance);
-		var registrations = new List<Registration>();
+		Dictionary<IStatementExecutionFeature, List<IStatementBase>> features = null;
+		List<Registration> registrations = null;
 
 		foreach(var member in Enumerate(statement))
 		{
@@ -70,6 +70,12 @@ public static class DataExecutorUtility
 			if(feature == null)
 				continue;
 
+			if(features == null)
+			{
+				features = new(ReferenceEqualityComparer.Instance);
+				registrations = [];
+			}
+
 			if(!features.TryGetValue(feature, out var declarations))
 			{
 				declarations = [];
@@ -80,25 +86,36 @@ public static class DataExecutorUtility
 			declarations.Add(member);
 		}
 
+		var count = registrations?.Count ?? 0;
+		var executing = false;
 		_scope.Value = scope;
 
 		try
 		{
-			foreach(var registration in registrations)
+			for(var i = 0; i < count; i++)
 			{
 				cancellation.ThrowIfCancellationRequested();
+				var registration = registrations[i];
 				await registration.Feature.OnExecutingAsync(context, registration.Statements, cancellation).ConfigureAwait(false);
 			}
 
+			executing = true;
 			var result = await execute(cancellation).ConfigureAwait(false);
+			executing = false;
 
-			for(var i = registrations.Count - 1; i >= 0; i--)
+			for(var i = count - 1; i >= 0; i--)
 			{
 				cancellation.ThrowIfCancellationRequested();
 				await registrations[i].Feature.OnExecutedAsync(context, registrations[i].Statements, cancellation).ConfigureAwait(false);
 			}
 
 			return result;
+		}
+		catch(Exception exception) when(!executing && context is DataExecuteContext execution)
+		{
+			// 语句特性可能访问其它数据源，其异常不交给当前命令的驱动转换。
+			execution.ExecutionFailure = new(exception);
+			throw;
 		}
 		finally { _scope.Value = scope.Parent; }
 	}

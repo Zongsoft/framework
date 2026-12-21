@@ -11,5 +11,6 @@
 
 ## 验证
 
+- 修改批量写入时核对请求取消、事务边界和异常传播。批量删除的成功与中途失败用例见 [TransactionTest](../Zongsoft.Plugins.Web/test/unit/TransactionTest.cs)。
 - 构建 `Zongsoft.Web.slnx` 并运行 `test/Zongsoft.Web.Tests.csproj` 的相关测试。
 - OpenAPI 或 gRPC 改动优先构建对应项目，并验证生成文档或协议端点的最小场景。

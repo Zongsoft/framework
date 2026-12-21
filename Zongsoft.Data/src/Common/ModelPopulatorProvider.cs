@@ -31,6 +31,7 @@ public class ModelPopulatorProvider : IDataPopulatorProvider
 	#endregion
 
 	#region 静态变量
+	private static readonly ModelPopulator<object> _value = new(null);
 	private static readonly ConcurrentDictionary<PopulatorKey, IDataPopulator> _populators = new();
 	private static readonly MethodInfo _CreatePopulatorMethod_ = typeof(ModelPopulatorProvider).GetMethod(
 		nameof(CreatePopulator),
@@ -49,14 +50,18 @@ public class ModelPopulatorProvider : IDataPopulatorProvider
 	public bool CanPopulate(Type type)
 	{
 		return !(type.IsPrimitive || type.IsArray || type.IsEnum ||
-		         Zongsoft.Common.TypeExtension.IsScalarType(type) ||
-		         Zongsoft.Common.TypeExtension.IsEnumerable(type));
+			Zongsoft.Common.TypeExtension.IsScalarType(type) ||
+			Zongsoft.Common.TypeExtension.IsEnumerable(type));
 	}
 	#endregion
 
 	#region 组装方法
 	public IDataPopulator GetPopulator(IDataDriver driver, Type type, IDataRecord record, IDataEntity entity = null)
 	{
+		// object 直接读取首列，不依赖列名，也无需按结果集结构缓存成员映射。
+		if(type == typeof(object) && entity == null)
+			return _value;
+
 		var key = new PopulatorKey(driver, type, record, entity);
 
 		return _populators.GetOrAdd(key, (key, record) =>

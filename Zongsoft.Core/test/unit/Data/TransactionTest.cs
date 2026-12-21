@@ -77,7 +77,7 @@ public class TransactionTest
 
 		await transaction.CommitAsync();
 		await transaction.CommitAsync();
-		await transaction.RollbackAsync();
+		await Assert.ThrowsAsync<TransactionException>(() => transaction.RollbackAsync());
 
 		Assert.Equal(1, count);
 		Assert.Same(transaction.Context, sender);
@@ -113,7 +113,13 @@ public class TransactionTest
 			Assert.Equal(TransactionStatus.Active, root.Context.Status);
 		}
 
-		await root.CommitAsync();
+		Assert.True(root.Context.IsRollbackOnly);
+		var error = await Assert.ThrowsAsync<TransactionException>(() => root.CommitAsync());
+		Assert.Same(root.Context.Completion, error.Completion);
+		Assert.Equal(EnlistmentPhase.Commit, error.Completion.RequestedPhase);
+		Assert.Equal(EnlistmentPhase.Rollback, error.Completion.EffectivePhase);
+		Assert.True(error.Completion.IsRollbackOnly);
+		Assert.Equal(TransactionFailureKind.Decision, Assert.Single(error.Completion.Failures).Kind);
 
 		Assert.Equal(1, rootNotifications);
 		Assert.Equal(TransactionStatus.Aborted, root.Context.Status);
@@ -135,13 +141,14 @@ public class TransactionTest
 
 		try
 		{
-			Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => transaction.CommitAsync()));
+			var result = await transaction.CommitAsync();
+			Assert.Same(failure, Assert.Single(result.Failures).Exception);
 			Assert.Equal(1, followingNotifications);
 			Assert.Equal(TransactionStatus.Committed, transaction.Context.Status);
 		}
 		finally
 		{
-			Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => transaction.DisposeAsync().AsTask()));
+			await transaction.DisposeAsync();
 		}
 	}
 
@@ -251,7 +258,7 @@ public class TransactionTest
 		}
 		finally
 		{
-			await Assert.ThrowsAsync<InvalidOperationException>(() => transaction.DisposeAsync().AsTask());
+			await transaction.DisposeAsync();
 		}
 	}
 
@@ -394,7 +401,7 @@ public class TransactionTest
 		private readonly System.Collections.Concurrent.ConcurrentQueue<EnlistmentContext> _contexts = new();
 		public System.Collections.Generic.IReadOnlyCollection<EnlistmentContext> Contexts => _contexts.ToArray();
 
-		public ValueTask OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation) { _contexts.Enqueue(context); return ValueTask.CompletedTask; }
+		public ValueTask<EnlistmentResult> OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation) { _contexts.Enqueue(context); return ValueTask.FromResult(new EnlistmentResult(context.Phase, null)); }
 	}
 
 	private sealed class AsyncRecorder : IEnlistment
@@ -403,11 +410,13 @@ public class TransactionTest
 		public System.Collections.Generic.IReadOnlyCollection<EnlistmentContext> Contexts => _contexts.ToArray();
 		public bool IsCompleted { get; private set; }
 
-		public async ValueTask OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation)
+		public async ValueTask<EnlistmentResult> OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation)
 		{
 			await Task.Yield();
 			_contexts.Enqueue(context);
 			this.IsCompleted = true;
+
+			return new(context.Phase, null);
 		}
 	}
 
@@ -420,18 +429,18 @@ public class TransactionTest
 		public bool CancellationRequested { get; private set; }
 		public System.Collections.Generic.IReadOnlyCollection<EnlistmentContext> Contexts => _contexts.ToArray();
 
-		public ValueTask OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation)
+		public ValueTask<EnlistmentResult> OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation)
 		{
 			Interlocked.Increment(ref _asyncCalls);
 			this.CancellationRequested = cancellation.IsCancellationRequested;
 			_contexts.Enqueue(context);
-			return ValueTask.CompletedTask;
+			return ValueTask.FromResult(new EnlistmentResult(context.Phase, null));
 		}
 	}
 
 	private sealed class ThrowingEnlistment : IEnlistment
 	{
-		public ValueTask OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation) => throw new InvalidOperationException("Expected enlistment failure.");
+		public ValueTask<EnlistmentResult> OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation) => throw new InvalidOperationException("Expected enlistment failure.");
 	}
 
 	private sealed class GatedEnlistment : IEnlistment
@@ -443,11 +452,13 @@ public class TransactionTest
 		public Task Entered => _entered.Task;
 		public System.Collections.Generic.IReadOnlyCollection<EnlistmentContext> Contexts => _contexts.ToArray();
 
-		public async ValueTask OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation)
+		public async ValueTask<EnlistmentResult> OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation)
 		{
 			_contexts.Enqueue(context);
 			_entered.TrySetResult();
 			await _release.Task.WaitAsync(cancellation);
+
+			return new(context.Phase, null);
 		}
 
 		public void Release() => _release.TrySetResult();

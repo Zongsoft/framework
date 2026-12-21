@@ -1,14 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 	<PropertyGroup>
 		<OutputType>Library</OutputType>
-		<Version>8.2.0</Version>
-		<PackageReleaseNotes>服务控制器支持由数据服务验证器执行模型验证及部分更新校验，保留 MVC 请求体绑定错误和原有服务的验证响应。开放 DeferredValidationBinder 及 ControllerBase 验证辅助扩展，支持普通控制器和新增 Action。</PackageReleaseNotes>
+		<Version>8.3.0</Version>
+		<PackageReleaseNotes>批量删除使用 Zongsoft.Core 8.8.0 的事务终结接口。部署时请同步升级宿主中的 Core 程序集。</PackageReleaseNotes>
 		<Product>Zongsoft Web Library</Product>
 		<Description>This is a base class library that provides web development.</Description>
 		<RootNamespace>Zongsoft.Web</RootNamespace>
 		<IncludeSymbols>true</IncludeSymbols>
 		<IsPackable>true</IsPackable>
-		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+		<IsPackable Condition="'$(Configuration)' == 'Debug'">false</IsPackable>
+		<GeneratePackageOnBuild>$(IsPackable)</GeneratePackageOnBuild>
 		<PackageProjectUrl>https://github.com/Zongsoft/framework</PackageProjectUrl>
 		<RepositoryUrl>https://github.com/Zongsoft/framework/tree/main/Zongsoft.Web</RepositoryUrl>
 	</PropertyGroup>
@@ -27,7 +28,7 @@
 		</When>
 		<Otherwise>
 			<ItemGroup>
-				<PackageReference Include="Zongsoft.Core" VersionOverride="8.5.0" />
+				<PackageReference Include="Zongsoft.Core" VersionOverride="8.8.0" />
 			</ItemGroup>
 		</Otherwise>
 	</Choose>

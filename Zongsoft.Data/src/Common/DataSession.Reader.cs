@@ -18,28 +18,192 @@ using System;
 using System.IO;
 using System.Data;
 using System.Data.Common;
-using System.Collections;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Collections;
+using System.Collections.Generic;
+
+using Zongsoft.Common;
 
 namespace Zongsoft.Data.Common;
 
 partial class DataSession
 {
+	#region 读取保护
+	// 扩展点可以使用读取器，但不能通过继承执行上下文取得跳过互斥检查的权限。
+	internal static IDisposable GuardReader(DbDataReader reader) => (reader as SessionReader)?.Guard();
+
+	// 模拟回填只接管仍在进行的共享读取，读取器和命令仍由返回值特性释放。
+	internal static async ValueTask FinishReadAsync(DbDataReader reader, Exception cause = null)
+	{
+		if(reader is not SessionReader wrapped || wrapped.GetPendingRead() is not { } pending)
+			return;
+
+		try
+		{
+			await pending.ConfigureAwait(false);
+		}
+		catch(Exception exception) when(cause != null && !ReferenceEquals(cause, exception))
+		{
+			throw new AggregateException(cause, exception);
+		}
+
+		if(cause == null)
+			throw new InvalidOperationException(Properties.Resources.DataSession_ReaderBusy_Message);
+	}
+
+	// 仅用于独立的异步读取方法，在方法退出时恢复调用方上下文。范围不可跨越 yield。
+	internal struct Reading : IDisposable
+	{
+		private readonly DbDataReader _reader;
+		private readonly IDisposable _scope;
+		private SessionReader _owner;
+		private readonly ConnectionLease _observer;
+
+		internal Reading(DbDataReader reader)
+		{
+			if(reader is SessionReader wrapped)
+			{
+				_scope = wrapped.BeginRead();
+				_owner = _scope == null ? null : wrapped;
+				_reader = wrapped.Inner;
+				_observer = wrapped.Observer;
+			}
+			else
+				_reader = reader;
+		}
+
+		public Task<bool> ReadAsync(CancellationToken cancellation) =>
+			_observer == null ? _reader.ReadAsync(cancellation) : this.ReadAsync(false, cancellation);
+		public Task<bool> NextResultAsync(CancellationToken cancellation) =>
+			_observer == null ? _reader.NextResultAsync(cancellation) : this.ReadAsync(true, cancellation);
+
+		// 只认本连接的读取错误。填充器、分页回调等可能使用其他连接。
+		private async Task<bool> ReadAsync(bool next, CancellationToken cancellation)
+		{
+			try
+			{
+				return await (next ? _reader.NextResultAsync(cancellation) : _reader.ReadAsync(cancellation)).ConfigureAwait(false);
+			}
+			catch(DbException exception)
+			{
+				_observer.Observe(exception);
+				throw;
+			}
+		}
+
+		public void Dispose()
+		{
+			var owner = _owner;
+
+			if(owner == null)
+				return;
+
+			_owner = null;
+			_scope.Dispose();
+			owner.EndRead();
+		}
+	}
+	#endregion
+
 	private sealed class SessionReader : DbDataReader
 	{
 		#region 成员字段
-		private readonly object _sync = new();
+		// 空闲时为 null 或已完成的读取任务。READING 表示内部读取范围或尚未返回任务的提供程序调用。
+		private static readonly object READING = new();
+		private static readonly object CLOSING = new();
+		private object _state;
+		private readonly Scoper _activity = new();
 		private TaskCompletionSource _disposal;
+		private TaskCompletionSource<Task> _handoff;
 		private ConnectionLease _lease;
 		private readonly DbDataReader _reader;
+		private readonly bool _borrowed;
 		#endregion
 
 		#region 构造函数
-		internal SessionReader(DbDataReader reader, ConnectionLease lease)
+		internal SessionReader(DbDataReader reader, ConnectionLease lease, bool borrowed = false)
 		{
+			_borrowed = borrowed;
 			_reader = reader ?? throw new ArgumentNullException(nameof(reader));
 			_lease = lease ?? throw new ArgumentNullException(nameof(lease));
+		}
+		#endregion
+
+		#region 内部方法
+		internal DbDataReader Inner => _reader;
+		internal ConnectionLease Observer => _lease?.ObservesTransaction == true ? _lease : null;
+		internal AggregateException InputFailure { get; set; }
+		internal AggregateException CleanupFailure { get; private set; }
+		internal Exception DrainFailure { get; private set; }
+		private bool RequiresGuard => _lease is not { Session: null } || Volatile.Read(ref _state) == CLOSING;
+
+		internal IDisposable Guard() => _lease?.Session?.Enter(_activity);
+
+		internal IDisposable BeginRead() => this.Acquire()?.Enter(_activity);
+
+		private DataSession Acquire()
+		{
+			var lease = _lease;
+			ObjectDisposedException.ThrowIf(lease == null, this);
+
+			if(lease.Session == null)
+			{
+				ObjectDisposedException.ThrowIf(Volatile.Read(ref _state) == CLOSING, this);
+				return null;
+			}
+
+			if(!this.TryEnter(READING))
+			{
+				ObjectDisposedException.ThrowIf(Volatile.Read(ref _state) == CLOSING, this);
+				throw new InvalidOperationException(Properties.Resources.DataSession_ReaderBusy_Message);
+			}
+
+			return lease.Session;
+		}
+
+		private bool TryEnter(object value)
+		{
+			var state = Interlocked.CompareExchange(ref _state, value, null);
+			return state == null || state is Task { IsCompleted: true } && Interlocked.CompareExchange(ref _state, value, state) == state;
+		}
+
+		internal void EndRead(Task read = null)
+		{
+			// 读取与收回并发时，收回方持有 _activity，负责安装一次性的任务交接信号。
+			if(Interlocked.CompareExchange(ref _state, read is { IsCompleted: false } ? read : null, READING) != READING)
+			{
+				lock(_activity)
+				{
+					_handoff.SetResult(read ?? Task.CompletedTask);
+					_handoff = null;
+				}
+			}
+		}
+
+		internal Task GetPendingRead()
+		{
+			lock(_activity)
+				return this.TakeRead(false);
+		}
+
+		// 在 _activity 内调用。借用读取器时用交接任务保持忙状态，直到原任务完成。
+		private Task TakeRead(bool closing)
+		{
+			var state = closing ? Interlocked.Exchange(ref _state, CLOSING) : Volatile.Read(ref _state);
+			if(state == READING)
+			{
+				var handoff = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+				var pending = handoff.Task.Unwrap();
+
+				if(closing || (state = Interlocked.CompareExchange(ref _state, pending, READING)) == READING)
+				{
+					_handoff = handoff;
+					return pending;
+				}
+			}
+
+			return state is Task { IsCompleted: false } read ? read : null;
 		}
 		#endregion
 
@@ -48,7 +212,28 @@ partial class DataSession
 		public override object this[string name] => _reader[name];
 		public override int Depth => _reader.Depth;
 		public override int FieldCount => _reader.FieldCount;
-		public override bool HasRows => _reader.HasRows;
+		public override bool HasRows
+		{
+			get
+			{
+				// MySqlConnector 可能在 HasRows 中同步读取第一行。
+				if(this.Observer is not { } observer)
+					return _reader.HasRows;
+
+				using var scope = this.BeginRead();
+
+				try
+				{
+					return _reader.HasRows;
+				}
+				catch(DbException exception)
+				{
+					observer.Observe(exception);
+					throw;
+				}
+				finally { this.EndRead(); }
+			}
+		}
 		public override bool IsClosed => _reader.IsClosed;
 		public override int RecordsAffected => _reader.RecordsAffected;
 		public override int VisibleFieldCount => _reader.VisibleFieldCount;
@@ -77,15 +262,60 @@ partial class DataSession
 		public override string GetDataTypeName(int ordinal) => _reader.GetDataTypeName(ordinal);
 		public override Type GetFieldType(int ordinal) => _reader.GetFieldType(ordinal);
 		public override T GetFieldValue<T>(int ordinal) => _reader.GetFieldValue<T>(ordinal);
-		public override Task<T> GetFieldValueAsync<T>(int ordinal, CancellationToken cancellationToken) => _reader.GetFieldValueAsync<T>(ordinal, cancellationToken);
+
+		public override Task<T> GetFieldValueAsync<T>(int ordinal, CancellationToken cancellationToken) =>
+			this.RequiresGuard ? this.ReadCoreAsync(ordinal, static (reader, index, token) => reader.GetFieldValueAsync<T>(index, token), cancellationToken) :
+				_reader.GetFieldValueAsync<T>(ordinal, cancellationToken);
+
 		public override TextReader GetTextReader(int ordinal) => _reader.GetTextReader(ordinal);
 		public override IEnumerator GetEnumerator() => throw new NotSupportedException();
 		public override bool IsDBNull(int ordinal) => _reader.IsDBNull(ordinal);
 		public override bool NextResult() => throw new NotSupportedException();
-		public override Task<bool> NextResultAsync(CancellationToken cancellation) => _reader.NextResultAsync(cancellation);
+
+		public override Task<bool> NextResultAsync(CancellationToken cancellation) =>
+			this.RequiresGuard ? this.ReadCoreAsync(0, static (reader, _, token) => reader.NextResultAsync(token), cancellation) : _reader.NextResultAsync(cancellation);
+
 		public override bool Read() => throw new NotSupportedException();
-		public override Task<bool> ReadAsync(CancellationToken cancellation) => _reader.ReadAsync(cancellation);
-		public override Task<bool> IsDBNullAsync(int ordinal, CancellationToken cancellation) => _reader.IsDBNullAsync(ordinal, cancellation);
+
+		public override Task<bool> ReadAsync(CancellationToken cancellation) =>
+			this.RequiresGuard ? this.ReadCoreAsync(0, static (reader, _, token) => reader.ReadAsync(token), cancellation) : _reader.ReadAsync(cancellation);
+
+		public override Task<bool> IsDBNullAsync(int ordinal, CancellationToken cancellation) =>
+			this.RequiresGuard ? this.ReadCoreAsync(ordinal, static (reader, index, token) => reader.IsDBNullAsync(index, token), cancellation) : _reader.IsDBNullAsync(ordinal, cancellation);
+
+		private Task<T> ReadCoreAsync<T>(int ordinal, Func<DbDataReader, int, CancellationToken, Task<T>> read, CancellationToken cancellation)
+		{
+			DataSession session;
+
+			try
+			{
+				session = this.Acquire();
+			}
+			catch(Exception exception)
+			{
+				return Task.FromException<T>(exception);
+			}
+
+			// 发布扩展点实际取得的任务。框架接管尚未完成的读取时直接等待同一个任务。
+			var task = InvokeAsync(this, session, ordinal, read, cancellation);
+			this.EndRead(task);
+			return task;
+
+			static async Task<T> InvokeAsync(SessionReader owner, DataSession session, int ordinal, Func<DbDataReader, int, CancellationToken, Task<T>> read, CancellationToken cancellation)
+			{
+				using var scope = session.Enter(owner._activity);
+
+				try
+				{
+					return await read(owner._reader, ordinal, cancellation).ConfigureAwait(false);
+				}
+				catch(DbException exception)
+				{
+					owner._lease.Observe(exception);
+					throw;
+				}
+			}
+		}
 		#endregion
 
 		#region 关闭方法
@@ -105,52 +335,110 @@ partial class DataSession
 			base.Dispose(false);
 		}
 
-		public override ValueTask DisposeAsync()
+		public override ValueTask DisposeAsync() => this.CloseAsync(false, out _);
+
+		internal ValueTask CloseAsync(bool reclaim, out Task<Exception> readResult)
 		{
 			TaskCompletionSource disposal;
+			Task pending = null;
+			readResult = null;
 
-			lock(_sync)
+			lock(_activity)
 			{
+				if(!reclaim && _activity.IsEntered && _disposal?.Task.IsCompleted != true)
+					return ValueTask.FromException(new InvalidOperationException(Properties.Resources.DataSession_ReaderBusy_Message));
+
 				if(_disposal != null)
-					return new ValueTask(_disposal.Task);
+					return ConnectionLease.WaitForDisposalAsync(_lease, _disposal.Task);
+
+				if(reclaim)
+					pending = this.TakeRead(true);
+				else if(!this.TryEnter(CLOSING))
+					return ValueTask.FromException(new InvalidOperationException(Properties.Resources.DataSession_ReaderBusy_Message));
 
 				_disposal = disposal = new(TaskCreationOptions.RunContinuationsAsynchronously);
 			}
 
-			_ = this.DisposeAsyncCore(disposal);
+			var completion = this.DisposeCoreAsync(disposal, pending);
+			if(pending != null)
+				readResult = completion;
+
 			return new ValueTask(disposal.Task);
 		}
 
-		private async Task DisposeAsyncCore(TaskCompletionSource disposal)
+		private async Task<Exception> DisposeCoreAsync(TaskCompletionSource disposal, Task pending)
 		{
-			Exception failure = null;
+			// 单独交还遗留读取的结果，重复处置只共享资源清理的结果。
+			Exception error = null;
+			if(pending != null)
+			{
+				try
+				{
+					await pending.ConfigureAwait(false);
+				}
+				catch(Exception exception)
+				{
+					error = exception;
+				}
+			}
+
+			List<Exception> failures = null;
+
+			using(_lease.Guard(releasing: true))
+			{
+				// 有些提供程序在处置时会跳过剩余结果中的错误。即使首个结果转换失败，也必须观察事务中止。
+				if(_lease.ObservesTransaction)
+				{
+					try
+					{
+						while(!_reader.IsClosed && await _reader.NextResultAsync(CancellationToken.None).ConfigureAwait(false))
+						{
+						}
+					}
+					catch(Exception exception)
+					{
+						// 切换结果集仍是执行过程的一部分，处置本身的异常不能冒充读取错误。
+						this.DrainFailure = GetExecutionError(exception);
+						_lease.Observe(exception);
+						AddFailure(ref failures, exception);
+					}
+				}
+
+				try
+				{
+					await _reader.DisposeAsync().ConfigureAwait(false);
+				}
+				catch(Exception exception)
+				{
+					_lease.Observe(exception);
+					AddFailure(ref failures, exception);
+				}
+			}
 
 			try
 			{
-				await _reader.DisposeAsync().ConfigureAwait(false);
+				// 模拟返回值的原生租约仍由驱动持有，读取器关闭后还要在同一连接上清理临时表。
+				if(!_borrowed)
+					await _lease.DisposeAsync().ConfigureAwait(false);
 			}
 			catch(Exception exception)
 			{
-				failure = exception;
+				AddFailure(ref failures, exception);
 			}
 
-			try
-			{
-				var lease = Interlocked.Exchange(ref _lease, null);
-				if(lease != null)
-					await lease.DisposeAsync().ConfigureAwait(false);
-			}
-			catch(Exception exception)
-			{
-				failure = failure == null ? exception : Combine(failure, exception);
-			}
+			lock(_activity)
+				_lease = null;
 
 			GC.SuppressFinalize(this);
 
-			if(failure == null)
+			if(failures == null)
 				disposal.TrySetResult();
+			else if(failures.Count == 1)
+				disposal.TrySetException(failures[0]);
 			else
-				disposal.TrySetException(failure);
+				disposal.TrySetException(this.CleanupFailure = new AggregateException(failures));
+
+			return error;
 		}
 		#endregion
 	}

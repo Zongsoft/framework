@@ -138,7 +138,9 @@ public class DataUpdateExecutor : DataMutateExecutor<UpdateStatement>
 	protected override async ValueTask<bool> OnMutatedAsync(IDataMutateContext context, UpdateStatement statement, DbDataReader reader, CancellationToken cancellation)
 	{
 		var count = 0;
-		while(await reader.ReadAsync(cancellation))
+		using var scope = new DataSession.Reading(reader);
+
+		while(await scope.ReadAsync(cancellation).ConfigureAwait(false))
 		{
 			cancellation.ThrowIfCancellationRequested();
 			count++;

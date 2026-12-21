@@ -54,39 +54,43 @@ public class DataAccess : DataAccessBase
 	#endregion
 
 	#region 执行方法
-	protected override ValueTask OnExecuteAsync(DataExecuteContextBase context, CancellationToken cancellation) => this.Provider.ExecuteAsync((IDataAccessContext)context, cancellation);
+	protected override ValueTask OnExecuteAsync(DataExecuteContextBase context, CancellationToken cancellation) => ExecuteCoreAsync((IDataAccessContext)context, cancellation);
 	#endregion
 
 	#region 导入方法
-	protected override ValueTask OnImportAsync(DataImportContextBase context, CancellationToken cancellation = default) => this.Provider.ImportAsync((DataImportContext)context, cancellation);
+	protected override ValueTask OnImportAsync(DataImportContextBase context, CancellationToken cancellation = default)
+	{
+		var import = (DataImportContext)context;
+		return import.Provider.ImportAsync(import, cancellation);
+	}
 	#endregion
 
 	#region 存在方法
-	protected override ValueTask OnExistsAsync(DataExistContextBase context, CancellationToken cancellation) => this.Provider.ExecuteAsync((IDataAccessContext)context, cancellation);
+	protected override ValueTask OnExistsAsync(DataExistContextBase context, CancellationToken cancellation) => ExecuteCoreAsync((IDataAccessContext)context, cancellation);
 	#endregion
 
 	#region 聚合方法
-	protected override ValueTask OnAggregateAsync(DataAggregateContextBase context, CancellationToken cancellation) => this.Provider.ExecuteAsync((IDataAccessContext)context, cancellation);
+	protected override ValueTask OnAggregateAsync(DataAggregateContextBase context, CancellationToken cancellation) => ExecuteCoreAsync((IDataAccessContext)context, cancellation);
 	#endregion
 
 	#region 删除方法
-	protected override ValueTask OnDeleteAsync(DataDeleteContextBase context, CancellationToken cancellation) => this.Provider.ExecuteAsync((IDataAccessContext)context, cancellation);
+	protected override ValueTask OnDeleteAsync(DataDeleteContextBase context, CancellationToken cancellation) => ExecuteCoreAsync((IDataAccessContext)context, cancellation);
 	#endregion
 
 	#region 插入方法
-	protected override ValueTask OnInsertAsync(DataInsertContextBase context, CancellationToken cancellation) => this.Provider.ExecuteAsync((IDataAccessContext)context, cancellation);
+	protected override ValueTask OnInsertAsync(DataInsertContextBase context, CancellationToken cancellation) => ExecuteCoreAsync((IDataAccessContext)context, cancellation);
 	#endregion
 
 	#region 增改方法
-	protected override ValueTask OnUpsertAsync(DataUpsertContextBase context, CancellationToken cancellation) => this.Provider.ExecuteAsync((IDataAccessContext)context, cancellation);
+	protected override ValueTask OnUpsertAsync(DataUpsertContextBase context, CancellationToken cancellation) => ExecuteCoreAsync((IDataAccessContext)context, cancellation);
 	#endregion
 
 	#region 更新方法
-	protected override ValueTask OnUpdateAsync(DataUpdateContextBase context, CancellationToken cancellation) => this.Provider.ExecuteAsync((IDataAccessContext)context, cancellation);
+	protected override ValueTask OnUpdateAsync(DataUpdateContextBase context, CancellationToken cancellation) => ExecuteCoreAsync((IDataAccessContext)context, cancellation);
 	#endregion
 
 	#region 查询方法
-	protected override ValueTask OnSelectAsync(DataSelectContextBase context, CancellationToken cancellation) => this.Provider.ExecuteAsync((IDataAccessContext)context, cancellation);
+	protected override ValueTask OnSelectAsync(DataSelectContextBase context, CancellationToken cancellation) => ExecuteCoreAsync((IDataAccessContext)context, cancellation);
 	#endregion
 
 	#region 模式解析
@@ -95,6 +99,11 @@ public class DataAccess : DataAccessBase
 
 	#region 序号构建
 	protected override IDataSequencer CreateSequencer() => new DataSequencer(this);
+	#endregion
+
+	#region 执行操作
+	// 在途操作沿用创建上下文时取得的提供程序，访问器退出时也必须有人接手会话。
+	private static ValueTask ExecuteCoreAsync(IDataAccessContext context, CancellationToken cancellation) => context.Provider.ExecuteAsync(context, cancellation);
 	#endregion
 
 	#region 调用过滤

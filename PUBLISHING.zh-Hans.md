@@ -62,6 +62,9 @@
    ```
 
 3. 确认包 ID、版本、依赖项、README、许可证和符号包均正确。
+
+   `Zongsoft.Core`、`Zongsoft.Data`、`Zongsoft.Web`、`Zongsoft.Plugins` 和 `Zongsoft.Plugins.Web` 的依赖下限由引用项目在 `PackageReference` 上用 `VersionOverride` 独立指定。仅在项目需要更高版本时调整该下限。逐个目标框架核对 Release 包内 `.nuspec` 的依赖范围，并用独立的 NuGet 缓存验证下游项目。Debug 构建使用的本地程序集可能高于声明的最低版本。
+
 4. 推送发布提交，并等待持续集成通过。
 
 选中的 Cake 脚本会构建对应解决方案，并发布该项目目录下生成的所有适用 `.nupkg`，因此某些选项可能同时发布多个关联包。
@@ -69,6 +72,12 @@
 > 💡 提示：`Zongsoft.Data` 采用特殊处理。选择 `Zongsoft.Data` 只发布核心数据包，不会连带发布任何驱动；每个数据驱动都是独立的发布选项，需要分别选择和发布。
 
 有项目依赖同批次的新版本包时，先发布依赖包，待 nuget.org 可以获取该版本后，再发布下游项目。例如 `Zongsoft.Diagnostics.Web` 发布前，其项目文件中指定的 `Zongsoft.Diagnostics` 版本必须已可用。
+
+### 事务相关包的配套检查
+
+1. 先生成 Core 8.8.0，再生成 Data 8.3.0 和 Web 8.3.0。基于 Core 和 Data 生成[配套驱动](Zongsoft.Data/README.zh-Hans.md)。Plugins.Web 8.2.0 还需要 Web 8.3.0 和 Plugins 8.2.0。
+2. 每轮验证使用空的包缓存目录，核对 `net10.0`、`net11.0` 的依赖组和程序集、双语 README、符号包及适用的插件文件。比较还原包与候选包的 SHA-256。
+3. 用只直接引用 Plugins.Web 和 Data 的消费项目确认传递解析出配套的 Web 和 Core。在两个目标框架验证 Discussions 和 Discussions.Web 1.1.0。在 .NET 11 下以包引用模式验证 Hosting，使用精确版本的 Core、Data 及 SQLite 4.2.0 候选包验证 Reporting。共享基础程序集由宿主统一提供。
 
 ### Zongsoft.Data 本地 Cake 命令
 

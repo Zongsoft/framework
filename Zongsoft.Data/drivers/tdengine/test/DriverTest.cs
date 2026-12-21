@@ -18,6 +18,26 @@ public sealed class DriverTest
 {
 	private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(5);
 
+	[Theory]
+	[InlineData(DbType.Int16, (short)0)]
+	[InlineData(DbType.Int64, 0L)]
+	public void BindNullableInteger(DbType type, object zero)
+	{
+		var driver = TDengineDriver.Instance;
+		using var command = driver.CreateCommand();
+		var parameter = command.CreateParameter();
+
+		foreach(var value in new object[] { null, DBNull.Value })
+		{
+			driver.Setter.SetValue(parameter, zero, type);
+			Assert.Equal(zero, parameter.Value);
+
+			driver.Setter.SetValue(parameter, value);
+			Assert.Same(DBNull.Value, parameter.Value);
+			Assert.Equal(type, parameter.DbType);
+		}
+	}
+
 	[Fact]
 	public void BindCompleteTimestamp()
 	{

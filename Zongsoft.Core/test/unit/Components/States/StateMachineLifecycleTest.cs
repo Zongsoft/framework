@@ -389,13 +389,15 @@ public class StateMachineLifecycleTest
 		public int Calls { get; private set; }
 		public EnlistmentPhase Phase { get; private set; }
 		public CancellationToken Cancellation { get; private set; }
-		public async ValueTask OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation = default)
+		public async ValueTask<EnlistmentResult> OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation = default)
 		{
 			this.Calls++;
 			this.Phase = context.Phase;
 			this.Cancellation = cancellation;
 			this.Entered.TrySetResult();
 			await this.Release.Task;
+
+			return new(context.Phase, null);
 		}
 	}
 

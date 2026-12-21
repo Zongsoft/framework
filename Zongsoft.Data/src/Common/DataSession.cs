@@ -19,8 +19,11 @@ using System.Data;
 using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Runtime.ExceptionServices;
 
+using Zongsoft.Common;
 using Zongsoft.Data.Features;
+using Zongsoft.Data.Transactions;
 
 namespace Zongsoft.Data.Common;
 
@@ -30,33 +33,50 @@ public partial class DataSession : IAsyncDisposable
 	#region 私有变量
 	private readonly bool _TransactionSupported_;
 	private readonly bool _ShareConnectionSupported_;
-
 	private readonly SemaphoreSlim _semaphore; //表示当前会话连接及事务初始化的同步信号量
 	#endregion
 
 	#region 成员字段
+	// 共享操作阻止反向等待会话及其根事务。单个资源只需识别自身的调用流。
+	private readonly Scoper _participant;
+	private readonly Scoper _executing = new();
+	private readonly Scoper _finishing = new();
+	private readonly Scoper _connecting = new();
+
 	private readonly IDataSource _source;
+	private readonly string _sourceName;
 	private readonly DataConnector _connector;
 	private volatile DbConnection _connection;
 	private volatile DbTransaction _transaction;
+	private readonly Func<DbTransaction, DbException, bool> _isAborted;
+	private ExceptionDispatchInfo _transactionFailure;
+	private string _savepoint;
+	private int _borrowers;
+	private IDataAccessContext _owner;
+	private IDataAccessContext _import;
 	private readonly TransactionContext _ambient;
 	private TaskCompletionSource _disposal;
 	#endregion
 
 	#region 构造函数
+	/// <summary>为指定的数据源创建会话。</summary>
+	/// <param name="source">会话使用的数据源。</param>
+	/// <param name="ambient">会话要登记的环境事务上下文，为 <c>null</c> 时由会话自行终结。</param>
 	public DataSession(IDataSource source, TransactionContext ambient = null)
 	{
 		_source = source ?? throw new ArgumentNullException(nameof(source));
+		_sourceName = source.Name;
 		_connector = DataConnectorManager.GetConnector(source);
 		_ambient = ambient;
 		_TransactionSupported_ = source.Features.Get<ITransactionFeature>()?.Suppressed != true;
+		_isAborted = source.Driver?.Features?.Get<Func<DbTransaction, DbException, bool>>();
 		_ShareConnectionSupported_ = source.Features.Get<IConnectionSharingFeature>()?.CanShare(source) == true;
 
 		_synchrolock = new object();
 		_semaphore = new SemaphoreSlim(1, 1);
-		_completionSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		_completionSource = new TaskCompletionSource<EnlistmentResult>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-		if(_ambient != null && !_ambient.Enlist(new Enlistment(this)))
+		if(_ambient != null && !_ambient.Enlist(new Enlistment(this), out _participant))
 		{
 			_semaphore.Dispose();
 			throw new DataException(Properties.Resources.DataSession_AmbientTransactionCompleted_Message);
@@ -82,33 +102,57 @@ public partial class DataSession : IAsyncDisposable
 	public bool InTransaction => _ambient != null;
 
 	/// <summary>获取一个值，指示当前会话是否已接受提交或回滚决议。</summary>
-	/// <remarks>决议接受后仍可能等待活动租约归还及资源释放；等待终结方法完成后才能确认终结结果。</remarks>
-	public bool IsCompleted => _completion != CompletionKind.None;
+	/// <remarks>决议接受后仍可能等待共享租约归还及资源释放。可通过 <see cref="IsCompleted" /> 判断是否已形成结果。</remarks>
+	public bool IsCompletionRequested => _completion != Signal.None;
+
+	/// <summary>获取一个值，指示会话是否已完成数据库操作和资源释放。</summary>
+	public bool IsCompleted => this.Completion != null;
+
+	/// <summary>获取会话的终结结果，尚未形成时为空。</summary>
+	public EnlistmentResult Completion => _result;
 	#endregion
 
 	#region 公共方法
-	/// <summary>创建语句对应的 <see cref="DbCommand"/> 数据命令。</summary>
+	/// <summary>创建语句对应的 <see cref="DbCommand" /> 数据命令。</summary>
 	/// <param name="context">指定的数据访问上下文。</param>
 	/// <param name="statement">指定要创建命令的语句。</param>
 	/// <returns>返回创建的数据命令对象。</returns>
-	public DbCommand Build(IDataAccessContextBase context, Expressions.IStatementBase statement)
+	public DbCommand Build(IDataAccessContextBase context, Expressions.IStatementBase statement) =>
+		this.Build(context, statement, false);
+
+	// 仅返回值特性收到的普通写入回调可以代表该操作复用原生租约。
+	internal DbCommand Build(IDataAccessContextBase context, Expressions.IStatementBase statement, bool returning)
 	{
-		return new SessionCommand(this, _source.Driver.CreateCommand(context, statement));
+		var write = statement is Expressions.IMutateStatement || context is IDataMutateContextBase ||
+			statement is Expressions.ExecutionStatement { Command.Mutability: not Metadata.DataCommandMutability.None };
+
+		return new SessionCommand(this, _source.Driver.CreateCommand(context, statement), write)
+		{
+			Owner = returning && _isAborted != null ? context as IDataMutateContext : null,
+		};
 	}
 
 	/// <summary>异步获取当前数据会话的数据连接租约。</summary>
-	/// <param name="transactionSuppressed">指示是否禁止关联当前环境事务。</param>
+	/// <param name="transactionSuppressed">指示存在环境事务时是否改用独立连接。</param>
 	/// <param name="cancellation">指定的异步操作取消标记。</param>
-	/// <returns>返回获取的数据连接租约。</returns>
-	public async ValueTask<ConnectionLease> AcquireLeaseAsync(bool transactionSuppressed = false, CancellationToken cancellation = default)
+	/// <returns>返回数据连接租约。调用方应在等待会话或环境事务终结前释放租约。</returns>
+	public ValueTask<ConnectionLease> AcquireLeaseAsync(bool transactionSuppressed = false, CancellationToken cancellation = default) =>
+		this.AcquireLeaseAsync(null, transactionSuppressed, cancellation);
+
+	internal async ValueTask<ConnectionLease> AcquireLeaseAsync(IDataAccessContext owner, bool transactionSuppressed, CancellationToken cancellation)
 	{
-		if(!_TransactionSupported_ || (_ambient != null && transactionSuppressed))
+		// 同一导入不能在成员发现或输入回调后切换事务归属。
+		var shared = this.UsesSessionLease(transactionSuppressed);
+		if(owner is DataImportContext { CapturedOptions: { } options } && shared != this.UsesSessionLease(options.TransactionSuppressed))
+			throw new ArgumentException(null, nameof(transactionSuppressed));
+
+		if(!shared)
 		{
-			this.EnsureActive();
-			return await this.CreateIndependentLeaseAsync(cancellation).ConfigureAwait(false);
+			this.Reserve(LeaseKind.Owned);
+			return await this.CreateIndependentLeaseAsync(null, cancellation).ConfigureAwait(false);
 		}
 
-		return await this.CreateSessionLeaseAsync(this.ReserveSession(), cancellation).ConfigureAwait(false);
+		return await this.CreateSessionLeaseAsync(this.Reserve(LeaseKind.Session, owner: owner), native: true, owner: owner, cancellation: cancellation).ConfigureAwait(false);
 	}
 
 	/// <summary>提交当前会话事务。</summary>
@@ -116,36 +160,34 @@ public partial class DataSession : IAsyncDisposable
 	/// <returns>表示会话提交操作的异步任务；位于环境事务中时不执行提交。</returns>
 	public async ValueTask CommitAsync(CancellationToken cancellation = default)
 	{
-		/*
-		 * 注意：如果当前会话位于环境事务内，则提交操作必须由环境事务的 Enlistment 回调函数处理，即本方法不做任何处理。
-		 */
 		if(_ambient != null)
 			return;
 
-		/*
-		 * 取消语义：仅在提交决议被接受前响应取消（取消已请求则拒绝接受决议并抛 OperationCanceledException，
-		 * 会话保持活动，由调用方决定回滚或重试）；决议一经接受，底层提交不可取消（见 FinishAsync）。
-		 */
-		await this.RequestCompletionAsync(CompletionKind.Commit, cancellation).ConfigureAwait(false);
+		await this.CompleteAsync(Signal.Commit, cancellation).ConfigureAwait(false);
 	}
 
 	/// <summary>回滚当前会话事务。</summary>
 	/// <param name="cancellation">保留用于兼容现有调用；回滚属于资源清理操作，不响应此取消标记。</param>
 	/// <returns>表示会话回滚操作的异步任务；位于环境事务中时不执行回滚。</returns>
-	/// <remarks>回滚一旦发起即不可取消，与 DisposeAsync 保持一致，确保会话资源必然被释放。</remarks>
+	/// <remarks>回滚会等待最后一个共享租约归还。已接受其他决议的独立会话不会重新执行回滚。</remarks>
 	public async ValueTask RollbackAsync(CancellationToken cancellation = default)
 	{
-		/*
-		 * 注意：如果当前会话位于环境事务内，则回滚操作必须由环境事务的 Enlistment 回调函数处理，即本方法不做任何处理。
-		 */
 		if(_ambient != null)
 			return;
 
-		await this.RequestCompletionAsync(CompletionKind.Rollback, CancellationToken.None).ConfigureAwait(false);
+		await this.CompleteAsync(Signal.Rollback, CancellationToken.None).ConfigureAwait(false);
 	}
+	#endregion
 
+	#region 释放资源
+	/// <summary>异步释放数据会话。尚未接受终结决议时发起回滚。</summary>
+	/// <returns>表示会话释放的异步任务。</returns>
+	/// <remarks>会话等待已接受的决议执行完毕。数据库操作和清理故障可通过 <see cref="Completion" /> 查看。</remarks>
 	public ValueTask DisposeAsync()
 	{
+		if(_executing.IsEntered)
+			return ValueTask.FromException(new InvalidOperationException(Properties.Resources.DataSession_SelfWait_Message));
+
 		TaskCompletionSource disposal;
 
 		lock(_synchrolock)
@@ -156,11 +198,11 @@ public partial class DataSession : IAsyncDisposable
 			_disposal = disposal = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		}
 
-		_ = this.DisposeAsyncCore(disposal);
+		_ = this.DisposeCoreAsync(disposal);
 		return new ValueTask(disposal.Task);
 	}
 
-	private async Task DisposeAsyncCore(TaskCompletionSource disposal)
+	private async Task DisposeCoreAsync(TaskCompletionSource disposal)
 	{
 		try
 		{
@@ -174,84 +216,174 @@ public partial class DataSession : IAsyncDisposable
 		}
 	}
 
+	/// <summary>按会话的终结决议释放资源。</summary>
+	/// <param name="disposing">指示是否释放托管资源。为 <c>true</c> 时等待会话终结。</param>
+	/// <returns>表示资源释放的异步任务。</returns>
 	protected virtual async ValueTask DisposeAsync(bool disposing)
 	{
 		if(disposing)
-			await this.RequestCompletionAsync(CompletionKind.Rollback).ConfigureAwait(false);
+			await this.RequestCompletionAsync(Signal.Dispose).ConfigureAwait(false);
 	}
 	#endregion
 
 	#region 连接准备
+	internal bool ObservesTransaction => _isAborted != null;
+	private bool UsesSessionLease(bool transactionSuppressed) => _TransactionSupported_ && (_ambient == null || !transactionSuppressed);
+
+	// 仅处理驱动在自身原生租约内直接收到的提供程序故障，不能从上层回调的异常推断。
+	internal static void Observe(ConnectionLease lease, DbException error)
+	{
+		if(lease.IsOperationLease)
+			lease.Observe(error);
+	}
+
+	internal static DbDataReader BorrowReader(ConnectionLease lease, DbDataReader reader) =>
+		lease.IsOperationLease ? new SessionReader(reader, lease, borrowed: true) : reader;
+
+	// 返回值特性可以在写入、回填及清理期间持续持有会话租约。
+	internal IDisposable GuardReturning() => this.Enter();
+
+	// 直接调用内置导入器与提供程序共用入口。准备输入时尚未取得连接，观察事务的驱动先登记导入活动。
+	internal async ValueTask ImportAsync(DataImportContext context, DataImporterBase importer, CancellationToken cancellation)
+	{
+		// 提供程序经接口分派到基类时复用本次保护，不重复登记。独立导入没有共享作用域。
+		if(importer != null && context.CapturedOptions is { } options && (!this.UsesSessionLease(options.TransactionSuppressed) || _executing.IsEntered))
+		{
+			await importer.ImportCoreAsync(context, cancellation).ConfigureAwait(false);
+			return;
+		}
+
+		var suppressed = context.Options.TransactionSuppressed;
+		var shared = this.UsesSessionLease(suppressed);
+		var reserve = shared && this.ObservesTransaction;
+
+		if(reserve)
+			this.Reserve(LeaseKind.Import, owner: context);
+
+		try
+		{
+			using var scope = shared ? this.Enter() : null;
+			if(reserve)
+				Volatile.Read(ref _transactionFailure)?.Throw();
+
+			// 保护范围和驱动借用连接必须依据同一次快照，成员发现和输入回调都可能修改选项。
+			context.CapturedOptions = (suppressed, context.Options.ConstraintIgnored);
+
+			if(importer == null)
+				await _source.Driver.Importer.ImportAsync(context, cancellation).ConfigureAwait(false);
+			else
+				await importer.ImportCoreAsync(context, cancellation).ConfigureAwait(false);
+		}
+		catch
+		{
+			// 直接调用导入器时也不能将失败前的部分计数作为本次结果。
+			context.Count = 0;
+			throw;
+		}
+		finally
+		{
+			context.CapturedOptions = null;
+			if(reserve)
+				await this.ReleaseAsync(LeaseKind.Import).ConfigureAwait(false);
+		}
+	}
+
 	/// <summary>异步准备指定命令的数据连接及其关联事务。</summary>
 	/// <param name="command">指定的数据命令。</param>
 	/// <param name="cancellation">指定的异步操作取消标记。</param>
 	/// <returns>返回指定命令的数据连接租约。</returns>
-	private async ValueTask<ConnectionLease> PrepareCommandAsync(DbCommand command, CancellationToken cancellation = default)
+	private async ValueTask<ConnectionLease> PrepareCommandAsync(SessionCommand command, CancellationToken cancellation = default)
 	{
 		if(command == null)
 			throw new ArgumentNullException(nameof(command));
 
 		//如果当前命令已关联外部连接，则保持其连接和事务不变
-		if(command.Connection != null && !object.ReferenceEquals(command.Connection, _connection))
+		if(command.Connection != null && !ReferenceEquals(command.Connection, _connection) && !ReferenceEquals(command.Connection, command.BoundConnection))
 		{
-			this.EnsureActive();
+			this.Reserve(LeaseKind.External);
 			await this.OpenConnectionAsync(command.Connection, cancellation).ConfigureAwait(false);
 			return new ConnectionLease(command.Connection, command.Transaction);
 		}
 
-		var lease = await this.CreateSessionLeaseAsync(this.ReserveSession(), cancellation).ConfigureAwait(false);
+		var lease = await this.CreateSessionLeaseAsync(this.Reserve(LeaseKind.Session, command), cancellation: cancellation).ConfigureAwait(false);
 
 		try
 		{
-			command.Connection = lease.Connection;
-			command.Transaction = lease.Transaction;
+			command.Bind(lease);
 			return lease;
 		}
-		catch
+		catch(Exception exception)
 		{
-			await lease.DisposeAsync().ConfigureAwait(false);
+			await ReleaseAfterFailureAsync(lease, exception).ConfigureAwait(false);
 			throw;
 		}
 	}
 
 	/// <summary>异步准备指定读取命令的数据连接及其关联事务。</summary>
 	/// <param name="command">指定的数据读取命令。</param>
+	/// <param name="write">指示该读取器是否用于执行写入命令。</param>
 	/// <param name="cancellation">指定的异步操作取消标记。</param>
 	/// <returns>返回指定读取命令的数据连接租约。</returns>
-	private async ValueTask<ConnectionLease> PrepareReaderAsync(DbCommand command, CancellationToken cancellation = default)
+	private async ValueTask<ConnectionLease> PrepareReaderAsync(SessionCommand command, bool write, CancellationToken cancellation = default)
 	{
 		if(command == null)
 			throw new ArgumentNullException(nameof(command));
 
-		var kind = this.ReserveReader();
+		var kind = this.Reserve(LeaseKind.SessionReader, command, write: write);
 		var lease = kind == LeaseKind.SessionReader ?
-			await this.CreateSessionLeaseAsync(kind, cancellation).ConfigureAwait(false) :
-			await this.CreateIndependentLeaseAsync(cancellation).ConfigureAwait(false);
+			await this.CreateSessionLeaseAsync(kind, cancellation: cancellation).ConfigureAwait(false) :
+			await this.CreateIndependentLeaseAsync(command, cancellation).ConfigureAwait(false);
 
 		try
 		{
-			command.Connection = lease.Connection;
-			command.Transaction = lease.Transaction;
+			command.Bind(lease);
 			return lease;
 		}
-		catch
+		catch(Exception exception)
 		{
-			await lease.DisposeAsync().ConfigureAwait(false);
+			await ReleaseAfterFailureAsync(lease, exception, command).ConfigureAwait(false);
 			throw;
 		}
 	}
 
-	private async ValueTask<ConnectionLease> CreateSessionLeaseAsync(LeaseKind kind, CancellationToken cancellation)
+	private async ValueTask<ConnectionLease> CreateSessionLeaseAsync(LeaseKind kind, bool native = false, IDataAccessContext owner = null, CancellationToken cancellation = default)
 	{
 		try
 		{
-			await _semaphore.WaitAsync(cancellation).ConfigureAwait(false);
+			if(_connecting.IsEntered)
+				throw new InvalidOperationException(Properties.Resources.DataSession_SelfWait_Message);
+
+			using var scope = this.Enter(_connecting);
+			// 在同一连接器的回调中只能复用可以立即取得的会话。
+			if(!await _semaphore.WaitAsync(_connector.IsConnecting ? 0 : Timeout.Infinite, cancellation).ConfigureAwait(false))
+				throw new InvalidOperationException(Properties.Resources.DataSession_SelfWait_Message);
 
 			try
 			{
+				Volatile.Read(ref _transactionFailure)?.Throw();
 				var connection = this.EnsureConnection();
 				await this.OpenConnectionAsync(connection, cancellation).ConfigureAwait(false);
-				return new ConnectionLease(this, connection, await this.EnsureTransactionAsync(connection, cancellation).ConfigureAwait(false), kind == LeaseKind.SessionReader);
+				var transaction = await this.EnsureTransactionAsync(connection, cancellation).ConfigureAwait(false);
+
+				if(_isAborted != null && transaction != null && (native || _savepoint != null))
+				{
+					// 已发出的保存点操作必须等到状态确定。只在稳定边界响应借用方的取消。
+					cancellation.ThrowIfCancellationRequested();
+					await this.CheckTransactionAsync(transaction, native || Volatile.Read(ref _borrowers) > 0).ConfigureAwait(false);
+					cancellation.ThrowIfCancellationRequested();
+
+					if(native)
+					{
+						lock(_synchrolock)
+						{
+							_owner = owner;
+							_borrowers++;
+							kind = LeaseKind.Native;
+						}
+					}
+				}
+
+				return new ConnectionLease(this, connection, transaction, kind);
 			}
 			finally
 			{
@@ -265,14 +397,19 @@ public partial class DataSession : IAsyncDisposable
 		}
 	}
 
-	private async ValueTask<ConnectionLease> CreateIndependentLeaseAsync(CancellationToken cancellation)
+	private async ValueTask<ConnectionLease> CreateIndependentLeaseAsync(SessionCommand command, CancellationToken cancellation)
 	{
-		var connection = await _connector.ConnectAsync(cancellation).ConfigureAwait(false);
+		var connection = await _connector.ConnectAsync(command, cancellation).ConfigureAwait(false);
 		return new ConnectionLease(connection);
 	}
 	#endregion
 
 	#region 私有方法
+	private IDisposable Enter() => _participant == null ? _executing.Enter() : Scoper.Enter(_executing, _participant);
+	private IDisposable Enter(Scoper resource) => _participant == null ?
+		Scoper.Enter(_executing, resource) :
+		Scoper.Enter(_executing, resource, _participant);
+
 	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
 	private Task OpenConnectionAsync(DbConnection connection, CancellationToken cancellation)
 	{
@@ -289,6 +426,41 @@ public partial class DataSession : IAsyncDisposable
 
 		return _connection;
 	}
+
+	// 原生租约允许直接调用提供程序，异常可能完全绕过引擎。借出前设置保存点，复用或提交前核实它仍存在。
+	// 仅在持有连接初始化信号量或全部租约已归还时访问保存点。仍有借用者时必须继续保护下一次复用。
+	private async ValueTask CheckTransactionAsync(DbTransaction transaction, bool protect)
+	{
+		try
+		{
+			if(_savepoint != null)
+			{
+				if(protect && _source.Driver.Features.Get<Func<DbTransaction, string, ValueTask>>() is { } renew)
+				{
+					await renew(transaction, _savepoint).ConfigureAwait(false);
+					return;
+				}
+
+				await transaction.ReleaseAsync(_savepoint, CancellationToken.None).ConfigureAwait(false);
+			}
+
+			if(protect)
+			{
+				_savepoint ??= $"zs_{Guid.NewGuid():N}";
+				await transaction.SaveAsync(_savepoint, CancellationToken.None).ConfigureAwait(false);
+			}
+			else
+				_savepoint = null;
+		}
+		catch(Exception exception)
+		{
+			this.Invalidate(exception);
+			throw;
+		}
+	}
+
+	private void Invalidate(Exception exception) =>
+		Interlocked.CompareExchange(ref _transactionFailure, ExceptionDispatchInfo.Capture(exception), null);
 
 	private async ValueTask<DbTransaction> EnsureTransactionAsync(DbConnection connection, CancellationToken cancellation)
 	{

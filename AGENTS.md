@@ -11,7 +11,9 @@
 
 ## 仓库概览
 
-本仓库是 Zongsoft 可插拔应用开发框架，公共目标框架由 `Directory.Build.props` 定义为 .NET 10、11，NuGet 版本由 `Directory.Packages.props` 集中管理。
+本仓库是 Zongsoft 可插拔应用开发框架，公共目标框架由 `Directory.Build.props` 定义为 .NET 10、11。`Directory.Packages.props` 集中管理通用第三方包和 `Zongsoft.CodeAnalysis` 的版本。
+
+本仓库启用中央包管理的项目通过 `PackageReference` 引用 `Zongsoft.Core`、`Zongsoft.Data`、`Zongsoft.Web`、`Zongsoft.Plugins` 或 `Zongsoft.Plugins.Web` 时，在各自的 `.csproj` 中用 `VersionOverride` 声明最低兼容版本，不为这五个包添加中央 `PackageVersion`。保留现有 Debug 本地引用和 Release 包引用。仅在项目需要新 API、修复或适配契约变化时提高对应的依赖下限。
 
 - `Zongsoft.Core`：最底层公共抽象和通用实现。
 - `Zongsoft.Data`：数据引擎及数据库驱动。
@@ -22,6 +24,12 @@
 - `upgrading`：打包、发现、下载、部署和发布组成的升级链路。
 
 开始工作前先读目标目录就近的 `AGENTS.md`、`SKILL.md`、`README*.md`、解决方案和项目文件。行为应放在拥有该契约的最窄项目中；不要为单个适配器需求随意扩充 Core 公共接口。
+
+## 事务与交付
+
+- 使用 `await using` 管理事务，正常路径显式等待提交或回滚。先结束子范围、关闭读取器并归还租约。提交结果未知或部分提交时，先核实持久化结果再决定如何恢复。
+- 修改终结行为时同时验证参与者、条件事件和下游调用方。分别覆盖主操作失败、提交成功后清理或通知失败、嵌套回滚及并发终结，检查状态、故障来源和报告次数。
+- 变更事务契约时按[交付说明](PUBLISHING.zh-Hans.md)用实际 Release 包验证依赖下限、宿主装载和消费项目。不要清理或覆盖用户的全局包缓存。
 
 ## 插件与产物
 

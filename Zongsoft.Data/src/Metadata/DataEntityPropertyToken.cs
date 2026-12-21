@@ -144,7 +144,7 @@ public readonly struct DataEntityPropertyToken
 	{
 		var converter = this.Converter;
 
-		if(converter == null || conversionType == null)
+		if(value is null or DBNull || converter == null || conversionType == null)
 			return value;
 
 		return Zongsoft.Common.Convert.ConvertValue(value, conversionType, () => converter);

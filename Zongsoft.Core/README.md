@@ -62,6 +62,39 @@ The package is intentionally broad: it is the common layer that higher-level _**
 - **Runtime helpers** _(`Zongsoft.Resources`, `Zongsoft.Scheduling`, `Zongsoft.Versioning`, `Zongsoft.Terminals`)_
   > Resource lookup, trigger abstractions, semantic version parsing, and terminal/console command execution.
 
+## Asynchronous scopes
+
+Use [`Zongsoft.Common.Scoper`](src/Common/Scoper.cs) to track a logical flow of execution. Keep one instance per resource you need to check independently. This callback allows independent callers to run concurrently and rejects reentry on the same call chain.
+
+```csharp
+private readonly Zongsoft.Common.Scoper _scoper = new();
+
+public async ValueTask InvokeAsync(Func<ValueTask> callback)
+{
+	if(_scoper.IsEntered)
+		throw new InvalidOperationException();
+
+	using var scope = _scoper.Enter();
+	await callback();
+}
+```
+
+Entries can nest and flow with the execution context. Use `using` to dispose them in reverse order. In long-running loops, exit each scope before entering the next one. Disposing an entry revokes just that entry, including in child tasks that captured it. Use `Scoper.Enter(first, second)` to enter several scopes together. Scopes provide no mutual exclusion and do not cancel running tasks.
+
+## Shared asynchronous results
+
+[`Zongsoft.Common.Completion<T>`](src/Common/Completion.cs) wraps an existing task. Callers can await the same result repeatedly or cancel a single wait. Here `operation` is a `Task<int>` and `owner` is the `Scoper` entered by the code responsible for completing it.
+
+```csharp
+var completion = new Zongsoft.Common.Completion<int>(operation, owner);
+var value = await completion.WaitAsync(cancellation).ConfigureAwait(false);
+var sameValue = await completion;
+```
+
+You can supply zero or more scopes. While the task is pending, starting a wait inside any of them fails with `InvalidOperationException` even if the supplied token is already canceled. Once the task finishes, its result, failure or cancellation takes precedence. Always initialize the value before use. `default(Completion<T>)` is invalid.
+
+Scope checks run when you call `WaitAsync`, `GetAwaiter` or `ConfigureAwait`. A task or awaiter acquired earlier skips further checks. Avoid waiting on it inside a callback responsible for producing its result. To use a shared Boolean result as a delivery condition, see [`Feature.Defer`](docs/event-dispatching.md).
+
 ## Database Value Conversion
 
 Import `System.Data` and `Zongsoft.Data` to use `DbType.ConvertValue(value)`. Both `null` and `DBNull.Value` produce `DBNull.Value`.
@@ -198,6 +231,8 @@ When executing a named command, pass `new DataExecuteOptions { Strict = true }` 
 
 InsertManyAsync, UpsertManyAsync, UpdateManyAsync and accessor ImportAsync accept both in-memory collections and IAsyncEnumerable<T>. Event handlers accept a cancellation token and return ValueTask. Await database and network work inside handlers.
 
+`UpdateManyAsync` on data accessors and services disposes the input enumerator before committing. If reading or updating fails and disposal also fails, an `AggregateException` preserves the operation failure first and the disposal failure second. If rollback also fails, the outer aggregate contains that group and the rollback failure.
+
 UpdateAsync uses TryGetValue to copy definite primary-key equality constants into the model. IN, range, inequality, expression, conflicting equality, and OR conditions do not supply a single key value. Both public and protected update entry points follow this rule. DeleteAsync passes the complete validated criteria to the data accessor without extracting a single key.
 
 The Getted event for a single-record query exposes an already obtained Result snapshot; reading it never queries again. IPageable.Paginated completes before the first record is yielded, allowing pagination response metadata to be set in time. Template export awaits GetModelAsync to obtain its model.
@@ -276,23 +311,57 @@ Here `options` belongs to a completed delete operation and `Building` is the cal
 
 ## Transactions
 
-`Transaction` exposes `CommitAsync`, `RollbackAsync`, and `DisposeAsync`. Manage its scope with `await using`; disposal rolls back a transaction that has not committed. Rolling back a nested transaction makes the root transaction rollback-only. Cancellation is checked before accepting a commit; accepted completion and cleanup wait until finished. Repeated calls observe the same completion result, including failures.
+**Upgrading to 8.8.0** requires rebuilding applications and plugins that call `CommitAsync` or `RollbackAsync`. Update custom `IEnlistment.OnEnlistAsync` implementations to return `ValueTask<EnlistmentResult>`. Hosts that use `Zongsoft.Web` or `Zongsoft.Data` need version 8.3.0 or later of each library they use. Plugin-based web hosts also need `Zongsoft.Plugins.Web` 8.2.0 or later. Use matching database drivers and deploy the host and plugin assemblies together.
 
-`RollbackAsync(exception)` returns normally when rollback and completion notifications succeed. On failure, it throws an `AggregateException` containing the supplied business exception and completion errors. Await rollback in a `catch` block, then decide whether to propagate the original exception with `throw;`:
+Manage a `Transaction` with `await using` and explicitly await `CommitAsync()` or `RollbackAsync()`. Dispose the scope even after completion to restore its parent. Disposal starts rollback if no decision was accepted. Call `RollbackAsync()` explicitly when the caller needs confirmation.
 
 ```csharp
+await using var transaction = new Transaction();
+
+try
+{
+	await SaveAsync(cancellation);
+	var completion = await transaction.CommitAsync(cancellation);
+
+	// completion.Status describes this scope.
+	// completion.Failures includes cleanup and notification errors.
+}
 catch(Exception exception)
 {
 	await transaction.RollbackAsync(exception);
-	throw; // Omit this line to handle the business error after successful rollback.
+	throw;
 }
 ```
 
-Batch updates, batch role and user deletion, and state-machine stopping preserve both errors when the operation and transaction completion fail. When only the operation fails, its original exception propagates.
+Both methods return `Task<TransactionCompletion>`. After a decision is accepted, explicit operation failures throw and leave the result available through `transaction.Context.Completion`. Only the first commit checks for cancellation before accepting the decision. A pre-cancelled commit leaves the transaction active. Accepted operations run to completion. Repeated requests share the result. An opposite explicit request after success throws `TransactionException` with the original `Completion`. If the first operation failed, further explicit requests preserve its failure. Disposal waits without throwing that failure again.
 
-The exception is accepted only when initiating rollback. Once commit or rollback has started, subsequent calls observe the existing result without repeating rollback or adding exceptions. Passing `null` propagates only completion errors. Use `RollbackAsync()` without arguments or pass an explicitly typed cancellation token; `RollbackAsync(default)` is ambiguous between the overloads.
+| Root status | Meaning |
+|---|---|
+| `Active` | The outcome is pending. Check `IsCompletionRequested` to see if a decision has been accepted. |
+| `Committed` | Commit is confirmed. Events conditioned on the transaction can proceed. |
+| `Aborted` | Rollback is confirmed. |
+| `Undetermined` | The overall result is uncertain, even if another participant committed. |
+| `Partial` | Partial commit is confirmed. At least one participant committed and another rolled back, even if other results remain uncertain. |
 
-`TransactionContext.Completed` accepts handlers returning `ValueTask` and awaits every handler in subscription order. Notification failures do not change an established transaction outcome. An uncertain outcome, such as a connection failure during commit, remains `Undetermined`; applications must not assume the write rolled back or retry it automatically. Handlers must not await the transaction completion task that includes themselves.
+Before committing a scope, await completion of every nested scope, including its notifications and failure reporting. If any descendant is still pending, `CommitAsync()` throws `InvalidOperationException` and leaves the scope active. You can retry the commit later or roll back immediately. Rollback and disposal do not wait for children. Once a scope starts completion, it and its descendants reject new nested scopes and enlistments. Dispose scopes in reverse creation order.
+
+`TransactionCompletion.IsRoot` identifies the root transaction. A nested commit finishes the local scope only. A nested rollback, including one triggered by disposal, makes the root `IsRollbackOnly`. Calling `CommitAsync()` on that root executes rollback and throws `TransactionException`. Successful rollback leaves the status `Aborted`. Inspect `RequestedPhase`, `EffectivePhase`, and `Enlistments` for the request, effective decision, and individual results. There is no atomic commit guarantee across participants. Reconcile `Undetermined` and `Partial` results before considering a retry.
+
+`TransactionCompletion.Exception` holds the business exception only when `RollbackAsync(exception)` initiates completion. See `Failures` for errors during completion. After successful rollback the caller decides whether to rethrow. If rollback also fails, an `AggregateException` preserves both errors. Use `RollbackAsync()` without arguments or pass a typed cancellation token to avoid ambiguity with `default`.
+
+`TransactionContext.Completed` awaits all handlers in subscription order. If a synchronous handler temporarily changes an `AsyncLocal` value, restore it in `finally` so later handlers see the original value. Handlers can inspect the current `Status`. Only the root publishes the transaction condition before its own callbacks. When the coordinator calls participants and completion handlers, `Transaction.Current` identifies the transaction being completed. During implicit rollback the caller has already returned to the parent scope, but events raised by handlers still depend on the original root decision. `Completion` remains null until notifications finish, when `IsCompleted` becomes true. Failure reporting may still be in progress. Await each child’s completion method before committing its parent. Cleanup and notification errors leave a confirmed status intact and do not cause a successful operation to throw. Use the root `Status` to check for commit. `HasFailures` includes ancillary errors.
+
+The framework reports cleanup, callback, error mapping and implicit rollback failures through the `Zongsoft.Data.Transactions` log source even if the return value is ignored. Filtering and persistence depend on the configured loggers. Automatic rollback failures do not mask business exceptions. Transaction logging and fallback reporting through `Trace` run outside the ambient transaction. Use `await TransactionContext.SuppressAsync(action)` to run an independent operation without the ambient transaction. The operation can create an independent transaction. Exceptions propagate to the caller. Other asynchronous context and reentrancy checks remain in effect.
+
+Participants, handlers and loggers must avoid circular waits. The framework rejects reentrant requests for their own completion or a pending root condition on the same asynchronous call chain. Callers must also avoid cycles across parallel tasks or through tasks obtained earlier.
+
+If the root must wait for a participant’s operation, call `context.Enlist(participant, out var scoper)`. On success, use `using var scope = scoper.Enter();` within that operation to prevent it from waiting on the root. Failed registration returns a null `scoper`. Participants of the same root share this scoper. Entering it preserves the ambient transaction. Participants remain responsible for waiting for their operations to finish.
+
+Each `TransactionFailure` in `Completion.Failures` provides a `Kind`, an `Exception` and an optional `Source`. The values of `TransactionFailureKind` identify decision conflicts (`Decision`), commit (`Commit`), rollback (`Rollback`), exception mapping (`Mapping`), cleanup (`Cleanup`) and completion handlers (`Notification`). Inspect `Enlistments` for each participant’s result and failures in registration order.
+
+Custom participants implement `IEnlistment.OnEnlistAsync` returning `ValueTask<EnlistmentResult>`. Report the actual accepted phase, status and failures. Use a null status when no actual transaction participated and `Undetermined` for an uncertain result. A participant that throws yields an unknown result. Each instance can enlist once. A conflicting decision from a participant without a transaction appears in `Failures` and causes an explicit operation to throw `TransactionException`. It leaves confirmed database results and their event condition intact. When there are no actual transactions, the logical decision determines the status unless a conflict or primary failure makes it `Undetermined`.
+
+`Enlist` requires the specified scope and its ancestors to be active. When the current scope shares the same root, it and its ancestors must also be active.
 
 ## Application Lifetime
 

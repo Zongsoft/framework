@@ -133,7 +133,7 @@ partial class DataAccessBase
 	public IAsyncEnumerable<T> SelectAsync<T>(string name, ICondition criteria, string schema, Paging paging, DataSelectOptions options, Sorting[] sortings, CancellationToken cancellation = default) =>
 		this.SelectAsync<T>(name, criteria, schema, paging, options, sortings, null, null, cancellation);
 	public IAsyncEnumerable<T> SelectAsync<T>(string name, ICondition criteria, string schema, Paging paging, DataSelectOptions options, Sorting[] sortings, Func<DataSelectContextBase, CancellationToken, ValueTask<bool>> selecting, Func<DataSelectContextBase, CancellationToken, ValueTask> selected, CancellationToken cancellation = default) =>
-		 this.SelectAsync<T>(name, criteria, this.Schema.Parse(name, schema, typeof(T)), paging, options, sortings, selecting, selected, cancellation);
+		this.SelectAsync<T>(name, criteria, this.Schema.Parse(name, schema, typeof(T)), paging, options, sortings, selecting, selected, cancellation);
 
 	public IAsyncEnumerable<T> SelectAsync<T>(string name, ICondition criteria, ISchema schema, Paging paging, DataSelectOptions options, Sorting[] sortings, Func<DataSelectContextBase, CancellationToken, ValueTask<bool>> selecting, Func<DataSelectContextBase, CancellationToken, ValueTask> selected, CancellationToken cancellation = default)
 	{
@@ -190,7 +190,7 @@ partial class DataAccessBase
 		this.SelectAsync<T>(name, grouping, null, schema, paging, options, null, null, null, cancellation);
 	public IAsyncEnumerable<T> SelectAsync<T>(string name, Grouping grouping, string schema, Paging paging, Sorting[] sortings, CancellationToken cancellation) => this.SelectAsync<T>(name, grouping, schema, paging, default(DataSelectOptions), sortings, cancellation);
 	public IAsyncEnumerable<T> SelectAsync<T>(string name, Grouping grouping, string schema, Paging paging, DataSelectOptions options, Sorting[] sortings, CancellationToken cancellation = default) =>
-		  this.SelectAsync<T>(name, grouping, null, schema, paging, options, sortings, null, null, cancellation);
+		this.SelectAsync<T>(name, grouping, null, schema, paging, options, sortings, null, null, cancellation);
 
 	public IAsyncEnumerable<T> SelectAsync<T>(string name, Grouping grouping, ICondition criteria, CancellationToken cancellation) =>
 		this.SelectAsync<T>(name, grouping, criteria, (ISchema)null, null, null, null, null, null, cancellation);
@@ -245,7 +245,6 @@ partial class DataAccessBase
 	#region 查询处理
 	private IAsyncEnumerable<T> SelectAsync<T>(DataSelectContextBase context, Func<DataSelectContextBase, CancellationToken, ValueTask<bool>> selecting, Func<DataSelectContextBase, CancellationToken, ValueTask> selected, CancellationToken cancellation = default)
 	{
-		this.EnsureDisposed();
 		var ownsContext = true;
 
 		try
@@ -283,14 +282,24 @@ partial class DataAccessBase
 
 	private async ValueTask<bool> PrepareSelectAsync(DataSelectContextBase context, Func<DataSelectContextBase, CancellationToken, ValueTask<bool>> selecting, CancellationToken cancellation)
 	{
-		if(selecting != null && await selecting(context, cancellation))
-			return true;
+		try
+		{
+			var interrupted = (selecting != null && await selecting(context, cancellation)) || await this.OnSelectingAsync(context, cancellation);
 
-		if(await this.OnSelectingAsync(context, cancellation))
-			return true;
+			if(!interrupted)
+			{
+				await this.OnFilteringAsync(context, cancellation);
+				return false;
+			}
+		}
+		catch(Exception cause)
+		{
+			await ReleaseAsync(context, cause);
+			throw;
+		}
 
-		await this.OnFilteringAsync(context, cancellation);
-		return false;
+		await ReleaseAsync(context);
+		return true;
 	}
 
 	private async ValueTask<IAsyncEnumerable<T>> CompleteSelectAsync<T>(DataSelectContextBase context, ValueTask<bool> preparation, Func<DataSelectContextBase, CancellationToken, ValueTask> selected, CancellationToken cancellation)

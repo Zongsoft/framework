@@ -78,7 +78,7 @@ Console.WriteLine(data.Name);
 
 ## 兼容性与测试
 
-宿主需提供 `Zongsoft.Core` 8.7.0 或更高版本，并加载 `Zongsoft.Data` 8.2.0 或更高版本。
+宿主需提供 `Zongsoft.Core` 8.8.0 或更高版本，并加载 `Zongsoft.Data` 8.3.0 或更高版本。
 
 连接器依赖为社区维护的 [TDengine.Connector.Async 3.2.1.7](https://www.nuget.org/packages/TDengine.Connector.Async/3.2.1.7)，部署时使用与本驱动匹配的依赖版本。
 

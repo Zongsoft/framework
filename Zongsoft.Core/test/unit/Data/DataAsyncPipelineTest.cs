@@ -16,6 +16,146 @@ public sealed class DataAsyncPipelineTest
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public async Task ExecuteAsync_SynchronousCallbackSharesAmbientStateWithinOperation(bool scalar)
+	{
+		using var model = new ModelScope();
+		await using var accessor = new TestDataAccess();
+		await using var root = new Transaction();
+		var marker = new AsyncLocal<int> { Value = 1 };
+		Transaction child = null;
+		accessor.Executing += async (_, _, _) => await Task.Yield();
+		accessor.Execute = (context, _) =>
+		{
+			Assert.Equal(2, marker.Value);
+			Assert.Same(child, Transaction.Current);
+			context.Result = 9;
+			return ValueTask.CompletedTask;
+		};
+
+		try
+		{
+			if(scalar)
+				Assert.Equal(9, Assert.IsType<int>(await accessor.ExecuteScalarAsync(model.Name, (DataExecuteOptions)null, Before, AfterAsync, CancellationToken.None)));
+			else
+				Assert.Equal(9, await accessor.ExecuteAsync(model.Name, (DataExecuteOptions)null, Before, AfterAsync, CancellationToken.None));
+
+			Assert.Equal(1, marker.Value);
+			Assert.Same(root, Transaction.Current);
+			Assert.True(child.Context.IsCompleted);
+		}
+		finally
+		{
+			if(child != null)
+				await child.DisposeAsync();
+		}
+
+		await root.CommitAsync();
+
+		ValueTask<bool> Before(DataExecuteContextBase context, CancellationToken token)
+		{
+			marker.Value = 2;
+			child = new Transaction();
+			return ValueTask.FromResult(false);
+		}
+
+		async ValueTask AfterAsync(DataExecuteContextBase context, CancellationToken token)
+		{
+			Assert.Equal(2, marker.Value);
+			Assert.Same(child, Transaction.Current);
+			await child.CommitAsync(token);
+		}
+	}
+
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public async Task ExecuteAsync_InterruptedPreparationAwaitsCleanupOnce(bool failBefore, bool failCleanup)
+	{
+		using var model = new ModelScope();
+		await using var accessor = new TestDataAccess();
+		var marker = new AsyncLocal<int> { Value = 1 };
+		var before = new InvalidOperationException();
+		var cleanup = new InvalidOperationException();
+		var stages = new Stages("cleanup");
+		var calls = 0;
+		var operation = accessor.ExecuteAsync(model.Name, (DataExecuteOptions)null, (context, _) =>
+		{
+			marker.Value = 2;
+			context.Result = 9;
+			accessor.Execution.Resource = new OperationResource(async () =>
+			{
+				calls++;
+				await stages.EnterAsync("cleanup", CancellationToken.None);
+				Assert.Equal(2, marker.Value);
+				Assert.Equal(0, accessor.Execution.DisposalCount);
+
+				if(failCleanup)
+					throw cleanup;
+			});
+			return failBefore ? throw before : ValueTask.FromResult(true);
+		}, CancellationToken.None).AsTask();
+
+		try
+		{
+			Assert.Equal(1, marker.Value);
+			await stages.AdvanceAsync(operation, CancellationToken.None);
+
+			if(failBefore && failCleanup)
+			{
+				var failure = await Assert.ThrowsAsync<AggregateException>(() => operation);
+				Assert.Equal([before, cleanup], failure.InnerExceptions);
+			}
+			else if(failBefore || failCleanup)
+				Assert.Same(failBefore ? before : cleanup, await Assert.ThrowsAsync<InvalidOperationException>(() => operation));
+			else
+				Assert.Equal(9, await operation);
+
+			Assert.Equal(1, marker.Value);
+			Assert.Equal(1, calls);
+			Assert.Equal(1, accessor.Execution.DisposalCount);
+		}
+		finally
+		{
+			stages.ReleaseAll();
+		}
+	}
+
+	[Fact]
+	public async Task SelectAsync_KeepsSynchronousCallbackStateInPreparation()
+	{
+		using var model = new ModelScope();
+		await using var accessor = new TestDataAccess();
+		var marker = new AsyncLocal<int> { Value = 1 };
+		accessor.Selecting += (_, _, _) =>
+		{
+			Assert.Equal(2, marker.Value);
+			return ValueTask.CompletedTask;
+		};
+		accessor.Select = (context, _) =>
+		{
+			Assert.Equal(1, marker.Value);
+			context.Result = new[] { 9 };
+			return ValueTask.CompletedTask;
+		};
+
+		var sequence = accessor.SelectAsync<int>(model.Name, null, (ISchema)null, null, null, null, (_, _) =>
+		{
+			marker.Value = 2;
+			return ValueTask.FromResult(false);
+		}, null, CancellationToken.None);
+
+		Assert.Equal(1, marker.Value);
+		await using var iterator = sequence.GetAsyncEnumerator();
+		Assert.True(await iterator.MoveNextAsync());
+		Assert.Equal(9, iterator.Current);
+		Assert.Equal(1, marker.Value);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public async Task ExecuteAsync_AwaitsEachStageInOrder(bool scalar)
 	{
 		using var model = new ModelScope();
@@ -141,6 +281,137 @@ public sealed class DataAsyncPipelineTest
 	}
 
 	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ExecuteAsync_ResultRowsUseEnumeratorContext(bool suspend)
+	{
+		using var model = new ModelScope();
+		await using var accessor = new TestDataAccess();
+		await using var root = new Transaction();
+		var marker = new AsyncLocal<int> { Value = 1 };
+		Transaction child = null;
+		accessor.Executing += async (_, _, _) =>
+		{
+			if(suspend)
+				await Task.Yield();
+
+			Assert.Equal(2, marker.Value);
+			Assert.Same(child, Transaction.Current);
+		};
+		accessor.Execute = (context, _) =>
+		{
+			Assert.Equal(2, marker.Value);
+			Assert.Same(child, Transaction.Current);
+			context.Result = ReadAsync();
+			return ValueTask.CompletedTask;
+		};
+
+		var sequence = accessor.ExecuteAsync<int>(model.Name, (DataExecuteOptions)null, Before, AfterAsync, CancellationToken.None);
+		await using var iterator = sequence.GetAsyncEnumerator();
+		Assert.Null(accessor.Execution);
+		Assert.Null(child);
+
+		try
+		{
+			Assert.True(await iterator.MoveNextAsync());
+			Assert.Equal(1, iterator.Current);
+			Assert.True(await iterator.MoveNextAsync());
+			Assert.Equal(1, iterator.Current);
+			marker.Value = 3;
+			Assert.True(await iterator.MoveNextAsync());
+			Assert.Equal(3, iterator.Current);
+			Assert.False(await iterator.MoveNextAsync());
+			Assert.Same(root, Transaction.Current);
+		}
+		finally
+		{
+			if(child != null)
+				await child.DisposeAsync();
+		}
+
+		await root.CommitAsync();
+
+		ValueTask<bool> Before(DataExecuteContextBase context, CancellationToken token)
+		{
+			marker.Value = 2;
+			child = new Transaction();
+			return ValueTask.FromResult(false);
+		}
+
+		async ValueTask AfterAsync(DataExecuteContextBase context, CancellationToken token)
+		{
+			Assert.Equal(2, marker.Value);
+			Assert.Same(child, Transaction.Current);
+			await child.CommitAsync(token);
+			await child.DisposeAsync();
+			Assert.Same(root, Transaction.Current);
+		}
+
+		async IAsyncEnumerable<int> ReadAsync()
+		{
+			for(var i = 0; i < 3; i++)
+			{
+				await Task.Yield();
+				Assert.True(child.Context.IsCompleted);
+				Assert.Same(root, Transaction.Current);
+				yield return marker.Value;
+			}
+		}
+	}
+
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public async Task ExecuteAsync_ResultCancellationDisposesEnumerator(bool cancelMethod, bool failDispose)
+	{
+		using var model = new ModelScope();
+		using var method = new CancellationTokenSource();
+		using var enumeration = new CancellationTokenSource();
+		await using var accessor = new TestDataAccess();
+		var cleanup = new InvalidOperationException();
+		var source = new Sequence<int>([17, 23])
+		{
+			WaitForCancellation = failDispose,
+			DisposeGate = failDispose ? Task.FromException(cleanup) : Task.CompletedTask,
+		};
+		var effective = CancellationToken.None;
+		accessor.Execute = (context, token) =>
+		{
+			effective = token;
+			context.Result = source.Async;
+			return ValueTask.CompletedTask;
+		};
+
+		var sequence = accessor.ExecuteAsync<int>(model.Name, method.Token);
+		await using var iterator = sequence.GetAsyncEnumerator(enumeration.Token);
+		Assert.True(await iterator.MoveNextAsync());
+		Assert.Equal(17, iterator.Current);
+		var cancellation = cancelMethod ? method : enumeration;
+
+		if(failDispose)
+		{
+			var moving = iterator.MoveNextAsync().AsTask();
+			Assert.False(moving.IsCompleted);
+			cancellation.Cancel();
+			var failure = await Assert.ThrowsAsync<AggregateException>(() => moving.WaitAsync(Stages.Timeout));
+			Assert.Collection(failure.InnerExceptions,
+				first => Assert.Equal(effective, Assert.IsAssignableFrom<OperationCanceledException>(first).CancellationToken),
+				second => Assert.Same(cleanup, second));
+		}
+		else
+		{
+			cancellation.Cancel();
+			var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => iterator.MoveNextAsync().AsTask());
+			Assert.Equal(effective, exception.CancellationToken);
+		}
+
+		Assert.Equal(1, source.Disposals);
+		Assert.Equal(1, accessor.Execution.DisposalCount);
+	}
+
+	[Theory]
 	[InlineData(false, true, false)]
 	[InlineData(false, false, true)]
 	[InlineData(true, true, true)]
@@ -151,26 +422,53 @@ public sealed class DataAsyncPipelineTest
 		await using var accessor = new TestDataAccess();
 		var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		var failure = new InvalidOperationException("Expected iterator failure.");
-		var source = new Sequence<int>([17, 23]) { Failure = fails ? failure : null, DisposeGate = release.Task };
+		var marker = new AsyncLocal<int> { Value = 1 };
+		var cleanups = 0;
+		var source = new Sequence<int>([17, 23])
+		{
+			Failure = fails ? failure : null,
+			DisposeGate = release.Task,
+			Opening = () =>
+			{
+				Assert.Equal(1, marker.Value);
+				Assert.Equal(shortCircuit ? 1 : 0, cleanups);
+				Assert.Equal(1, accessor.Execution.DisposalCount);
+			},
+		};
 		var result = asynchronous ? (object)source.Async : source.Sync;
 		var providers = 0;
 		accessor.Execute = (context, _) =>
 		{
+			Assert.Equal(2, marker.Value);
 			providers++;
 			context.Result = result;
 			return ValueTask.CompletedTask;
 		};
 		var sequence = accessor.ExecuteAsync<int>(model.Name, (DataExecuteOptions)null, (context, _) =>
 		{
+			marker.Value = 2;
 			context.Result = result;
+			accessor.Execution.Resource = new OperationResource(() =>
+			{
+				Assert.Equal(2, marker.Value);
+				Assert.Equal(0, accessor.Execution.DisposalCount);
+				cleanups++;
+				return ValueTask.CompletedTask;
+			});
 			return ValueTask.FromResult(shortCircuit);
-		}, null, CancellationToken.None);
+		}, (_, _) =>
+		{
+			Assert.False(shortCircuit);
+			Assert.Equal(2, marker.Value);
+			return ValueTask.CompletedTask;
+		}, CancellationToken.None);
 		var iterator = sequence.GetAsyncEnumerator();
 
 		try
 		{
 			Assert.True(await iterator.MoveNextAsync());
 			Assert.Equal(17, iterator.Current);
+			Assert.Equal(1, marker.Value);
 			Assert.Equal(shortCircuit ? 0 : 1, providers);
 			Assert.Equal(1, accessor.Execution.DisposalCount);
 
@@ -208,6 +506,90 @@ public sealed class DataAsyncPipelineTest
 			release.TrySetResult();
 			await iterator.DisposeAsync().AsTask().WaitAsync(Stages.Timeout);
 		}
+	}
+
+	[Theory]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	public async Task ExecuteAsync_ResultReadAndDisposeFailuresPreserveBothExceptions(bool shortCircuit, bool failCurrent)
+	{
+		using var model = new ModelScope();
+		await using var accessor = new TestDataAccess();
+		var read = new AggregateException(new InvalidOperationException());
+		var cleanup = new AggregateException(new InvalidOperationException());
+		var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var source = new Sequence<int>([17, 23])
+		{
+			Failure = failCurrent ? null : read,
+			CurrentFailure = failCurrent ? read : null,
+			DisposeGate = release.Task,
+		};
+
+		accessor.Execute = (_, _) => ValueTask.CompletedTask;
+		var sequence = accessor.ExecuteAsync<int>(model.Name, (DataExecuteOptions)null, (context, _) =>
+		{
+			if(shortCircuit)
+				context.Result = source.Async;
+
+			return ValueTask.FromResult(shortCircuit);
+		}, (context, _) =>
+		{
+			Assert.False(shortCircuit);
+			context.Result = source.Async;
+			return ValueTask.CompletedTask;
+		}, CancellationToken.None);
+		var iterator = sequence.GetAsyncEnumerator();
+		Assert.Equal(0, source.Enumerations);
+
+		try
+		{
+			Assert.True(await iterator.MoveNextAsync());
+			Assert.Equal(17, iterator.Current);
+			var moving = iterator.MoveNextAsync().AsTask();
+			await source.Disposing.Task.WaitAsync(Stages.Timeout);
+			Assert.False(moving.IsCompleted);
+			release.SetException(cleanup);
+
+			var failure = await Assert.ThrowsAsync<AggregateException>(() => moving.WaitAsync(Stages.Timeout));
+			Assert.Collection(failure.InnerExceptions, first => Assert.Same(read, first), second => Assert.Same(cleanup, second));
+		}
+		finally
+		{
+			release.TrySetResult();
+			await iterator.DisposeAsync();
+		}
+
+		Assert.Equal(1, source.Enumerations);
+		Assert.Equal(2, source.Moves);
+		Assert.Equal(1, source.Disposals);
+		Assert.Equal(1, accessor.Execution.DisposalCount);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ExecuteAsync_ResultDisposeFailurePropagatesOnce(bool exitEarly)
+	{
+		using var model = new ModelScope();
+		await using var accessor = new TestDataAccess();
+		var cleanup = new InvalidOperationException();
+		var source = new Sequence<int>([17]) { DisposeGate = Task.FromException(cleanup) };
+		accessor.Execute = (context, _) =>
+		{
+			context.Result = source.Async;
+			return ValueTask.CompletedTask;
+		};
+
+		var iterator = accessor.ExecuteAsync<int>(model.Name).GetAsyncEnumerator();
+		Assert.True(await iterator.MoveNextAsync());
+		var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => exitEarly ?
+			iterator.DisposeAsync().AsTask() :
+			iterator.MoveNextAsync().AsTask());
+		Assert.Same(cleanup, failure);
+		await iterator.DisposeAsync();
+		Assert.Equal(1, source.Disposals);
 	}
 
 	internal sealed class ModelScope : IDisposable
@@ -302,8 +684,14 @@ public sealed class DataAsyncPipelineTest
 	internal sealed class ExecuteContext(IDataAccess accessor, string name, bool scalar, Type resultType, IEnumerable<Parameter> parameters, IDataExecuteOptions options) : DataExecuteContextBase(accessor, name, scalar, resultType, parameters, options)
 	{
 		public int DisposalCount { get; private set; }
-		public override TFeature GetFeature<TFeature>() => default;
+		public IAsyncDisposable Resource { get; set; }
+		public override TFeature GetFeature<TFeature>() => this.Resource is TFeature feature ? feature : default;
 		protected override void Dispose(bool disposing) { this.DisposalCount++; base.Dispose(disposing); }
+	}
+
+	private sealed class OperationResource(Func<ValueTask> release) : IAsyncDisposable
+	{
+		public ValueTask DisposeAsync() => release();
 	}
 
 	internal sealed class SelectContext(IDataAccess accessor, string name, Type modelType, Grouping grouping, ICondition criteria, ISchema schema, Paging paging, Sorting[] sortings, IDataSelectOptions options) : DataSelectContextBase(accessor, name, modelType, grouping, criteria, schema, paging, sortings, options)
@@ -320,15 +708,23 @@ public sealed class DataAsyncPipelineTest
 
 	internal sealed class Sequence<T>(T[] items)
 	{
+		public Action Opening { get; init; }
 		public int Enumerations { get; private set; }
 		public int Moves { get; private set; }
 		public int Disposals { get; private set; }
 		public Exception Failure { get; init; }
+		public Exception CurrentFailure { get; init; }
+		public bool WaitForCancellation { get; init; }
 		public Task DisposeGate { get; init; } = Task.CompletedTask;
 		public TaskCompletionSource Disposing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		public IEnumerable<T> Sync => new SyncEnumerable(this);
 		public IAsyncEnumerable<T> Async => new AsyncEnumerable(this);
 
+		private void Open()
+		{
+			this.Opening?.Invoke();
+			this.Enumerations++;
+		}
 		private bool Move(ref int index)
 		{
 			this.Moves++;
@@ -339,7 +735,7 @@ public sealed class DataAsyncPipelineTest
 		private sealed class SyncEnumerable(Sequence<T> owner) : IEnumerable<T>
 		{
 			IEnumerator IEnumerable.GetEnumerator() => this.GetEnumerator();
-			public IEnumerator<T> GetEnumerator() { owner.Enumerations++; return new SyncEnumerator(owner); }
+			public IEnumerator<T> GetEnumerator() { owner.Open(); return new SyncEnumerator(owner); }
 		}
 		private sealed class SyncEnumerator(Sequence<T> owner) : IEnumerator<T>
 		{
@@ -352,13 +748,21 @@ public sealed class DataAsyncPipelineTest
 		}
 		private sealed class AsyncEnumerable(Sequence<T> owner) : IAsyncEnumerable<T>
 		{
-			public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellation = default) { owner.Enumerations++; return new AsyncEnumerator(owner, cancellation); }
+			public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellation = default) { owner.Open(); return new AsyncEnumerator(owner, cancellation); }
 		}
 		private sealed class AsyncEnumerator(Sequence<T> owner, CancellationToken cancellation) : IAsyncEnumerator<T>
 		{
 			private int _index = -1;
 			public T Current => owner.GetItem(_index);
-			public ValueTask<bool> MoveNextAsync() { cancellation.ThrowIfCancellationRequested(); return ValueTask.FromResult(owner.Move(ref _index)); }
+			public async ValueTask<bool> MoveNextAsync()
+			{
+				cancellation.ThrowIfCancellationRequested();
+
+				if(_index == 0 && owner.WaitForCancellation)
+					await Task.Delay(Timeout.Infinite, cancellation);
+
+				return owner.Move(ref _index);
+			}
 			public async ValueTask DisposeAsync()
 			{
 				owner.Disposals++;
@@ -366,6 +770,6 @@ public sealed class DataAsyncPipelineTest
 				await owner.DisposeGate;
 			}
 		}
-		private T GetItem(int index) => items[index];
+		private T GetItem(int index) => index == 1 && this.CurrentFailure != null ? throw this.CurrentFailure : items[index];
 	}
 }

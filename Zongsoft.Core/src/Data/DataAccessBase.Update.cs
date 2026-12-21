@@ -99,16 +99,26 @@ partial class DataAccessBase
 		//创建数据访问上下文对象
 		using var context = this.CreateUpdateContext(name, data, criteria, schema, options);
 
-		//处理数据访问操作前的回调
-		if(updating != null && await updating(context, cancellation))
-			return context.Count;
+		bool interrupted;
 
-		//激发“Updating”事件，如果被中断则返回
-		if(await this.OnUpdatingAsync(context, cancellation))
-			return context.Count;
+		try
+		{
+			interrupted = (updating != null && await updating(context, cancellation)) || await this.OnUpdatingAsync(context, cancellation);
 
-		//调用数据访问过滤器前事件
-		await this.OnFilteringAsync(context, cancellation);
+			if(!interrupted)
+				await this.OnFilteringAsync(context, cancellation);
+		}
+		catch(Exception cause)
+		{
+			await ReleaseAsync(context, cause);
+			throw;
+		}
+
+		if(interrupted)
+		{
+			await ReleaseAsync(context);
+			return context.Count;
+		}
 
 		//执行数据更新操作
 		await this.OnUpdateAsync(context, cancellation);

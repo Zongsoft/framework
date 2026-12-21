@@ -10,6 +10,33 @@ namespace Zongsoft.Data.Tests;
 public class MetadataBehaviorsTest
 {
 	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public void LoadSimplexProperty(bool immutable, bool nullable)
+	{
+		using var reader = new StringReader($"""
+			<schema xmlns="http://schemas.zongsoft.com/data">
+				<container name="">
+					<entity name="Sample">
+						<property name="Value" type="int" immutable="{immutable.ToString().ToLowerInvariant()}" nullable="{nullable.ToString().ToLowerInvariant()}" />
+						<property name="DefaultValue" type="int" />
+					</entity>
+				</container>
+			</schema>
+			""");
+		var properties = MetadataFile.Load(reader).Entities["Sample"].Properties;
+		var property = Assert.IsAssignableFrom<IDataEntitySimplexProperty>(properties["Value"]);
+		Assert.Equal(immutable, property.Immutable);
+		Assert.Equal(nullable, property.Nullable);
+
+		var other = Assert.IsAssignableFrom<IDataEntitySimplexProperty>(properties["DefaultValue"]);
+		Assert.False(other.Immutable);
+		Assert.True(other.Nullable);
+	}
+
+	[Theory]
 	[InlineData(null, DataCommandMutability.Delete | DataCommandMutability.Insert | DataCommandMutability.Update)]
 	[InlineData("none", DataCommandMutability.None)]
 	[InlineData("update", DataCommandMutability.Update)]
