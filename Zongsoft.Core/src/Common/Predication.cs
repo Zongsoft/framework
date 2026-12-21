@@ -34,6 +34,7 @@ public static class Predication
 	public static IPredication<T> Predicate<T>(Func<T, Collections.Parameters, CancellationToken, ValueTask<bool>> predicate) => new PredicationProxy<T>(predicate);
 	#endregion
 
+	#region 嵌套子类
 	private sealed class PredicationProxy<TArgument> : IPredication<TArgument>
 	{
 		private readonly Func<TArgument, Collections.Parameters, CancellationToken, ValueTask<bool>> _predicator;
@@ -75,4 +76,5 @@ public static class Predication
 			argument is TArgument target ? this.PredicateAsync(target, parameters, cancellation) : throw new InvalidOperationException(string.Format(Properties.Resources.Conversion_ValueType_Message, argument, typeof(TArgument)));
 		#endregion
 	}
+	#endregion
 }
