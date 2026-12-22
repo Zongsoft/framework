@@ -17,16 +17,16 @@ The [Zongsoft.Data](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Dat
 
 Its core idea is simple: describe the data shape and entity relationships declaratively, and let the engine generate the SQL. Most application code can query, write, and navigate data without hand-written SQL or SQL-like strings.
 
-Use `Zongsoft.Core` 8.8.0 or later with `Zongsoft.Data` 8.3.0 and matching database drivers. The host must load a Core assembly that provides `IDataExecuteOptions.Strict` and transaction methods returning `Task<TransactionCompletion>`. Rebuild applications and plugins that call `CommitAsync` or `RollbackAsync` against that assembly.
+Use `Zongsoft.Core` 8.9.0 or later with `Zongsoft.Data` 8.4.0 and matching database drivers. The host must load a Core assembly that provides `IDataExecuteOptions.Strict` and transaction methods returning `Task`. Rebuild applications and plugins that call `CommitAsync` or `RollbackAsync` against that assembly.
 
-Choose the driver for your database from the versions paired with Data 8.3.0. The host and its plugins must load the same Core and Data assemblies. Mixing older assemblies can cause type loading or missing method errors during a bulk write or commit.
+Choose the driver for your database from the versions paired with Data 8.4.0. The host and its plugins must load the same Core and Data assemblies. Mixing older assemblies can cause type loading or missing method errors during a bulk write or commit.
 
 | Driver package | Version | Driver package | Version |
 | --- | --- | --- | --- |
-| `Zongsoft.Data.SQLite` | 4.2.0 | `Zongsoft.Data.DuckDB` | 1.2.0 |
-| `Zongsoft.Data.MySql` | 8.2.0 | `Zongsoft.Data.MsSql` | 8.2.0 |
-| `Zongsoft.Data.PostgreSql` | 2.2.0 | `Zongsoft.Data.ClickHouse` | 3.2.0 |
-| `Zongsoft.Data.Influx` | 1.2.0 | `Zongsoft.Data.TDengine` | 3.2.0 |
+| `Zongsoft.Data.SQLite` | 4.3.0 | `Zongsoft.Data.DuckDB` | 1.3.0 |
+| `Zongsoft.Data.MySql` | 8.3.0 | `Zongsoft.Data.MsSql` | 8.3.0 |
+| `Zongsoft.Data.PostgreSql` | 2.3.0 | `Zongsoft.Data.ClickHouse` | 3.3.0 |
+| `Zongsoft.Data.Influx` | 1.3.0 | `Zongsoft.Data.TDengine` | 3.3.0 |
 
 <a name="feature"></a>
 ## Features
@@ -86,7 +86,7 @@ The driver owns the pre-commit check. `DataSession` uses only the driver's regis
 
 `ITransactionFeature.Suppressed` declares transaction behavior. The default implementation, `TransactionFeature(bool suppressed = false)`, stores an immutable property; `Instance` is the shared default instance with suppression disabled. Register `new TransactionFeature(suppressed: true)` to disable transactions. An absent feature or `Suppressed = false` retains normal transaction behavior. A data source can register the default instance to override suppression inherited from its driver.
 
-`IConnectionSharingFeature.CanShare(IDataSource)` determines whether the current data source allows multiple active readers to share one connection. The default implementation, `ConnectionSharingFeature`, returns `false`. Register its shared `Instance` to disable connection sharing for a data source, or derive from it and override `CanShare` to provide sharing capabilities. A data source can inherit the feature from its driver or override it locally. The SQL Server driver evaluates this capability from the current data source's connection settings. When a reader is active and sharing is unavailable, concurrent queries may use an independent connection. Transactional writes stay on the transaction connection. If a write must open a reader, as with a returning clause or a writable named command that returns a result set, it throws `DataException` before execution. Scalar and non-query commands still use the original connection and are subject to provider restrictions. Finish reading before writing.
+`IConnectionSharingFeature.CanShare(IDataSource)` controls whether readers can share a connection outside an ambient transaction. Sharing defaults to false. An ambient transaction always uses one connection and buffers remaining results on demand.
 
 `FeatureCollection.Count` and enumeration include local registrations only. Each enumerated entry pairs a contract type with its instance. Use `Set<TFeature>` to register, replace or remove a local feature.
 
@@ -369,7 +369,7 @@ Each database connection-settings driver registers its ADO.NET factory under its
 
 Use `DataAccessProvider.Instance.TryGetAccessor(name, out var accessor)` to require a named source. Matching ignores case and includes members with the `name#` prefix. A missing name returns `false`. Invalid settings raise an exception. `GetAccessor` allows fallback to the default connection. The provider owns shared accessors. Acquire one again after configuration changes. For an independent lifetime, supply a nonempty set of connections and use `await using var accessor = DataAccessProvider.Instance.Create(name, options);`.
 
-An ambient transaction pins its first source. Subsequent operations must be compatible with that source, its driver, and its access mode. Independent accessors and incompatible operations raise `DataException` before execution.
+An ambient transaction pins a writable source on first access. Subsequent requests must be able to reuse that source and driver. Clearing or copying `TransactionContext.Parameters` cannot reset the session or transfer it to another transaction. A separate accessor or an incompatible request throws `DataException` before execution.
 
 The connection name is resolved by [DataAccessProviderBase](../Zongsoft.Core/src/Data/DataAccessProviderBase.cs). Discussions requests its module name; configure that name explicitly instead of accidentally falling back to another module's default connection.
 
@@ -385,7 +385,7 @@ Use the following configuration shape with deployment-supplied values. `REPLACE_
 </options>
 ```
 
-For read/write separation, use `accessor#source` names and `ReadOnly`/`WriteOnly` modes. This is an engine capability, not a claim that Discussions ships a replicated database topology. See [DataSourceSelector](src/Common/DataSourceSelector.cs) and the [MySQL driver](drivers/mysql/README.md). Replication, consistency and credentials remain deployment responsibilities.
+For read/write separation, use `accessor#source`. `DataAccessMode` describes routing. Use `r`, `read` or `readonly` for `Read`, `w` or `write` for `Write`, and `*`, `all`, `both`, `read+write` or `write+read` for `All`. Reads in a transaction use the writable route. See [DataSourceSelector](src/Common/DataSourceSelector.cs) and the [MySQL driver](drivers/mysql/README.md).
 
 <a name="usage"></a>
 ## Usages
@@ -399,7 +399,7 @@ All data operations go through the [`Zongsoft.Data.IDataAccess`](https://github.
 - `ValueTask<int> ImportAsync(...)`
 - `ValueTask<int> DeleteAsync(...)`
 - `ValueTask<int> InsertAsync(...)` `ValueTask<int> InsertManyAsync(...)`
-- `ValueTask<int> UpdateAsync(...)` `ValueTask<int> UpdateManyAsync(...)`
+- `ValueTask<int> UpdateAsync(...)`
 - `ValueTask<int> UpsertAsync(...)` `ValueTask<int> UpsertManyAsync(...)`
 - `IAsyncEnumerable<T> SelectAsync<T>(...)`
 
@@ -1191,11 +1191,15 @@ await transaction.CommitAsync(cancellation);
 
 Finish reading and release shared leases before awaiting commit or rollback. Manage the transaction with `await using` and explicitly await `CommitAsync()` or `RollbackAsync()`. Cancellation cannot revoke an accepted commit. Disposal rolls back an undecided transaction. Implicit rollback failures are logged without masking the business exception. Request rollback explicitly when confirmation is required.
 
-Session completion waits for shared connection activity, including queued requests, connection opening, transaction startup and lease use. If activity remains after 30 seconds, the session logs one warning to `Zongsoft.Data.Transactions` and keeps waiting. A warning alone does not establish a lease leak. Releasing the last shared lease waits for completion, which runs in the context that accepted the decision.
+An ambient transaction selects a writable source (`Write` or `All`) even for its first read. It reuses that session. Requests fail before execution if no writable source is available or another source is required.
 
-The ambient transaction owns the decision for its enlisted sessions. Operation-level session commits and rollbacks leave that decision to the root. If early disposal rolls back the session, a subsequent root commit throws `TransactionException`. A single confirmed rollback yields `Aborted`. Confirmed commits and rollbacks together yield `Partial`. An uncertain overall result yields `Undetermined`. Nested rollback makes the root rollback-only and a root commit throws after rollback. An opposite request after success also throws without repeating the database operation. A parent commit throws `InvalidOperationException` while a nested scope is pending and can be retried after it finishes. Exit the completed child scope before continuing data access in its parent. A decision conflict from a session with no database transaction is reported to the explicit caller without changing confirmed database results.
+Within an ambient transaction, a `Paginated` handler or an `await foreach` loop can issue another command on the same session. The engine buffers the remaining results on demand and releases the physical reader. The original query can continue enumerating and issuing dependent queries. Page large queries because the buffer has no size limit.
 
-`DataSession.IsCompletionRequested` indicates an accepted decision. Once `IsCompleted` is true, `DataSession.Completion` contains the actual decision, database status and failures. The status is null if there was no database transaction. See `transaction.Context.Completion` for the [full transaction result](../Zongsoft.Core/README.md#transactions). Cleanup and `Completed` callback failures leave a confirmed commit or rollback intact and do not cause the operation to throw. The framework reports unpropagated failures through the `Zongsoft.Data.Transactions` log source. Failure reports, wait warnings and fallback reports through `Trace` run outside the ambient transaction. When a session is disposed early, its rollback callbacks keep the current scope under the same root. They cannot bypass a closed child scope or restore a suppressed ambient transaction.
+Finish enumeration before explicitly committing or rolling back the root transaction to avoid `InvalidOperationException`. If buffering fails, the new command does not run and the root transaction cannot commit. This also applies to logical commits when the source disables database transactions.
+
+When the source declares `ITransactionFeature.Suppressed`, an ambient transaction accepts queries, existence checks, aggregates and read-only named commands. The session participates in logical completion and notifications. Mutations, writable commands and ordinary imports throw `NotSupportedException`. An explicit independent import using `DataImportOptions.TransactionSuppressed` does not occupy the root session and survives an outer rollback. Use `TransactionContext.SuppressAsync` to run other independent work outside the ambient scope.
+
+`DataSession.Completion` reports the outcome and error as `EnlistmentResult.Status` and `Exception`. Application code checks the [root transaction status](../Zongsoft.Core/README.md#transactions). Early disposal of a session can cause a root commit to fail. Verify persisted data if the outcome is unknown. The framework reports cleanup and notification failures separately.
 
 When importing through a data accessor or directly through a built-in importer, an input callback using a shared connection receives `InvalidOperationException` if it waits for session disposal, root transaction completion, or a pending transaction condition. Transactional built-in drivers capture `TransactionSuppressed` and `ConstraintIgnored` before discovering import members. Changing the original options in a callback leaves the connection and constraint policy for this import unchanged. Enabling `TransactionSuppressed` within an ambient transaction selects an independent connection.
 
@@ -1219,7 +1223,7 @@ When using a shared connection, finish reading, handling `Paginated` notificatio
 
 When overriding `DataSession.DisposeAsync(bool)`, await `base.DisposeAsync(disposing)`. Calling and awaiting the public `DisposeAsync()` on the same session from the override would wait for the override itself.
 
-When a command is bound to the session’s main connection, session completion waits for `PrepareAsync` to finish. Preparation of an unbound command follows the driver's rules. Callers coordinate operations on external and independent connections.
+When a command is bound to the session’s main connection, finish `PrepareAsync` before an explicit root commit or rollback. An ambient command cannot be assigned a different connection. Preparation of an unbound command follows the driver's rules. Callers coordinate operations on external and independent connections.
 
 While an asynchronous read is in progress on a shared reader, a second read, `CloseAsync` or `DisposeAsync` on that reader throws `InvalidOperationException`. Wait for the read to finish before retrying. Once disposal starts, subsequent disposal requests share its result and new asynchronous reads throw `ObjectDisposedException`. Await each read before starting another operation or disposing an independent reader. A custom write handler must await all reads before it exits. The engine awaits outstanding reads only on shared session readers and passes any failure or cancellation to the write operation. If a feature simulates returning rows with a native reader created directly from a connection lease, the callback must await and observe the read itself. The feature must dispose the reader and command it created after the callback exits and preserve both callback and cleanup failures. Repeated disposal reports only resource cleanup results. Handlers remain responsible for observing reads that have already finished and any other tasks they start. Cleanup does not replay read failures the handler has caught. If both the handler and the pending read succeed, the operation throws `InvalidOperationException` because the handler returned early.
 
@@ -1245,6 +1249,21 @@ Drivers translate database errors from named commands and retain the original ex
 For more details, see the related documentation for read/write splitting, inherited tables, schemas, mapping files, filters, validators, type conversion, and data isolation.
 
 If this project is useful to you, please **Watch**, **Fork**, or **Star** it.
+
+<a name="driver-tests"></a>
+## Driver container tests
+
+On Windows, start Podman and open the driver's `test` directory. Check that the local ports are free and that no test connection variable overrides the local database. Run the driver's `*-pod.start.cmd` in PowerShell. Once the script confirms the database is ready, run these commands in order.
+
+```powershell
+$env:ZONGSOFT_DATA_TESTS = '1'
+dotnet test -f net10.0
+dotnet test -f net11.0
+```
+
+Run the matching `*-pod.stop.cmd` to remove the test pod and its data. Starting a second pod with the same name fails and leaves the first one intact. To rebuild the database, confirm that the current instance is disposable, then stop and start it.
+
+The pods bind only to loopback. Tests read temporary credentials from the container. To use an initialized external test database, skip the pod scripts and set the connection variable listed in the driver README. Tests modify data. Use a disposable database only.
 
 <a name="performance"></a>
 ## Performance

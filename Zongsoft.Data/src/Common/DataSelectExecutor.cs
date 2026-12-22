@@ -246,28 +246,28 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 				}
 
 				reader = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
-				using var scope = new DataSession.Reading(reader);
-
-				//如果启用了分页，则先获取分页信息
 				if(_paging != null && _paging.IsPaged())
 				{
-					//首先执行分页查询
-					if(await scope.ReadAsync(cancellation).ConfigureAwait(false))
-						_paging.Total = (long)Convert.ChangeType(reader.GetValue(0), typeof(long));
-
-					//将读取器移到数据查询
-					await scope.NextResultAsync(cancellation).ConfigureAwait(false);
-
-					//激发分页完成事件
-					var handlers = this.Paginated;
-					if(handlers != null)
+					using(var scope = new DataSession.Reading(reader))
 					{
+						if(await scope.ReadAsync(cancellation).ConfigureAwait(false))
+							_paging.Total = Convert.ToInt64(reader.GetValue(0));
+
+						await scope.NextResultAsync(cancellation).ConfigureAwait(false);
+					}
+
+					// 回调可以发起下一条命令并触发缓冲，但不能等待本次枚举终结。
+					if(this.Paginated is { } handlers)
+					{
+						using var guard = DataSession.GuardReader(reader);
 						var args = new PagingEventArgs(_context.Name, _paging);
+
 						foreach(Func<object, PagingEventArgs, CancellationToken, ValueTask> handler in handlers.GetInvocationList())
 							await handler(this, args, cancellation).ConfigureAwait(false);
 					}
 				}
 
+				using var reading = new DataSession.Reading(reader);
 				return new LazyIterator(_context, _statement, command, reader, _skip, cancellation);
 			}
 			catch(Exception exception)
@@ -288,9 +288,8 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 			private readonly int _skip;
 			private readonly IDataPopulator _populator;
 			private readonly DataSelectContext _context;
-			private readonly SelectStatement _statement;
 			private readonly CancellationToken _cancellation;
-			private readonly IDictionary<string, SlaveToken> _slaves;
+			private readonly List<SlaveToken> _slaves;
 			#endregion
 
 			#region 构造函数
@@ -309,12 +308,11 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 				}
 
 				_context = context;
-				_statement = statement;
 				_command = command;
 				_reader = reader;
 				_skip = skip;
 				_cancellation = cancellation;
-				_slaves = GetSlaves(_context, _statement, _reader);
+				_slaves = GetSlaves(context, statement, reader);
 
 				if(Zongsoft.Common.TypeExtension.IsNullable(typeof(T), out var underlyingType))
 					_populator = DataEnvironment.Populators.GetPopulator(context.Source.Driver, underlyingType, _reader, entity);
@@ -328,7 +326,7 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 
 			public ValueTask<bool> MoveNextAsync() => this.ReadAsync(null);
 
-			// 流式枚举一次只取一行，集合成员在同一保护范围内读完，均不把保护带到调用方。
+			// 只在读取并填充当前行时持有读取保护，从属查询和调用方可以触发按需缓冲。
 			[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder<>))]
 			public async ValueTask<bool> ReadAsync(List<T> items)
 			{
@@ -339,16 +337,18 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 
 				try
 				{
-					using var scope = new DataSession.Reading(reader);
-
 					while(true)
 					{
 						_cancellation.ThrowIfCancellationRequested();
+						T model;
 
-						if(!await scope.ReadAsync(_cancellation).ConfigureAwait(false))
-							break;
+						using(var scope = new DataSession.Reading(reader))
+						{
+							if(!await scope.ReadAsync(_cancellation).ConfigureAwait(false))
+								break;
 
-						var model = _populator.Populate<T>(reader);
+							model = _populator.Populate<T>(reader);
+						}
 
 						if(model != null && _slaves != null)
 							await this.PopulateSlavesAsync(model).ConfigureAwait(false);
@@ -376,114 +376,43 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 			#region 私有方法
 			private async ValueTask PopulateSlavesAsync(T model)
 			{
-				foreach(var slave in DataExecutorUtility.Unwrap(_statement.Slaves))
+				foreach(var slave in _slaves)
 				{
-					if(slave is SelectStatement selection && _slaves.TryGetValue(selection.Alias, out var token))
-					{
-						if(token.Schema.Token.MemberType == null)
-							continue;
-
-						object container = GetCurrentContainer(model, token, _skip);
-
-						if(container == null)
-							continue;
-
-						//先保存父记录的关联参数，子结果可在父读取器前进后再枚举。
-						var parameters = new List<KeyValuePair<string, object>>();
-						foreach(var parameter in token.Parameters)
-							parameters.Add(new(parameter.Name, _reader.GetValue(parameter.Ordinal)));
-
-						var memberType = token.Schema.Token.MemberType;
-						var elementType = Zongsoft.Common.TypeExtension.GetElementType(memberType);
-
-						if(elementType == null)
-						{
-							Zongsoft.Common.TypeExtension.IsAssignableFrom(typeof(IAsyncEnumerable<>), memberType, type =>
-							{
-								elementType = type.GetGenericArguments()[0];
-								return true;
-							});
-						}
-
-						var results = (ILazyCollection)CreateResults(elementType, _context, selection, _skip + 1, null, parameters.ToArray());
-						object value = results;
-
-						//集合成员必须异步物化，避免在异步查询路径中同步读取数据库
-						if(typeof(IEnumerable).IsAssignableFrom(token.Schema.Token.MemberType))
-							value = await results.MaterializeAsync(token.Schema.Token.MemberType.IsArray, _cancellation).ConfigureAwait(false);
-
-						token.Schema.Token.SetValue(ref container, value);
-					}
-				}
-			}
-
-			private static object GetCurrentContainer(object model, SlaveToken token, int skipCount)
-			{
-				if(token.Schema.Parent == null || token.Schema.Parent.Token.IsMultiple)
-					return model;
-
-				var stack = new Stack<SchemaMember>();
-				var member = token.Schema.Parent;
-				var container = model;
-
-				while(member != null)
-				{
-					stack.Push(member);
-					member = member.Parent;
-				}
-
-				int skipped = 0;
-
-				while(stack.TryPop(out member))
-				{
-					if(skipped++ < skipCount)
-						continue;
-
-					container = member.Token.GetValue(container);
+					var container = slave.GetContainer(model, _skip);
 
 					if(container == null)
-						return null;
-				}
+						continue;
 
-				return container;
+					// 每行只复制关联值，列序号和成员类型在打开读取器时解析一次。
+					var results = (ILazyCollection)CreateResults(slave.ElementType, _context, slave.Statement, _skip + 1, null, slave.GetParameters(_reader));
+					object value = results;
+
+					if(slave.Materialize)
+						value = await results.MaterializeAsync(slave.Schema.Token.MemberType.IsArray, _cancellation).ConfigureAwait(false);
+
+					slave.Schema.Token.SetValue(ref container, value);
+				}
 			}
 
-			private static Dictionary<string, SlaveToken> GetSlaves(DataSelectContext context, IStatementBase statement, IDataReader reader)
+			private static List<SlaveToken> GetSlaves(DataSelectContext context, SelectStatement statement, IDataReader reader)
 			{
-				if(statement.HasSlaves)
+				if(!statement.HasSlaves)
+					return null;
+
+				List<SlaveToken> tokens = null;
+
+				foreach(var slave in DataExecutorUtility.Unwrap(statement.Slaves))
 				{
-					var tokens = new Dictionary<string, SlaveToken>(statement.Slaves.Count);
+					if(slave is not SelectStatement selection || string.IsNullOrEmpty(selection.Alias))
+						continue;
 
-					foreach(var slave in DataExecutorUtility.Unwrap(statement.Slaves))
-					{
-						if(slave is SelectStatementBase selection && !string.IsNullOrEmpty(selection.Alias))
-						{
-							var schema = context.Schema.Find(selection.Alias);
+					var schema = context.Schema.Find(selection.Alias);
 
-							if(schema != null)
-								tokens.Add(selection.Alias, new SlaveToken(schema, GetParameters(reader, selection.Alias)));
-						}
-					}
-
-					if(tokens.Count > 0)
-						return tokens;
+					if(schema?.Token.MemberType != null)
+						(tokens ??= []).Add(new SlaveToken(selection, schema, reader));
 				}
 
-				return null;
-
-				static IEnumerable<ParameterToken> GetParameters(IDataReader reader, string path)
-				{
-					if(string.IsNullOrEmpty(path))
-						yield break;
-
-					for(int i = 0; i < reader.FieldCount; i++)
-					{
-						var name = reader.GetName(i);
-
-						if(name.StartsWith("$" + path + ":"))
-							yield return new ParameterToken(name.Substring(path.Length + 2), i);
-					}
-				}
+				return tokens;
 			}
 			#endregion
 
@@ -501,16 +430,68 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 		#endregion
 	}
 
-	private readonly struct SlaveToken(SchemaMember schema, IEnumerable<DataSelectExecutor.ParameterToken> parameters)
+	private sealed class SlaveToken
 	{
-		public readonly SchemaMember Schema = schema;
-		public readonly IEnumerable<ParameterToken> Parameters = parameters;
-	}
+		private readonly SchemaMember[] _path;
+		private readonly List<(string Name, int Ordinal)> _parameters = [];
 
-	private readonly struct ParameterToken(string name, int ordinal)
-	{
-		public readonly string Name = name;
-		public readonly int Ordinal = ordinal;
+		public SlaveToken(SelectStatement statement, SchemaMember schema, IDataReader reader)
+		{
+			this.Statement = statement;
+			this.Schema = schema;
+			var type = schema.Token.MemberType;
+			this.Materialize = typeof(IEnumerable).IsAssignableFrom(type);
+			this.ElementType = Zongsoft.Common.TypeExtension.GetElementType(type);
+
+			if(this.ElementType == null && Zongsoft.Common.TypeExtension.IsAssignableFrom(typeof(IAsyncEnumerable<>), type, out var matches))
+				this.ElementType = matches[0].GetGenericArguments()[0];
+
+			if(schema.Parent != null && !schema.Parent.Token.IsMultiple)
+			{
+				var path = new Stack<SchemaMember>();
+
+				for(var member = schema.Parent; member != null; member = member.Parent)
+					path.Push(member);
+
+				_path = path.ToArray();
+			}
+
+			var prefix = "$" + statement.Alias + ":";
+
+			for(int i = 0; i < reader.FieldCount; i++)
+			{
+				var name = reader.GetName(i);
+
+				if(name.StartsWith(prefix, StringComparison.Ordinal))
+					_parameters.Add((name[prefix.Length..], i));
+			}
+		}
+
+		public SelectStatement Statement { get; }
+		public SchemaMember Schema { get; }
+		public Type ElementType { get; }
+		public bool Materialize { get; }
+
+		public object GetContainer(object model, int skip)
+		{
+			if(_path != null)
+			{
+				for(int i = skip; i < _path.Length && model != null; i++)
+					model = _path[i].Token.GetValue(model);
+			}
+
+			return model;
+		}
+
+		public KeyValuePair<string, object>[] GetParameters(IDataReader reader)
+		{
+			var values = new KeyValuePair<string, object>[_parameters.Count];
+
+			for(int i = 0; i < values.Length; i++)
+				values[i] = new(_parameters[i].Name, reader.GetValue(_parameters[i].Ordinal));
+
+			return values;
+		}
 	}
 	#endregion
 }

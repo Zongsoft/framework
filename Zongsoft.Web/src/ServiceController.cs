@@ -100,7 +100,7 @@ public class ServiceController<TModel, TService> : ServiceControllerBase<TModel,
 					foreach(var part in parts)
 						count += await this.OnDeleteAsync(part, null, cancellation);
 
-					_ = await transaction.CommitAsync(cancellation);
+					await transaction.CommitAsync(cancellation);
 				}
 
 				return count > 0 ? this.Content(count.ToString()) : this.NoContent();
@@ -284,7 +284,7 @@ public class SubserviceController<TModel, TService> : ServiceControllerBase<TMod
 					foreach(var part in parts)
 						count += await this.OnDeleteAsync(part, this.GetParameters(), cancellation);
 
-					_ = await transaction.CommitAsync(cancellation);
+					await transaction.CommitAsync(cancellation);
 				}
 
 				return count > 0 ? this.Content(count.ToString()) : this.NoContent();

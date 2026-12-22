@@ -30,22 +30,12 @@ namespace Zongsoft.Data.Common;
 partial class DataSession
 {
 	#region 枚举定义
-	private enum State : byte
-	{
-		Active,
-		Draining,
-		Completing,
-		Completed,
-	}
-
-	private enum Signal : byte
+	private enum Decision : byte
 	{
 		None,
 		Commit,
 		Rollback,
 		Dispose,
-		Release,
-		Publish,
 	}
 
 	internal enum LeaseKind
@@ -61,86 +51,42 @@ partial class DataSession
 
 	#region 成员字段
 	private TaskCompletionSource _drained;
-	private ExceptionDispatchInfo _error;
 	private int _reading;
 	private int _activities;
-	private volatile Signal _completion;
-	private readonly object _synchrolock;
-	private readonly TaskCompletionSource<EnlistmentResult> _completionSource;
-	private volatile EnlistmentResult _result;
+	private volatile Decision _completion;
+	private ExceptionDispatchInfo _failure;
+	private readonly object _synchrolock = new();
+	private readonly TaskCompletionSource<EnlistmentResult> _completionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 	#endregion
 
 	#region 会话状态
-	private static EnlistmentPhase GetPhase(Signal signal) => signal == Signal.Commit ? EnlistmentPhase.Commit : EnlistmentPhase.Rollback;
-
-	private bool IsAmbientClosing()
+	private static bool IsClosing(TransactionContext context)
 	{
-		if(_ambient == null)
-			return false;
-
-		var current = TransactionContext.Current;
-		return DataAccessContextUtility.IsClosing(_ambient) ||
-			(!ReferenceEquals(current, _ambient) && ReferenceEquals(current?.Root, _ambient.Root) && DataAccessContextUtility.IsClosing(current));
-	}
-
-	// 仅在会话锁内判断。最后一个共享活动归还后等待信号仍可能存在，以活动数为准。
-	private State GetState()
-	{
-		if(!this.IsCompletionRequested)
-			return State.Active;
-
-		if(_activities != 0)
-			return State.Draining;
-
-		return this.IsCompleted ? State.Completed : State.Completing;
-	}
-
-	// 仅在会话锁内转换。返回 true 表示状态改变，调用方在锁外启动终结、唤醒等待者或报告故障。
-	private bool Transition(Signal signal, EnlistmentResult result = null, CancellationToken cancellation = default)
-	{
-		switch(this.GetState())
+		for(; context != null; context = context.Parent)
 		{
-			case State.Active when signal == Signal.Release:
-				_activities--;
-				return false;
-			case State.Active when signal is Signal.Commit or Signal.Rollback or Signal.Dispose:
-				if(signal == Signal.Commit)
-					cancellation.ThrowIfCancellationRequested();
-
-				// 有活动时进入 Draining，否则直接进入 Completing。
-				if(_activities != 0)
-					_drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-				_completion = signal;
+			if(context.IsCompletionRequested)
 				return true;
-			case State.Draining when signal == Signal.Release:
-				// 只有最后一个活动能从 Draining 进入 Completing。
-				return --_activities == 0;
-			case State.Completing when signal == Signal.Publish:
-				_result = result;
-				return true;
-			case State.Draining or State.Completing or State.Completed when signal is Signal.Commit or Signal.Rollback or Signal.Dispose:
-				return false;
-			default:
-				throw new InvalidOperationException();
 		}
+
+		return false;
 	}
+
+	private bool IsAmbientClosing() => _ambient != null && (_ambient.IsCompletionRequested ||
+		TransactionContext.Current is { } current && current.Root == _ambient && IsClosing(current));
 
 	// 准入与登记必须在同一临界区。独立和外部连接只检查准入，不计入共享活动。
-	private LeaseKind Reserve(LeaseKind kind, SessionCommand command = null, IDataAccessContext owner = null, bool write = false)
+	private LeaseKind Reserve(LeaseKind kind, SessionCommand command = null, IDataAccessContext owner = null)
 	{
 		lock(_synchrolock)
 		{
-			switch(this.GetState())
+			if(this.IsCompletionRequested || this.IsAmbientClosing())
 			{
-				case State.Active when !this.IsAmbientClosing():
-					break;
-				case State.Active or State.Draining when kind == LeaseKind.Session && this.IsContinuing(command, owner):
-					// 根可能已经关闭登记，但尚未通知本会话。只有已登记操作自身能继续加载或写入。
-					break;
-				case State.Completed when _ambient == null && kind == LeaseKind.SessionReader && !write:
+				// 独立会话终结后，延迟查询只能另开只读连接。
+				if(_ambient == null && this.IsCompleted && kind == LeaseKind.SessionReader && !command.IsWriting)
 					return LeaseKind.Owned;
-				default:
+
+				// 关闭登记后，只有已持有共享活动的导入或复合写入可以继续。
+				if(kind != LeaseKind.Session || !this.IsContinuing(command, owner))
 					throw new DataException(Properties.Resources.DataSession_Completed_Message);
 			}
 
@@ -148,8 +94,10 @@ partial class DataSession
 			{
 				case LeaseKind.Owned or LeaseKind.External:
 					return kind;
-				case LeaseKind.SessionReader when !_ShareConnectionSupported_ && _reading > 0:
-					if(write && _TransactionSupported_)
+				case LeaseKind.Session or LeaseKind.SessionReader when _ambient != null && _reading > 0:
+					throw new InvalidOperationException(Properties.Resources.DataSession_ReaderBusy_Message);
+				case LeaseKind.SessionReader when !_shareConnectionSupported && _reading > 0:
+					if(command.IsWriting && _transactionSupported)
 						throw new DataException(Properties.Resources.DataSession_ActiveReader_Message);
 					return LeaseKind.Owned;
 				case LeaseKind.Import when _import != null:
@@ -157,13 +105,15 @@ partial class DataSession
 			}
 
 			// 导入准备本身不占用连接。持有原生租约的复合操作只允许自己的写入命令进入。
-			if(_isAborted != null && _TransactionSupported_)
+			if(_isAborted != null && _transactionSupported)
 			{
 				var active = _activities - (_import == null ? 0 : 1);
 
 				if(active > _borrowers || (kind == LeaseKind.Session && owner != null && _borrowers != 0) || (_owner != null && !ReferenceEquals(_owner, command?.Owner)))
 					throw new InvalidOperationException(Properties.Resources.DataSession_ConnectionBusy_Message);
 			}
+
+			_activity ??= _participant?.Enter();
 
 			if(kind == LeaseKind.SessionReader)
 				_reading++;
@@ -179,6 +129,16 @@ partial class DataSession
 		_import != null && ReferenceEquals(_import, owner) ||
 		_owner != null && ReferenceEquals(_owner, command?.Owner);
 
+	// 物理租约和未结束的枚举共用一次登记。缓冲归还连接，枚举仍占用根事务。
+	private void ExitIfIdle()
+	{
+		if(_activities != 0 || _readers?.Count > 0)
+			return;
+
+		_activity?.Dispose();
+		_activity = null;
+	}
+
 	private ValueTask ReleaseAsync(LeaseKind kind)
 	{
 		lock(_synchrolock)
@@ -193,16 +153,21 @@ partial class DataSession
 			else if(kind == LeaseKind.Import)
 				_import = null;
 
-			if(!this.Transition(Signal.Release))
+			if(--_activities != 0)
+				return ValueTask.CompletedTask;
+
+			this.ExitIfIdle();
+
+			if(_drained == null)
 				return ValueTask.CompletedTask;
 		}
 
 		// 最后一个租约只通知活动清空，终结仍由接受决议的异步流程执行。
 		_drained.TrySetResult();
-		return new(_completionSource.Task);
+		return _ambient == null ? new(_completionSource.Task) : ValueTask.CompletedTask;
 	}
 
-	private ValueTask<EnlistmentResult> RequestCompletionAsync(Signal completion, CancellationToken cancellation = default)
+	private ValueTask<EnlistmentResult> RequestCompletionAsync(Decision completion, CancellationToken cancellation = default)
 	{
 		// 操作、处置和环境事务登记均不得反向等待调用链中的会话。
 		if(_executing.IsEntered)
@@ -210,8 +175,16 @@ partial class DataSession
 
 		lock(_synchrolock)
 		{
-			if(!this.Transition(completion, cancellation: cancellation))
+			if(this.IsCompletionRequested)
 				return new(_completionSource.Task);
+
+			if(completion == Decision.Commit)
+				cancellation.ThrowIfCancellationRequested();
+
+			if(_activities > 0)
+				_drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			_completion = completion;
 		}
 
 		_ = this.FinishAsync();
@@ -220,12 +193,12 @@ partial class DataSession
 	#endregion
 
 	#region 完成管理
-	private async ValueTask CompleteAsync(Signal completion, CancellationToken cancellation)
+	private async ValueTask CompleteAsync(Decision completion, CancellationToken cancellation)
 	{
-		var result = await this.RequestCompletionAsync(completion, cancellation).ConfigureAwait(false);
-		_error?.Throw();
+		await this.RequestCompletionAsync(completion, cancellation).ConfigureAwait(false);
+		_failure?.Throw();
 
-		if(result.Phase != GetPhase(completion))
+		if((completion == Decision.Commit) != (_completion == Decision.Commit))
 			throw new DataException(Properties.Resources.DataSession_Completed_Message);
 	}
 
@@ -261,7 +234,7 @@ partial class DataSession
 		try
 		{
 			var message = string.Format(Properties.Resources.DataSession_WaitingForLeases_Message, _sourceName, seconds, activities);
-			var data = new { Source = _sourceName, RootIdentifier = _ambient?.Root.Identifier, Phase = GetPhase(_completion).ToString(), Activities = activities, Readers = readers };
+			var data = new { Source = _sourceName, RootIdentifier = _ambient?.Identifier, Phase = _completion.ToString(), Activities = activities, Readers = readers };
 			await Diagnostics.Logging.GetLogging("Zongsoft.Data.Transactions").WarnAsync(message, data, CancellationToken.None).ConfigureAwait(false);
 		}
 		catch(Exception exception)
@@ -274,6 +247,8 @@ partial class DataSession
 	#region 资源终结
 	private async Task FinishAsync()
 	{
+		EnlistmentResult result;
+
 		try
 		{
 			if(_drained != null)
@@ -283,102 +258,86 @@ partial class DataSession
 			}
 
 			using var scope = this.Enter(_finishing);
-			var result = _completion == Signal.Dispose && _ambient != null && !ReferenceEquals(TransactionContext.Current?.Root, _ambient.Root) ?
-				await this.FinishIsolatedAsync().ConfigureAwait(false) :
-				await this.FinishCoreAsync().ConfigureAwait(false);
 
-			lock(_synchrolock)
-				this.Transition(Signal.Publish, result);
-
-			if(_ambient == null && _result.HasFailures)
-				await TransactionContext.SuppressAsync(() => this.ReportAsync(_result)).ConfigureAwait(false);
+			if(_completion == Decision.Dispose && _ambient != null && !ReferenceEquals(TransactionContext.Current?.Root, _ambient))
+			{
+				result = default;
+				await TransactionContext.SuppressAsync(async () => result = await this.FinishCoreAsync().ConfigureAwait(false)).ConfigureAwait(false);
+			}
+			else
+				result = await this.FinishCoreAsync().ConfigureAwait(false);
 		}
 		catch(Exception exception)
 		{
-			_completionSource.TrySetException(exception);
-			return;
+			result = new(TransactionStatus.Undetermined, exception);
 		}
 
-		// 唤醒共享任务的等待者前，先结束回调范围，避免派生调用流误判重入。
-		_completionSource.TrySetResult(_result);
-	}
+		if(_completion == Decision.Dispose && _ambient == null && result.Exception != null)
+			await this.ReportAsync(result.Exception, nameof(DbTransaction.RollbackAsync)).ConfigureAwait(false);
 
-	// 提前处置时不把其它根事务传给驱动，也不重新引入已被抑制的环境事务。
-	private async ValueTask<EnlistmentResult> FinishIsolatedAsync()
-	{
-		EnlistmentResult result = null;
-		await TransactionContext.SuppressAsync(async () => result = await this.FinishCoreAsync().ConfigureAwait(false)).ConfigureAwait(false);
-		return result;
+		if(result.Exception != null)
+			_failure = ExceptionDispatchInfo.Capture(result.Exception);
+
+		_completionSource.TrySetResult(result);
 	}
 
 	private async ValueTask<EnlistmentResult> FinishCoreAsync()
 	{
 		var transaction = Interlocked.Exchange(ref _transaction, null);
 		var connection = Interlocked.Exchange(ref _connection, null);
-		var phase = GetPhase(_completion);
-		List<TransactionFailure> failures = null;
-		TransactionStatus? status = null;
+		var commit = _completion == Decision.Commit;
+		Exception error = null;
 
 		try
 		{
+			if(commit)
+			{
+				try { await this.ValidateCommitAsync(transaction).ConfigureAwait(false); }
+				catch(Exception exception)
+				{
+					commit = false;
+					error = await this.MapFailureAsync(exception).ConfigureAwait(false);
+				}
+			}
+
 			if(transaction != null)
 			{
-				// 等待全部租约归还后才验证。仅在尚未调用提供程序提交时，验证失败才允许改为显式回滚。
-				var commit = phase == EnlistmentPhase.Commit;
-
-				if(commit)
-				{
-					try
-					{
-						await this.ValidateCommitAsync(transaction).ConfigureAwait(false);
-					}
-					catch(Exception exception)
-					{
-						commit = false;
-						await this.RecordFailureAsync(failures ??= [], true, exception).ConfigureAwait(false);
-					}
-				}
-
 				try
 				{
 					if(commit)
 						await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
 					else
 						await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
-
-					status = commit ? TransactionStatus.Committed : TransactionStatus.Aborted;
 				}
 				catch(Exception exception)
 				{
-					status = TransactionStatus.Undetermined;
-					await this.RecordFailureAsync(failures ??= [], commit, exception).ConfigureAwait(false);
+					// 发出提交后不能推断结果，更不能用第二次决议覆盖它。
+					var failure = commit ? await this.MapFailureAsync(exception).ConfigureAwait(false) : Normalize(exception);
+					return new(TransactionStatus.Undetermined, error == null ? failure : new AggregateException(error, failure));
 				}
 			}
+
+			return new(commit ? TransactionStatus.Committed : TransactionStatus.Aborted, error);
 		}
 		finally
 		{
 			if(transaction != null)
-				failures = await DisposeResourceAsync(transaction, nameof(DbTransaction), failures).ConfigureAwait(false);
-
+				await this.DisposeResourceAsync(transaction, nameof(DbTransaction)).ConfigureAwait(false);
 			if(connection != null)
-				failures = await DisposeResourceAsync(connection, nameof(DbConnection), failures).ConfigureAwait(false);
+				await this.DisposeResourceAsync(connection, nameof(DbConnection)).ConfigureAwait(false);
 
-			try
-			{
-				_semaphore.Dispose();
-			}
-			catch(Exception exception)
-			{
-				(failures ??= []).Add(new(TransactionFailureKind.Cleanup, exception, nameof(SemaphoreSlim)));
-			}
+			_semaphore.Dispose();
 		}
-
-		return new(phase, status, _sourceName, failures);
 	}
 
 	private async ValueTask ValidateCommitAsync(DbTransaction transaction)
 	{
+		// 不支持物理事务的会话也可能在缓冲过程中失效。
 		Volatile.Read(ref _transactionFailure)?.Throw();
+
+		if(transaction == null)
+			return;
+
 		if(_savepoint != null)
 			await this.CheckTransactionAsync(transaction, false).ConfigureAwait(false);
 
@@ -389,81 +348,48 @@ partial class DataSession
 			throw new DataException(Properties.Resources.DataProvider_ExecutionFailed_Message);
 	}
 
-	private static async ValueTask<List<TransactionFailure>> DisposeResourceAsync(IAsyncDisposable resource, string source, List<TransactionFailure> failures)
+	private async ValueTask DisposeResourceAsync(IAsyncDisposable resource, string source)
 	{
-		try
-		{
-			await resource.DisposeAsync().ConfigureAwait(false);
-		}
-		catch(Exception exception)
-		{
-			(failures ??= []).Add(new(TransactionFailureKind.Cleanup, exception, source));
-		}
-
-		return failures;
+		try { await resource.DisposeAsync().ConfigureAwait(false); }
+		catch(Exception error) { await this.ReportAsync(error, source).ConfigureAwait(false); }
 	}
-	#endregion
 
-	#region 异常处理
-	private async ValueTask RecordFailureAsync(List<TransactionFailure> failures, bool commit, Exception exception)
+	private static Exception Normalize(Exception error) => error is OperationCanceledException ?
+		new DataException(Properties.Resources.DataProvider_ExecutionFailed_Message, error) : error;
+
+	private async ValueTask<Exception> MapFailureAsync(Exception exception)
 	{
-		var error = exception;
-		Exception mappingFailure = null;
-
-		// 提交时可能才检查延迟约束。只接受保留提供程序原始异常的映射。
-		if(commit && exception is DbException)
+		if(exception is DbException)
 		{
 			try
 			{
 				var mapped = await _source.Driver.OnErrorAsync(null, exception, CancellationToken.None).ConfigureAwait(false);
+
 				if(mapped is DataAccessException && ReferenceEquals(mapped.InnerException, exception))
-					error = mapped;
+					return mapped;
 			}
 			catch(Exception mapping)
 			{
 				if(!ReferenceEquals(mapping, exception))
-					mappingFailure = mapping;
+					await this.ReportAsync(mapping, nameof(IDataDriver)).ConfigureAwait(false);
 			}
 		}
 
-		failures.Add(new(commit ? TransactionFailureKind.Commit : TransactionFailureKind.Rollback, error, nameof(DbTransaction)));
-		if(mappingFailure != null)
-			failures.Add(new(TransactionFailureKind.Mapping, mappingFailure, nameof(IDataDriver)));
-
-		if(_ambient == null)
-		{
-			if(error is OperationCanceledException)
-				error = new DataException(Properties.Resources.DataProvider_ExecutionFailed_Message, error);
-
-			_error = ExceptionDispatchInfo.Capture(_error == null ? error : new AggregateException(_error.SourceException, error));
-		}
+		return Normalize(exception);
 	}
 
-	private async ValueTask ReportAsync(EnlistmentResult result)
+	private ValueTask ReportAsync(Exception error, string source) => TransactionContext.SuppressAsync(async () =>
 	{
 		try
 		{
-			var failures = result.Failures.Where(item => _completion == Signal.Dispose || item.Kind is TransactionFailureKind.Cleanup or TransactionFailureKind.Mapping).ToArray();
-			if(failures.Length == 0)
-				return;
-
-			var error = failures.Length == 1 ? failures[0].Exception : new AggregateException(failures.Select(item => item.Exception));
-			var data = new
-			{
-				result.Source,
-				result.Phase,
-				result.Status,
-				IsImplicit = _completion == Signal.Dispose,
-				Failures = failures.Select(item => new { item.Kind, item.Source }).ToArray(),
-			};
-
+			var data = new { Source = _sourceName, RootIdentifier = _ambient?.Identifier, Phase = _completion.ToString(), Resource = source };
 			await Diagnostics.Logging.GetLogging("Zongsoft.Data.Transactions").ErrorAsync(error, data, CancellationToken.None).ConfigureAwait(false);
 		}
 		catch(Exception exception)
 		{
 			this.TraceFailure(exception);
 		}
-	}
+	});
 
 	private void TraceFailure(Exception exception)
 	{
@@ -652,6 +578,19 @@ partial class DataSession
 				owner.InputFailure = failure;
 
 			throw failure;
+		}
+	}
+	#endregion
+
+	#region 事务登记
+	private sealed class Enlistment(DataSession session) : IEnlistment
+	{
+		public ValueTask<EnlistmentResult> CommitAsync() => session.RequestCompletionAsync(Decision.Commit);
+		public async ValueTask<EnlistmentResult> RollbackAsync()
+		{
+			// 即使会话已在自行处置并等待租约，也必须收回根事务持有的读取器。
+			await session.ReclaimReadersAsync().ConfigureAwait(false);
+			return await session.RequestCompletionAsync(Decision.Rollback).ConfigureAwait(false);
 		}
 	}
 	#endregion

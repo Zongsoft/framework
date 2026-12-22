@@ -44,7 +44,7 @@ public class DeadlockTest
 				accessor.Error -= OnError;
 				Assert.Equal(code, cause.Number);
 
-				var session = Assert.IsType<DataSession>(root.Context.Parameters["Zongsoft.Data:DataSession"]);
+				var session = root.GetSession();
 				var retry = accessor.ExecuteAsync(command.QualifiedName, cancellation).AsTask();
 
 				if(code is 1206 or 1213)
@@ -65,7 +65,7 @@ public class DeadlockTest
 		});
 
 	[Fact]
-	public async Task CommitWaitsForBoundCommandPreparationAsync()
+	public async Task CommitRejectsActiveBoundCommandPreparationAsync()
 	{
 		var preparing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -80,12 +80,14 @@ public class DeadlockTest
 			var prepare = command.PrepareAsync(cancellation);
 			await preparing.Task.WaitAsync(cancellation);
 			var commit = root.CommitAsync(cancellation);
-			var waiting = session.IsCompletionRequested && !commit.IsCompleted;
+			var rejected = !session.IsCompletionRequested && commit.IsFaulted;
 			resume.SetResult();
 
-			Assert.True(waiting);
+			Assert.True(rejected);
+			await Assert.ThrowsAsync<InvalidOperationException>(() => commit);
 			await prepare.WaitAsync(cancellation);
-			Assert.Equal(TransactionStatus.Committed, (await commit.WaitAsync(cancellation)).Status);
+			await root.CommitAsync(cancellation);
+			Assert.Equal(TransactionStatus.Committed, root.Context.Status);
 		}, (server, _) =>
 		{
 			server.Preparing = token =>
@@ -210,7 +212,7 @@ public class DeadlockTest
 				var rows = accessor.ExecuteAsync<int>(command.QualifiedName, cancellation);
 				var failure = await Assert.ThrowsAsync<MySqlException>(() => Global.ToArrayAsync(rows, cancellation).AsTask());
 				Assert.Same(failure, await Assert.ThrowsAsync<MySqlException>(() => accessor.ExecuteScalarAsync(command.QualifiedName, cancellation).AsTask()));
-				var session = Assert.IsType<DataSession>(root.Context.Parameters["Zongsoft.Data:DataSession"]);
+				var session = root.GetSession();
 				await AssertCompletionAsync(root, session, 1213, failure, cancellation);
 			}
 			finally { Mapping.Commands.Remove(command.QualifiedName); }
@@ -238,7 +240,7 @@ public class DeadlockTest
 				Assert.IsType(scalar ? typeof(FormatException) : typeof(InvalidCastException), failure.InnerExceptions[0]);
 				var deadlock = Assert.IsType<MySqlException>(failure.InnerExceptions[1]);
 				Assert.Same(deadlock, await Assert.ThrowsAsync<MySqlException>(() => accessor.ExecuteAsync(write.QualifiedName, cancellation).AsTask()));
-				var session = Assert.IsType<DataSession>(root.Context.Parameters["Zongsoft.Data:DataSession"]);
+				var session = root.GetSession();
 				await AssertCompletionAsync(root, session, 1213, deadlock, cancellation);
 			}
 			finally
@@ -282,7 +284,7 @@ public class DeadlockTest
 				try
 				{
 					await stopped.Task.WaitAsync(cancellation);
-					var active = Assert.IsType<DataSession>(root.Context.Parameters["Zongsoft.Data:DataSession"]);
+					var active = root.GetSession();
 					rejected = await Record.ExceptionAsync(async () =>
 					{
 						if(borrow)
@@ -297,14 +299,14 @@ public class DeadlockTest
 
 				var deadlock = await Assert.ThrowsAsync<MySqlException>(() => failed);
 				Assert.IsType<InvalidOperationException>(rejected);
-				var session = Assert.IsType<DataSession>(root.Context.Parameters["Zongsoft.Data:DataSession"]);
+				var session = root.GetSession();
 				await AssertCompletionAsync(root, session, 1213, deadlock, cancellation);
 			}
 			finally { Mapping.Commands.Remove(command.QualifiedName); }
 		});
 
 	[Fact]
-	public async Task CommitWaitingForAnInFlightCommandSeesTheDeadlockAsync()
+	public async Task CommitAfterRejectedAttemptSeesTheDeadlockAsync()
 	{
 		var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		var respond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -321,12 +323,13 @@ public class DeadlockTest
 				var execution = accessor.ExecuteAsync(command.QualifiedName, cancellation).AsTask();
 				await sent.Task.WaitAsync(cancellation);
 				var commit = root.CommitAsync(cancellation);
-				var waiting = !commit.IsCompleted;
+				var rejected = commit.IsFaulted;
 				respond.SetResult();
 
 				var error = await Record.ExceptionAsync(() => execution);
-				var failure = await Record.ExceptionAsync(() => commit);
-				Assert.True(waiting);
+				var failure = await Record.ExceptionAsync(() => root.CommitAsync(cancellation));
+				Assert.True(rejected);
+				await Assert.ThrowsAsync<InvalidOperationException>(() => commit);
 				Assert.Equal(1213, Assert.IsType<MySqlException>(error).Number);
 				Assert.Same(error, failure);
 				Assert.Equal(TransactionStatus.Aborted, root.Context.Status);
@@ -415,9 +418,8 @@ public class DeadlockTest
 		var condition = Assert.IsAssignableFrom<Zongsoft.Common.IPredication>(Assert.Single(Transaction.Features.GetFeatures()));
 		if(code == 0)
 		{
-			var result = await root.CommitAsync(cancellation);
-			Assert.Equal(TransactionStatus.Committed, result.Status);
-			Assert.Empty(result.Failures);
+			await root.CommitAsync(cancellation);
+			Assert.Equal(TransactionStatus.Committed, root.Context.Status);
 			Assert.True(await condition.PredicateAsync(null, cancellation));
 		}
 		else
@@ -428,9 +430,7 @@ public class DeadlockTest
 				Assert.Same(failure, error);
 			Assert.Equal(TransactionStatus.Aborted, root.Context.Status);
 			Assert.False(await condition.PredicateAsync(null, cancellation));
-			var fault = Assert.Single(root.Context.Completion.Failures);
-			Assert.Equal(TransactionFailureKind.Commit, fault.Kind);
-			Assert.Same(error, fault.Exception);
+			Assert.Same(error, session.Completion.Exception);
 		}
 
 		Assert.Equal(root.Context.Status, session.Completion.Status);

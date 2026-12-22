@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Version>4.2.0</Version>
-		<PackageReleaseNotes>可写多语句命令在提交前完成执行。区分主键、唯一约束和外键冲突，并保留原始数据库异常。</PackageReleaseNotes>
+		<Version>4.3.0</Version>
+		<PackageReleaseNotes>请配套使用 Core 8.9.0 和 Data 8.4.0。可写多语句命令在提交前完成执行。区分主键、唯一约束和外键冲突，并保留原始数据库异常。</PackageReleaseNotes>
 		<Product>Zongsoft Data Driver for SQLite</Product>
 		<Description>This is a data driver for SQLite of the Zongsoft data engine.</Description>
 		<RootNamespace>Zongsoft.Data.SQLite</RootNamespace>
@@ -39,8 +39,8 @@
 		</When>
 		<Otherwise>
 			<ItemGroup>
-				<PackageReference Include="Zongsoft.Core" VersionOverride="8.8.0" />
-				<PackageReference Include="Zongsoft.Data" VersionOverride="8.3.0" />
+				<PackageReference Include="Zongsoft.Core" VersionOverride="8.9.0" />
+				<PackageReference Include="Zongsoft.Data" VersionOverride="8.4.0" />
 			</ItemGroup>
 		</Otherwise>
 	</Choose>

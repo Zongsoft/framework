@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Version>2.2.0</Version>
-		<PackageReleaseNotes>提交前检查事务是否已失效，避免将数据库回滚报告为提交成功。批量导入同时保留输入处理和资源释放故障。</PackageReleaseNotes>
+		<Version>2.3.0</Version>
+		<PackageReleaseNotes>请配套使用 Core 8.9.0 和 Data 8.4.0。提交前检查事务是否已失效，避免将数据库回滚报告为提交成功。批量导入同时保留输入处理和资源释放故障。</PackageReleaseNotes>
 		<Product>Zongsoft Data Driver for PostgreSQL</Product>
 		<Description>This is a data driver for PostgreSQL of the Zongsoft data engine.</Description>
 		<RootNamespace>Zongsoft.Data.PostgreSql</RootNamespace>
@@ -38,8 +38,8 @@
 		</When>
 		<Otherwise>
 			<ItemGroup>
-				<PackageReference Include="Zongsoft.Core" VersionOverride="8.8.0" />
-				<PackageReference Include="Zongsoft.Data" VersionOverride="8.3.0" />
+				<PackageReference Include="Zongsoft.Core" VersionOverride="8.9.0" />
+				<PackageReference Include="Zongsoft.Data" VersionOverride="8.4.0" />
 			</ItemGroup>
 		</Otherwise>
 	</Choose>

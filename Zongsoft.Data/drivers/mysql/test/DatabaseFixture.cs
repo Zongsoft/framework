@@ -7,10 +7,6 @@ namespace Zongsoft.Data.MySql.Tests;
 
 public class DatabaseFixture : IAsyncDisposable
 {
-	#region 常量定义
-	private const string CONNECTION_STRING = @"Server=127.0.0.1;Database=zongsoft;UserName=program;Password=xxxxxx;Charset=utf8mb4;ConvertZeroDatetime=true;AllowZeroDateTime=true;AllowLoadLocalInfile=true;AllowPublicKeyRetrieval=true;";
-	#endregion
-
 	#region 私有变量
 	private readonly Mapping.Loader _loader;
 	#endregion
@@ -18,6 +14,20 @@ public class DatabaseFixture : IAsyncDisposable
 	#region 构造函数
 	public DatabaseFixture()
 	{
+		var driver = Configuration.MySqlConnectionSettingsDriver.Instance;
+		this.ConnectionSettings = TestPod.GetSettings("mysql", driver, password => new Configuration.MySqlConnectionSettings(driver, null)
+		{
+			Server = "127.0.0.1",
+			Database = "zongsoft",
+			UserName = "program",
+			Password = password,
+			Charset = "utf8mb4",
+			ConvertZeroDateTime = true,
+			AllowZeroDateTime = true,
+			AllowLoadLocalInfile = true,
+			AllowPublicKeyRetrieval = true,
+		});
+
 		Mapping.Commands
 			.Add("TruncateLog", DataCommandMutability.Delete)
 			.Script(MySqlDriver.NAME, "TRUNCATE TABLE `Log`");
@@ -25,7 +35,6 @@ public class DatabaseFixture : IAsyncDisposable
 		Mapping.Loaders.Add(_loader = new Metadata.Profiles.MetadataFileLoader(AppContext.BaseDirectory));
 		DataEnvironment.Drivers.Add(MySqlDriver.Instance);
 
-		this.ConnectionSettings = Configuration.MySqlConnectionSettingsDriver.Instance.GetSettings(Environment.GetEnvironmentVariable("ZONGSOFT_MYSQL_TEST_CONNECTION_STRING") ?? CONNECTION_STRING);
 		this.Accessor = DataAccessProvider.Instance.GetAccessor("Zongsoft.Data.MySql.Tests", new DataAccessOptions([this.ConnectionSettings]));
 		this.Accessor.Sequencer.Sequence = new Zongsoft.Data.Tests.SequenceMocker(TimeSpan.FromMilliseconds(10));
 	}

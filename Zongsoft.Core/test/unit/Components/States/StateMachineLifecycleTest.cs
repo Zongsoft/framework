@@ -76,7 +76,7 @@ public class StateMachineLifecycleTest
 			Assert.False(disposal.IsCompleted);
 			Assert.Same(disposal, machine.DisposeAsync().AsTask());
 			Assert.Equal(1, handler.Finishes);
-			Assert.Equal(EnlistmentPhase.Commit, enlistment.Phase);
+			Assert.Equal(TransactionStatus.Committed, enlistment.Phase);
 			Assert.False(enlistment.Cancellation.CanBeCanceled);
 
 			if(fail)
@@ -118,7 +118,7 @@ public class StateMachineLifecycleTest
 			var disposal = machine.DisposeAsync().AsTask();
 			await enlistment.Entered.Task.WaitAsync(_timeout);
 			Assert.False(disposal.IsCompleted);
-			Assert.Equal(EnlistmentPhase.Rollback, enlistment.Phase);
+			Assert.Equal(TransactionStatus.Aborted, enlistment.Phase);
 			enlistment.Release.SetException(cleanupFailure);
 
 			var failure = await Assert.ThrowsAsync<AggregateException>(() => disposal.WaitAsync(_timeout));
@@ -187,7 +187,7 @@ public class StateMachineLifecycleTest
 			Assert.Equal(2, diagram.Writes);
 			Assert.Equal([1, 2], diagram.WrittenStates);
 			Assert.Equal(["first", "second"], diagram.Descriptions);
-			Assert.Equal(EnlistmentPhase.Commit, enlistment.Phase);
+			Assert.Equal(TransactionStatus.Committed, enlistment.Phase);
 			Assert.Equal(CancellationToken.None, enlistment.Cancellation);
 			enlistment.Release.TrySetResult();
 			await operation.WaitAsync(_timeout);
@@ -387,17 +387,20 @@ public class StateMachineLifecycleTest
 		public TaskCompletionSource Entered { get; } = NewGate();
 		public TaskCompletionSource Release { get; } = NewGate();
 		public int Calls { get; private set; }
-		public EnlistmentPhase Phase { get; private set; }
+		public TransactionStatus Phase { get; private set; }
 		public CancellationToken Cancellation { get; private set; }
-		public async ValueTask<EnlistmentResult> OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation = default)
+		public ValueTask<EnlistmentResult> CommitAsync() => this.FinishAsync(TransactionStatus.Committed);
+		public ValueTask<EnlistmentResult> RollbackAsync() => this.FinishAsync(TransactionStatus.Aborted);
+
+		private async ValueTask<EnlistmentResult> FinishAsync(TransactionStatus status)
 		{
 			this.Calls++;
-			this.Phase = context.Phase;
-			this.Cancellation = cancellation;
+			this.Phase = status;
+			this.Cancellation = CancellationToken.None;
 			this.Entered.TrySetResult();
 			await this.Release.Task;
 
-			return new(context.Phase, null);
+			return new(status);
 		}
 	}
 

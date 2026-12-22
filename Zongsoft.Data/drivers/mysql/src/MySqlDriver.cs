@@ -115,12 +115,6 @@ public class MySqlDriver : DataDriverBase
 	#endregion
 
 	#region 内部方法
-	internal static ValueTask<DataSession.ConnectionLease> AcquireLeaseAsync(IDataAccessContext context, bool suppressed, CancellationToken cancellation)
-	{
-		var acquire = context.GetFeature<Func<bool, CancellationToken, ValueTask<DataSession.ConnectionLease>>>();
-		return acquire == null ? context.Session.AcquireLeaseAsync(suppressed, cancellation) : acquire(suppressed, cancellation);
-	}
-
 	// 只观察租约所属连接的提供程序调用。绑定、输入和回填回调可能在其它连接上失败。
 	internal static async Task<T> ExecuteAsync<T>(IDataAccessContext context, DataSession.ConnectionLease lease,
 		Func<CancellationToken, Task<T>> execute, CancellationToken cancellation)

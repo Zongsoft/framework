@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Version>8.8.0</Version>
+		<Version>8.9.0</Version>
 		<Product>Zongsoft Core Library</Product>
 		<Description>This is a core library about Zongsoft development framework.</Description>
 		<RootNamespace>Zongsoft</RootNamespace>
@@ -10,7 +10,7 @@
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<PackageProjectUrl>https://github.com/Zongsoft/framework</PackageProjectUrl>
 		<RepositoryUrl>https://github.com/Zongsoft/framework/tree/main/Zongsoft.Core</RepositoryUrl>
-		<PackageReleaseNotes>CommitAsync 和 RollbackAsync 返回事务终结结果。根事务提交前须先终结所有嵌套事务。请重新编译调用方并适配 IEnlistment 实现。使用 Web、Data 或 Plugins.Web 时，分别升级到至少 8.3.0、8.3.0、8.2.0，并同步更新数据库驱动。</PackageReleaseNotes>
+		<PackageReleaseNotes>CommitAsync 和 RollbackAsync 返回 Task，终结状态通过 Context.Status 查询。子事务回滚后根事务只能回滚。提交和回滚通知均由根事务执行。请重新编译调用方并适配 IEnlistment 实现。使用 Web、Data 或 Plugins.Web 时，分别升级到至少 8.4.0、8.4.0、8.3.0，并同步更新数据库驱动。</PackageReleaseNotes>
 	</PropertyGroup>
 
 	<PropertyGroup>

@@ -15,14 +15,20 @@ public class DatabaseFixture : IAsyncDisposable
 		if(!Global.IsTestingEnabled)
 			return;
 
-		var connectionString = Environment.GetEnvironmentVariable("ZONGSOFT_CLICKHOUSE_TEST_CONNECTION_STRING");
-		if(string.IsNullOrWhiteSpace(connectionString))
-			throw new InvalidOperationException("ZONGSOFT_CLICKHOUSE_TEST_CONNECTION_STRING is required for ClickHouse tests.");
+		var driver = Configuration.ClickHouseConnectionSettingsDriver.Instance;
+		this.ConnectionSettings = TestPod.GetSettings("clickhouse", driver, password => new Configuration.ClickHouseConnectionSettings(driver, null)
+		{
+			Server = "127.0.0.1",
+			Port = 8123,
+			Protocol = "http",
+			Database = "zongsoft",
+			UserName = "default",
+			Password = password,
+		});
 
 		Mapping.Loaders.Add(_loader = new Metadata.Profiles.MetadataFileLoader(AppContext.BaseDirectory));
 		DataEnvironment.Drivers.Add(ClickHouseDriver.Instance);
 
-		this.ConnectionSettings = Configuration.ClickHouseConnectionSettingsDriver.Instance.GetSettings(connectionString);
 		this.Accessor = DataAccessProvider.Instance.GetAccessor("Test", new DataAccessOptions([this.ConnectionSettings]));
 	}
 	#endregion

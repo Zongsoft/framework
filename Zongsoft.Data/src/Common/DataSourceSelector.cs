@@ -77,11 +77,14 @@ public class DataSourceSelector : IDataSourceSelector
 	#endregion
 
 	#region 私有方法
-	private static DataAccessMode GetMode(IDataAccessContextBase context) => context.Method switch
+	private static DataAccessMode GetMode(IDataAccessContextBase context) =>
+		TransactionContext.Current != null || IsWriting(context) ? DataAccessMode.Write : DataAccessMode.Read;
+
+	internal static bool IsWriting(IDataAccessContextBase context) => context.Method switch
 	{
-		DataAccessMethod.Select or DataAccessMethod.Exists or DataAccessMethod.Aggregate => DataAccessMode.ReadOnly,
-		DataAccessMethod.Execute when((DataExecuteContextBase)context).Command.Mutability == Metadata.DataCommandMutability.None => DataAccessMode.ReadOnly,
-		_ => DataAccessMode.WriteOnly,
+		DataAccessMethod.Select or DataAccessMethod.Exists or DataAccessMethod.Aggregate => false,
+		DataAccessMethod.Execute when((DataExecuteContextBase)context).Command.Mutability == Metadata.DataCommandMutability.None => false,
+		_ => true,
 	};
 
 	private string GetDriver(IDataAccessContextBase context)
@@ -115,11 +118,11 @@ public class DataSourceSelector : IDataSourceSelector
 
 		public DataSourceWeighter(IEnumerable<IDataSource> sources)
 		{
-			_readables = new Components.Weighter<IDataSource>(sources.Where(source => (source.Mode & DataAccessMode.ReadOnly) == DataAccessMode.ReadOnly), source => GetWeight(source));
-			_writables = new Components.Weighter<IDataSource>(sources.Where(source => (source.Mode & DataAccessMode.WriteOnly) == DataAccessMode.WriteOnly), source => GetWeight(source));
+			_readables = new Components.Weighter<IDataSource>(sources.Where(source => (source.Mode & DataAccessMode.Read) == DataAccessMode.Read), source => GetWeight(source));
+			_writables = new Components.Weighter<IDataSource>(sources.Where(source => (source.Mode & DataAccessMode.Write) == DataAccessMode.Write), source => GetWeight(source));
 		}
 
-		public IDataSource Get(IDataAccessContextBase context) => GetMode(context) == DataAccessMode.ReadOnly ? _readables.Get() : _writables.Get();
+		public IDataSource Get(IDataAccessContextBase context) => GetMode(context) == DataAccessMode.Read ? _readables.Get() : _writables.Get();
 
 		private static int GetWeight(IDataSource source, int defaultValue = 100) =>
 			source.Properties.TryGetValue("weight", out var value) && Zongsoft.Common.Convert.TryConvertValue<int>(value, out var weight) ? Math.Max(weight, 0) : defaultValue;

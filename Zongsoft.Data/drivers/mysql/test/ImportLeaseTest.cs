@@ -55,7 +55,8 @@ public sealed class ImportLeaseTest : IDisposable
 				if(code == 1205)
 				{
 					Assert.Equal(1, await import);
-					Assert.Equal(TransactionStatus.Committed, (await root.CommitAsync(cancellation)).Status);
+					await root.CommitAsync(cancellation);
+					Assert.Equal(TransactionStatus.Committed, root.Context.Status);
 				}
 				else
 				{
@@ -136,7 +137,8 @@ public sealed class ImportLeaseTest : IDisposable
 			finally { DataEnvironment.Validators = previous; }
 
 			Assert.Equal((!suppressed, !ignored), (options.TransactionSuppressed, options.ConstraintIgnored));
-			Assert.Equal(TransactionStatus.Aborted, (await root.RollbackAsync()).Status);
+			await root.RollbackAsync();
+			Assert.Equal(TransactionStatus.Aborted, root.Context.Status);
 		}, this.LoadAsync);
 
 		Assert.Equal(suppressed ? (1, 0, 0, 0) : (1, 1, 0, 1), (_loads, result.Savepoints, result.Commits, result.Rollbacks));
@@ -161,7 +163,8 @@ public sealed class ImportLeaseTest : IDisposable
 			await importer.ImportAsync(context, cancellation);
 			Assert.Equal(1, context.Count);
 			Assert.Null(context.GetFeature<DataImportOptions>());
-			Assert.Equal(TransactionStatus.Committed, (await root.CommitAsync(cancellation)).Status);
+			await root.CommitAsync(cancellation);
+			Assert.Equal(TransactionStatus.Committed, root.Context.Status);
 		}, this.LoadAsync);
 
 		Assert.Equal((2, 3, 1, 0), (_loads, result.Savepoints, result.Commits, result.Rollbacks));
@@ -191,12 +194,16 @@ public sealed class ImportLeaseTest : IDisposable
 			Assert.Equal(code, error.Number);
 
 			if(suppressed)
-				Assert.Equal(TransactionStatus.Committed, (await root.CommitAsync(cancellation)).Status);
+			{
+				await root.CommitAsync(cancellation);
+				Assert.Equal(TransactionStatus.Committed, root.Context.Status);
+			}
 			else if(code == 1205)
 			{
 				Assert.Equal(1, await ImportAsync());
 				Assert.Equal(2, enumerations);
-				Assert.Equal(TransactionStatus.Committed, (await root.CommitAsync(cancellation)).Status);
+				await root.CommitAsync(cancellation);
+				Assert.Equal(TransactionStatus.Committed, root.Context.Status);
 			}
 			else
 			{
@@ -242,7 +249,7 @@ public sealed class ImportLeaseTest : IDisposable
 			try
 			{
 				await loading.Task.WaitAsync(cancellation);
-				var session = Assert.IsType<DataSession>(root.Context.Parameters["Zongsoft.Data:DataSession"]);
+				var session = root.GetSession();
 				await Assert.ThrowsAsync<InvalidOperationException>(async () =>
 				{
 					await using var lease = await session.AcquireLeaseAsync(cancellation: cancellation);
@@ -251,7 +258,8 @@ public sealed class ImportLeaseTest : IDisposable
 			finally { resume.SetResult(); }
 
 			Assert.Equal(1, await import.WaitAsync(cancellation));
-			Assert.Equal(TransactionStatus.Committed, (await root.CommitAsync(cancellation)).Status);
+			await root.CommitAsync(cancellation);
+			Assert.Equal(TransactionStatus.Committed, root.Context.Status);
 		}, async (server, sql) =>
 		{
 			if(!sql.StartsWith("LOAD DATA", StringComparison.OrdinalIgnoreCase))
@@ -271,7 +279,7 @@ public sealed class ImportLeaseTest : IDisposable
 	[InlineData(0, true)]
 	[InlineData(1213, false)]
 	[InlineData(1213, true)]
-	public async Task CommitWaitsForInputAndLoadAsync(int code, bool direct)
+	public async Task CommitRejectsActiveInputAndLoadAsync(int code, bool direct)
 	{
 		_loadError = code;
 		var result = await MySqlReplay.RunAsync(0, async (settings, cancellation) =>
@@ -283,21 +291,23 @@ public sealed class ImportLeaseTest : IDisposable
 			var import = direct ? ImportAsync() : accessor.ImportAsync(_entity.Name, Rows(), null, null, cancellation).AsTask();
 			await preparing.Task.WaitAsync(cancellation);
 			var commit = root.CommitAsync(cancellation);
-			var waiting = !commit.IsCompleted;
+			var rejected = commit.IsFaulted;
 			resume.SetResult();
 
-			Assert.True(waiting);
+			Assert.True(rejected);
+			await Assert.ThrowsAsync<InvalidOperationException>(() => commit);
 
 			if(code == 0)
 			{
 				Assert.Equal(1, await import.WaitAsync(cancellation));
-				Assert.Equal(TransactionStatus.Committed, (await commit.WaitAsync(cancellation)).Status);
+				await root.CommitAsync(cancellation);
+				Assert.Equal(TransactionStatus.Committed, root.Context.Status);
 			}
 			else
 			{
 				var failure = await Assert.ThrowsAsync<MySqlException>(() => import.WaitAsync(cancellation));
 				Assert.Equal(code, failure.Number);
-				Assert.Same(failure, await Assert.ThrowsAsync<MySqlException>(() => commit.WaitAsync(cancellation)));
+				Assert.Same(failure, await Assert.ThrowsAsync<MySqlException>(() => root.CommitAsync(cancellation)));
 				Assert.Equal(TransactionStatus.Aborted, root.Context.Status);
 			}
 

@@ -76,7 +76,7 @@ public sealed class ReturningLeaseTest : IDisposable
 				{
 					if(borrow)
 					{
-						var session = Assert.IsType<DataSession>(root.Context.Parameters["Zongsoft.Data:DataSession"]);
+						var session = root.GetSession();
 						await using var lease = await session.AcquireLeaseAsync(cancellation: cancellation);
 					}
 					else
@@ -94,7 +94,8 @@ public sealed class ReturningLeaseTest : IDisposable
 			Assert.Equal(42, value);
 			Assert.IsType<InvalidOperationException>(rejected);
 			Assert.Equal(1, await accessor.ExecuteAsync(_write.QualifiedName, cancellation));
-			Assert.Equal(TransactionStatus.Committed, (await root.CommitAsync(cancellation)).Status);
+			await root.CommitAsync(cancellation);
+			Assert.Equal(TransactionStatus.Committed, root.Context.Status);
 		}, async (replay, sql) =>
 		{
 			if(afterCount && sql.Contains("SELECT COUNT(", StringComparison.OrdinalIgnoreCase))
@@ -108,7 +109,7 @@ public sealed class ReturningLeaseTest : IDisposable
 	}
 
 	[Fact]
-	public async Task CommitWaitsForReturningUpdateAsync()
+	public async Task CommitRejectsActiveReturningUpdateAsync()
 	{
 		_resumeEngine = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		var result = await MySqlReplay.RunAsync(0, async (settings, cancellation) =>
@@ -118,14 +119,16 @@ public sealed class ReturningLeaseTest : IDisposable
 			var update = this.UpdateAsync(accessor, cancellation);
 			await _stopped.Task.WaitAsync(cancellation);
 			var commit = root.CommitAsync(cancellation);
-			var waiting = !commit.IsCompleted;
+			var rejected = commit.IsFaulted;
 			_resumeEngine.SetResult();
 
-			Assert.True(waiting);
+			Assert.True(rejected);
+			await Assert.ThrowsAsync<InvalidOperationException>(() => commit);
 			Assert.Equal(1, await update.WaitAsync(cancellation));
 			Assert.True(Assert.Single(_options.Returning.Rows).TryGetValue("Value", ReturningKind.Newer, out var value));
 			Assert.Equal(42, value);
-			Assert.Equal(TransactionStatus.Committed, (await commit.WaitAsync(cancellation)).Status);
+			await root.CommitAsync(cancellation);
+			Assert.Equal(TransactionStatus.Committed, root.Context.Status);
 		}, this.ReplyAsync);
 
 		Assert.Equal((1, 3, 1, 0), (result.Commands, result.Savepoints, result.Commits, result.Rollbacks));
@@ -168,7 +171,10 @@ public sealed class ReturningLeaseTest : IDisposable
 			Assert.Equal(code, error.Number);
 
 			if(code == 1205)
-				Assert.Equal(TransactionStatus.Committed, (await root.CommitAsync(cancellation)).Status);
+			{
+				await root.CommitAsync(cancellation);
+				Assert.Equal(TransactionStatus.Committed, root.Context.Status);
+			}
 			else
 			{
 				Assert.Same(error, await Assert.ThrowsAsync<MySqlException>(() => accessor.ExecuteAsync(_write.QualifiedName, cancellation).AsTask()));

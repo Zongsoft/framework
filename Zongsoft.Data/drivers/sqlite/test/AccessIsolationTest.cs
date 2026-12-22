@@ -154,8 +154,14 @@ public sealed class AccessIsolationTest
 	public async Task AmbientTransactionPinsOneCompatibleSourceAsync()
 	{
 		var provider = new DataAccessProvider();
-		var settings = new DataAccessOptions([Driver.GetSettings("Shared", "Database=:memory:")]);
+		var replica = Driver.GetSettings("Reports#Replica", "Database=:memory:");
+		var primary = Driver.GetSettings("Reports#Primary", "Database=:memory:");
+		var settings = new DataAccessOptions([replica, primary]);
 		await using var first = provider.Create("Reports", settings);
+
+		foreach(var source in first.Provider.Multiplexer.Provider.GetSources(first.Name))
+			source.Mode = source.Name == replica.Name ? DataAccessMode.Read : DataAccessMode.Write;
+
 		await using var other = provider.Create("Reports", new DataAccessOptions([Driver.GetSettings("Shared", "Database=other.db")]));
 
 		var read = Mapping.Commands.Add($"Read{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT 42");
@@ -165,7 +171,12 @@ public sealed class AccessIsolationTest
 
 		try
 		{
-			Source(first).Mode = DataAccessMode.ReadOnly;
+			using(var query = new DataExecuteContext(first, read.QualifiedName, true, typeof(long), null))
+			{
+				Assert.Equal(DataAccessMode.Read, query.Source.Mode);
+				await query.Session.DisposeAsync();
+			}
+
 			await using var transaction = new Transaction();
 
 			Assert.Equal(42L, await first.ExecuteScalarAsync(read.QualifiedName, cancellation));
@@ -173,11 +184,18 @@ public sealed class AccessIsolationTest
 			using var context = new DataExecuteContext(first, read.QualifiedName, true, typeof(long), null);
 			using var repeated = new DataExecuteContext(first, read.QualifiedName, true, typeof(long), null);
 
-			Assert.Same(Source(first), context.Source);
+			Assert.Equal(DataAccessMode.Write, context.Source.Mode);
 			Assert.Same(context.Session, repeated.Session);
 
 			Assert.Throws<DataException>(() => new DataExecuteContext(other, read.QualifiedName, true, typeof(long), null));
-			Assert.Throws<DataException>(() => new DataExecuteContext(first, write.QualifiedName, true, typeof(long), null));
+
+			await using(var child = new Transaction())
+			{
+				using var update = new DataExecuteContext(first, write.QualifiedName, true, typeof(long), null);
+				Assert.Same(context.Session, update.Session);
+				await child.CommitAsync(cancellation);
+			}
+
 			Assert.Throws<DataException>(() => new DataExecuteContext(first, foreign.QualifiedName, true, typeof(long), null));
 
 			Assert.Equal(42L, await first.ExecuteScalarAsync(read.QualifiedName, cancellation));
@@ -190,6 +208,24 @@ public sealed class AccessIsolationTest
 			Mapping.Commands.Remove(write.QualifiedName);
 			Mapping.Commands.Remove(foreign.QualifiedName);
 		}
+	}
+
+	[Fact]
+	public async Task ReadOnlySourceCannotStartAmbientReads()
+	{
+		var replica = Driver.GetSettings("Reports", "Database=:memory:");
+		await using var access = new DataAccessProvider().Create("Reports", new DataAccessOptions([replica]));
+		Source(access).Mode = DataAccessMode.Read;
+		var command = Mapping.Commands.Add($"Read{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT 1");
+
+		try
+		{
+			await using var transaction = new Transaction();
+			Assert.Throws<DataException>(() => new DataExecuteContext(access, command.QualifiedName, true, typeof(long), null));
+			Assert.False(transaction.Context.IsEnlisted);
+			await transaction.RollbackAsync();
+		}
+		finally { Mapping.Commands.Remove(command.QualifiedName); }
 	}
 
 	private static IDataSource Source(DataAccess access) => Assert.Single(access.Provider.Multiplexer.Provider.GetSources(access.Name));

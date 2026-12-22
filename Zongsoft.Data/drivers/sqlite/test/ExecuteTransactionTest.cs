@@ -478,7 +478,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 				Assert.Empty(await result);
 
 			Assert.NotNull(session);
-			Assert.Equal(Transactions.TransactionStatus.Aborted, session.Completion?.Status);
+			Assert.Equal(Transactions.TransactionStatus.Aborted, session.Completion.Status);
 			Assert.Null(session.Connection);
 		}
 		finally

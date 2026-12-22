@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: zongsoft.data.test.clickhouse
+  labels:
+    app: zongsoft.data.test.clickhouse
+spec:
+  restartPolicy: Never
+  containers:
+    - name: clickhouse
+      image: docker.io/clickhouse/clickhouse-server:26.9.10.4
+      imagePullPolicy: IfNotPresent
+      env:
+        - name: CLICKHOUSE_PASSWORD_FILE
+          value: /tmp/test-credential
+      command: ["/bin/bash", "-ec"]
+      args:
+        - |
+          (umask 077 && cat /proc/sys/kernel/random/uuid > "$CLICKHOUSE_PASSWORD_FILE")
+          exec /entrypoint.sh
+      ports:
+        - containerPort: 8123
+          hostIP: 127.0.0.1
+          hostPort: 8123
+          protocol: TCP

@@ -60,7 +60,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 
 			var failure = await Assert.ThrowsAsync<DuckDBException>(() => root.CommitAsync(cancellation));
 			Assert.Equal(DuckDBErrorType.Transaction, failure.ErrorType);
-			Assert.Same(failure, Assert.Single(session.Completion.Failures).Exception);
+			Assert.Same(failure, session.Completion.Exception);
 			Assert.Equal(Transactions.TransactionStatus.Aborted, session.Completion.Status);
 			Assert.Equal(Transactions.TransactionStatus.Aborted, root.Context.Status);
 			Assert.False(await condition.PredicateAsync(null, cancellation));
@@ -99,9 +99,6 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 			Assert.Equal(DuckDBErrorType.Transaction, error.ErrorType);
 			Assert.Equal(Transactions.TransactionStatus.Aborted, root.Context.Status);
 			Assert.False(await condition.PredicateAsync(null, cancellation));
-			var failure = Assert.Single(root.Context.Completion.Failures);
-			Assert.Equal(Transactions.TransactionFailureKind.Commit, failure.Kind);
-			Assert.Same(error, failure.Exception);
 			Assert.Same(error, await Assert.ThrowsAsync<DuckDBException>(() => root.CommitAsync(cancellation)));
 
 			ValueTask OnError(object sender, DataAccessErrorEventArgs args, CancellationToken token)
@@ -123,9 +120,8 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 		{
 			await using var root = new Transaction();
 			await Assert.ThrowsAsync<DuckDBException>(() => database.Accessor.ExecuteScalarAsync(name, cancellation).AsTask());
-			var result = await root.CommitAsync(cancellation);
-			Assert.Equal(Transactions.TransactionStatus.Committed, result.Status);
-			Assert.Empty(result.Failures);
+			await root.CommitAsync(cancellation);
+			Assert.Equal(Transactions.TransactionStatus.Committed, root.Context.Status);
 		});
 	}
 
@@ -139,7 +135,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 
 			var error = await Assert.ThrowsAsync<DuckDBException>(() => session.CommitAsync(cancellation).AsTask());
 			Assert.Equal(Transactions.TransactionStatus.Aborted, session.Completion.Status);
-			Assert.Same(error, Assert.Single(session.Completion.Failures).Exception);
+			Assert.Same(error, session.Completion.Exception);
 		});
 	}
 

@@ -10,6 +10,25 @@ namespace Zongsoft.Data.MySql.Tests;
 
 public class ConnectionSettingsPropertiesTest
 {
+	[Theory]
+	[InlineData("r", DataAccessMode.Read)]
+	[InlineData("ReadOnly", DataAccessMode.Read)]
+	[InlineData("w", DataAccessMode.Write)]
+	[InlineData("Write", DataAccessMode.Write)]
+	[InlineData("*", DataAccessMode.All)]
+	[InlineData("Both", DataAccessMode.All)]
+	[InlineData("ALL", DataAccessMode.All)]
+	[InlineData("write+read", DataAccessMode.All)]
+	[InlineData("read+write", DataAccessMode.All)]
+	public void SourceMode(string value, DataAccessMode expected)
+	{
+		var settings = Configuration.MySqlConnectionSettingsDriver.Instance.GetSettings("Reports", "Server=mysql.invalid");
+		settings.Properties["mode"] = value;
+		Assert.Equal(expected, new Common.DataSource(settings).Mode);
+		settings.Properties["mode"] = "writeonly";
+		Assert.Throws<Zongsoft.Configuration.ConfigurationException>(() => new Common.DataSource(settings));
+	}
+
 	[Fact]
 	public void UnknownPropertiesArePreserved()
 	{

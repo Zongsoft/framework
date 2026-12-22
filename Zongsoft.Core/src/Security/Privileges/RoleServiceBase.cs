@@ -215,7 +215,7 @@ public abstract class RoleServiceBase<TRole> : IRoleService<TRole>, IRoleService
 			//返回删除数量
 			return total;
 		}
-		catch(Exception exception)
+		catch(Exception exception) when(!transaction.Context.IsCompletionRequested)
 		{
 			await transaction.RollbackAsync(exception);
 			throw;

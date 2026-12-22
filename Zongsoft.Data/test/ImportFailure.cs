@@ -44,7 +44,13 @@ internal static class ImportFailure
 		try
 		{
 			await using var root = new Transaction();
-			using var context = new DataImportContext(accessor, entity.Name, Rows(), [nameof(Row.UserId)]);
+			Assert.Throws<NotSupportedException>(() => new DataImportContext(accessor, entity.Name, Rows(), [nameof(Row.UserId)]));
+			Assert.False(root.Context.IsEnlisted);
+
+			using var context = new DataImportContext(accessor, entity.Name, Rows(), [nameof(Row.UserId)], DataImportOptions.SuppressTransaction().Build());
+			await using var session = context.Session;
+			Assert.False(session.InTransaction);
+			Assert.False(root.Context.IsEnlisted);
 			var cancellation = TestContext.Current.CancellationToken;
 			await Assert.ThrowsAsync<NotSupportedException>(() => direct ?
 				context.Source.Driver.Importer.ImportAsync(context, cancellation).AsTask() :

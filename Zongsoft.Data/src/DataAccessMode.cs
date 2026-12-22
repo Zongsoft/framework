@@ -18,16 +18,16 @@ using System;
 
 namespace Zongsoft.Data;
 
-/// <summary>定义用于数据提供程序的访问方式。</summary>
+/// <summary>定义数据源承担的路由职责。</summary>
 [Flags]
 public enum DataAccessMode
 {
 	/// <summary>读取数据。</summary>
-	ReadOnly = 1,
+	Read = 1,
 
-	/// <summary>写入数据(新增、删除、修改)。</summary>
-	WriteOnly = 2,
+	/// <summary>处理写入以及事务内的全部操作。</summary>
+	Write = 2,
 
 	/// <summary>读写数据。</summary>
-	All = 3,
+	All = Read | Write,
 }

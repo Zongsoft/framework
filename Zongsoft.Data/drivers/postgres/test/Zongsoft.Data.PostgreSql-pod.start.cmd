@@ -1,1 +1,1 @@
-podman kube play --replace .\Zongsoft.Data.PostgreSql-pod.yaml
+@"%~dp0..\..\Start-TestPod.cmd" "%~dp0Zongsoft.Data.PostgreSql-pod.yaml" postgres

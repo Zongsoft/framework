@@ -48,7 +48,8 @@ internal sealed class MySqlReturningFeature : ReturningFeature
 		if(context.Source.Features.Get<ITransactionFeature>()?.Suppressed == true)
 			throw new NotSupportedException();
 
-		await using var lease = await MySqlDriver.AcquireLeaseAsync(context, false, cancellation);
+		var acquire = context.GetFeature<Func<bool, CancellationToken, ValueTask<DataSession.ConnectionLease>>>() ?? throw new InvalidOperationException();
+		await using var lease = await acquire(false, cancellation);
 		if(lease.Transaction == null)
 			throw new NotSupportedException();
 

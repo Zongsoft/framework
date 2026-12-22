@@ -1,59 +1,29 @@
 apiVersion: v1
 kind: Pod
 metadata:
-  name: zongsoft.data.mysql
+  name: zongsoft.data.test.mysql
   labels:
-    app: zongsoft.data.mysql
+    app: zongsoft.data.test.mysql
 spec:
-  volumes:
-    - name: mysql-config-volume
-      configMap:
-        name: mysql-config
-    - name: init-script
-      hostPath:
-        path: /mnt/d/Zongsoft/framework/Zongsoft.Data/drivers/mysql/test/script/init.sql
-        type: File
+  restartPolicy: Never
   containers:
     - name: mysql
-      image: mysql:8.4.11
-      args:
-        - --local-infile=ON
-      ports:
-        - containerPort: 3306
-          protocol: TCP
-          hostPort: 3306
+      image: docker.io/library/mysql:8.4.11
+      imagePullPolicy: IfNotPresent
       env:
-        - name: LANG
-          value: C.UTF-8
-        - name: MYSQL_USER
-          value: program
-        - name: MYSQL_PASSWORD
-          value: "xxxxxx"
-        - name: MYSQL_ALLOW_EMPTY_PASSWORD
-          value: "yes"
         - name: MYSQL_DATABASE
           value: zongsoft
-        - name: MYSQL_CHARSET
-          value: utf8mb4
-        - name: MYSQL_COLLATION
-          value: utf8mb4_0900_ai_ci
-      volumeMounts:
-        - name: init-script
-          mountPath: /docker-entrypoint-initdb.d/init.sql
-        - name: mysql-config-volume
-          mountPath: /etc/mysql/conf.d/local_infile.cnf
-          subPath: local_infile.cnf
-
----
-
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: mysql-config
-data:
-  local_infile.cnf: |
-    [mysqld]
-    local_infile = 1
-    log_bin_trust_function_creators = 1
-    [mysql]
-    local_infile = 1
+        - name: MYSQL_USER
+          value: program
+      command: ["/bin/bash", "-ec"]
+      args:
+        - |
+          (umask 077 && cat /proc/sys/kernel/random/uuid > /tmp/test-credential)
+          export MYSQL_ROOT_PASSWORD="$(cat /proc/sys/kernel/random/uuid)"
+          export MYSQL_PASSWORD="$(cat /tmp/test-credential)"
+          exec docker-entrypoint.sh mysqld --local-infile=ON --log-bin-trust-function-creators=ON
+      ports:
+        - containerPort: 3306
+          hostIP: 127.0.0.1
+          hostPort: 3306
+          protocol: TCP

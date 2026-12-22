@@ -86,9 +86,13 @@ Catching a statement error or handling the `Error` event can leave the transacti
 
 ## Compatibility and Testing
 
-The host must provide `Zongsoft.Core` 8.8.0 or later and load `Zongsoft.Data` 8.3.0 or later.
+The host must provide `Zongsoft.Core` 8.9.0 or later and load `Zongsoft.Data` 8.4.0 or later.
 
 Database behavior is not completely portable. Verify identifier casing, null and comparison rules, date/time precision, generated values, transaction semantics, and bulk-import constraints on the same server/provider versions used in production. Repository tests require an explicitly configured disposable database and are not ordinary offline unit tests.
+
+## Unit Testing
+
+Follow the [driver container test instructions](../../README.md#driver-tests) using the [start](test/Zongsoft.Data.PostgreSql-pod.start.cmd) and [stop](test/Zongsoft.Data.PostgreSql-pod.stop.cmd) scripts in [test](test). Tests use the local `zongsoft` database on port `5432`. The pod uses the `Asia/Shanghai` time zone. If set, `ZONGSOFT_POSTGRES_TEST_CONNECTION_STRING` overrides the local connection.
 
 ## Related Resources
 

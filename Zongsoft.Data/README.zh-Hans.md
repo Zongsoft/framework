@@ -17,16 +17,16 @@
 
 它的核心思路很简单：用声明式写法描述要访问的数据形状和实体关系，由数据引擎生成 SQL。这样，大多数查询、写入和导航访问都不需要手写 SQL 或类 SQL 字符串。
 
-`Zongsoft.Data` 8.3.0 需要 `Zongsoft.Core` 8.8.0 或更高版本及配套的数据库驱动。宿主加载的 Core 程序集须提供 `IDataExecuteOptions.Strict`，且事务的 `CommitAsync` 和 `RollbackAsync` 须返回 `Task<TransactionCompletion>`。调用这些方法的应用和插件应使用配套的 Core 重新编译。
+`Zongsoft.Data` 8.4.0 需要 `Zongsoft.Core` 8.9.0 或更高版本及配套的数据库驱动。宿主加载的 Core 程序集须提供 `IDataExecuteOptions.Strict`，且事务的 `CommitAsync` 和 `RollbackAsync` 须返回 `Task`。调用这些方法的应用和插件应使用配套的 Core 重新编译。
 
-与 Data 8.3.0 配套的驱动版本如下。按实际使用的数据库选用驱动。宿主与插件应加载同一份 Core 和 Data，混用旧程序集可能在批量写入或提交时触发类型加载或方法缺失错误。
+与 Data 8.4.0 配套的驱动版本如下。按实际使用的数据库选用驱动。宿主与插件应加载同一份 Core 和 Data，混用旧程序集可能在批量写入或提交时触发类型加载或方法缺失错误。
 
 | 驱动包 | 版本 | 驱动包 | 版本 |
 | --- | --- | --- | --- |
-| `Zongsoft.Data.SQLite` | 4.2.0 | `Zongsoft.Data.DuckDB` | 1.2.0 |
-| `Zongsoft.Data.MySql` | 8.2.0 | `Zongsoft.Data.MsSql` | 8.2.0 |
-| `Zongsoft.Data.PostgreSql` | 2.2.0 | `Zongsoft.Data.ClickHouse` | 3.2.0 |
-| `Zongsoft.Data.Influx` | 1.2.0 | `Zongsoft.Data.TDengine` | 3.2.0 |
+| `Zongsoft.Data.SQLite` | 4.3.0 | `Zongsoft.Data.DuckDB` | 1.3.0 |
+| `Zongsoft.Data.MySql` | 8.3.0 | `Zongsoft.Data.MsSql` | 8.3.0 |
+| `Zongsoft.Data.PostgreSql` | 2.3.0 | `Zongsoft.Data.ClickHouse` | 3.3.0 |
+| `Zongsoft.Data.Influx` | 1.3.0 | `Zongsoft.Data.TDengine` | 3.3.0 |
 
 <a name="feature"></a>
 ## 特性
@@ -86,7 +86,7 @@ var canDeleteMultiple = source.Features.Get<IMultitableFeature>()?.CanDelete ?? 
 
 事务行为由 `ITransactionFeature.Suppressed` 声明，默认实现 `TransactionFeature(bool suppressed = false)` 保存不可变属性，`Instance` 是默认不抑制事务的共享实例。注册 `new TransactionFeature(suppressed: true)` 可禁用事务；未注册或 `Suppressed` 为 `false` 时保持默认事务行为。数据源可通过注册默认实例覆盖父集合中的事务抑制声明。
 
-`IConnectionSharingFeature.CanShare(IDataSource)` 判断当前数据源是否允许多个活动读取器共享同一连接。默认实现 `ConnectionSharingFeature` 返回 `false`，可注册其共享实例 `Instance` 禁用数据源的连接共享，也可继承该类重写 `CanShare` 提供共享能力。未注册或返回 `false` 时，已有活动读取器期间的并发查询可使用独立连接。事务写入不能切换到独立连接。若写入需要打开读取器（例如带返回值的写入或声明可写且返回结果集的命名命令），此时会在执行前抛出 `DataException`。标量和非查询命令仍使用原连接，能否执行取决于提供程序。请先结束读取，再发起写入。特性可从驱动继承，也可由数据源覆盖；SQL Server 驱动根据当前数据源的连接配置提供这项能力。
+`IConnectionSharingFeature.CanShare(IDataSource)` 控制环境事务外的多个读取器能否共用连接。默认不共享。环境事务内始终使用同一连接，按需缓冲剩余结果。
 
 `FeatureCollection` 的 `Count` 和枚举只包含本地注册；枚举项为契约类型与实例的键值对。注册、替换和移除统一使用 `Set<TFeature>`。
 
@@ -369,7 +369,7 @@ Department.Manager.FullName,
 
 指定来源时，可调用 `DataAccessProvider.Instance.TryGetAccessor(name, out var accessor)`。名称匹配不区分大小写，包含以 `名称#` 开头的同组来源。未找到时返回 `false`，配置无效时抛出异常。`GetAccessor` 仍允许回退到默认连接。共享访问器由提供程序管理，配置改变后请重新获取。若需要独立的使用期，传入非空连接设置并使用 `await using var accessor = DataAccessProvider.Instance.Create(name, options);`。
 
-环境事务固定首次选中的数据源。后续操作必须能使用该来源及其驱动和读写权限。独立访问器或不兼容的操作会在执行前抛出 `DataException`。
+环境事务固定首次选中的可写数据源。后续操作须能复用该来源和驱动。清空或复制 `TransactionContext.Parameters` 不会重置会话或将其转给其他事务。独立访问器或不兼容的操作会在执行前抛出 `DataException`。
 
 连接名称由 [DataAccessProviderBase](../Zongsoft.Core/src/Data/DataAccessProviderBase.cs) 解析。Discussions 请求自身模块名，应显式配置同名连接，避免意外回退到其他模块的默认连接。
 
@@ -386,7 +386,7 @@ Department.Manager.FullName,
 </options>
 ```
 
-读写分离使用 `访问器名#数据源名` 及 `ReadOnly`/`WriteOnly` 模式。这是引擎能力，不表示 Discussions 随包提供数据库复制拓扑。参阅 [DataSourceSelector](src/Common/DataSourceSelector.cs) 与 [MySQL 驱动](drivers/mysql/README.zh-Hans.md)；复制、一致性和凭据由部署方负责。
+读写分离使用 `访问器名#数据源名`。`DataAccessMode` 的 `Read`、`Write` 和 `All` 表示路由职责。`Read` 接受 `r`、`read`、`readonly`，`Write` 接受 `w`、`write`，`All` 接受 `*`、`all`、`both`、`read+write`、`write+read`。事务内的读取也走可写来源。参阅 [DataSourceSelector](src/Common/DataSourceSelector.cs) 与 [MySQL 驱动](drivers/mysql/README.zh-Hans.md)。
 
 <a name="usage"></a>
 ## 使用
@@ -400,7 +400,7 @@ Department.Manager.FullName,
 - 导入操作： `ValueTask<int> ImportAsync(...)`
 - 删除操作： `ValueTask<int> DeleteAsync(...)` 
 - 新增操作： `ValueTask<int> InsertAsync(...)` `ValueTask<int> InsertManyAsync(...)` 
-- 更新操作： `ValueTask<int> UpdateAsync(...)` `ValueTask<int> UpdateManyAsync(...)` 
+- 更新操作： `ValueTask<int> UpdateAsync(...)`
 - 新增更新： `ValueTask<int> UpsertAsync(...)` `ValueTask<int> UpsertManyAsync(...)` 
 - 查询操作： `IAsyncEnumerable<T> SelectAsync<T>(...)` 
 
@@ -1194,11 +1194,15 @@ await transaction.CommitAsync(cancellation);
 
 提交或回滚前先结束读取并归还共享租约。使用 `await using` 管理事务范围，显式等待 `CommitAsync()` 或 `RollbackAsync()`。提交决议接受后不可取消。退出未终结的作用域会自动回滚，隐式回滚失败由框架记录，不覆盖业务异常。需要确认回滚成功时请显式回滚。
 
-会话终结等待共享连接上的活动结束。活动包括排队、打开连接、启动数据库事务以及使用租约。等待 30 秒后仍有活动时，框架向 `Zongsoft.Data.Transactions` 记录一次警告并继续等待。警告本身不能证明租约泄漏。归还最后一个共享租约会等待会话终结，终结仍在接受决议的调用环境中执行。
+环境事务的所有操作使用同一可写数据源。即使首先执行查询，也选择 `Write` 或 `All`，随后复用该会话。找不到可写来源或下一次访问需要另一数据源时，在执行前失败。
 
-环境事务统一终结已登记的会话。会话的操作级提交和回滚不决定环境事务的结果。提前处置会话可能使其先回滚，此时根提交抛出 `TransactionException`。仅有一个已确认回滚的参与者时根状态为 `Aborted`。已确认部分提交、部分回滚时为 `Partial`。无法确认整体结果时为 `Undetermined`。嵌套回滚使根事务只能回滚，根提交会在完成回滚后抛错。成功后请求相反决议也会抛错，不再执行数据库操作。子事务尚未终结时，父事务提交会抛出 `InvalidOperationException`，稍后可重试。子事务终结后须先退出该范围，才能在父事务中继续访问数据。没有实际数据库事务的会话发生决议冲突，仍由显式操作报告，但不会改变已确认的数据库事务状态。
+在环境事务中，`Paginated` 回调和 `await foreach` 循环都能使用同一会话执行下一条命令。引擎按需缓冲剩余结果并释放物理读取器，原查询可以继续枚举和执行从属查询。缓冲没有容量上限，大结果集请分页。
 
-`DataSession.IsCompletionRequested` 表示已接受会话决议，`IsCompleted` 表示会话终结结果已形成。`DataSession.Completion` 保存实际决议、数据库状态和故障。没有创建数据库事务时状态为空。查看 `transaction.Context.Completion` 可取得[完整事务结果](../Zongsoft.Core/README.zh-Hans.md#事务)。资源清理或 `Completed` 回调失败不改变已确认的提交或回滚，也不会让成功操作抛错。框架通过 `Zongsoft.Data.Transactions` 日志来源报告未传播的故障。故障报告、等待警告和 `Trace` 兜底报告都在环境事务之外执行。提前处置会话时，回滚回调保留同一根事务下的当前范围，不能借此跳过已关闭的子事务或恢复被抑制的环境事务。
+请先结束枚举，再显式提交或回滚根事务，否则会抛出 `InvalidOperationException`。缓冲失败会阻止新命令执行，根事务无法提交。即使数据源禁用了物理事务，这条规则也适用于逻辑提交。
+
+数据源声明 `ITransactionFeature.Suppressed` 时，环境事务允许查询、存在性判断、聚合和只读命名命令。会话参与逻辑终结及通知。增删改、可写命名命令和普通导入会抛出 `NotSupportedException`。显式设置 `DataImportOptions.TransactionSuppressed` 的独立导入不占用根会话，外层回滚不能撤销导入。需要独立执行其他操作时，可用 `TransactionContext.SuppressAsync` 暂时隔离环境事务。
+
+`DataSession.Completion` 通过 `EnlistmentResult.Status` 与 `Exception` 给出终结状态和故障。业务代码检查[根事务状态](../Zongsoft.Core/README.zh-Hans.md#事务)。提前处置会话可能导致根提交失败。提交结果未知时先核实持久化结果，清理和通知故障由框架单独报告。
 
 通过数据访问器或直接调用内置导入器时，使用共享连接的输入回调不得等待所属会话的处置、根事务的终结或未决的事务条件，否则抛出 `InvalidOperationException`。支持事务的内置驱动在发现导入成员前确定本次操作的 `TransactionSuppressed` 和 `ConstraintIgnored`。回调修改原始选项不会改变本次导入的连接或约束策略。在环境事务中启用 `TransactionSuppressed` 时，导入使用独立连接。
 
@@ -1222,7 +1226,7 @@ await using var lease = await acquire(options.TransactionSuppressed, cancellatio
 
 重写 `DataSession.DisposeAsync(bool)` 时应等待 `base.DisposeAsync(disposing)`。在重写方法中调用并等待同一会话的公开 `DisposeAsync()` 会导致该方法等待自身完成。
 
-对已绑定会话主连接的命令调用 `PrepareAsync` 时，会话会等待准备操作完成再终结。尚未绑定连接的命令按驱动自身的规则准备。调用方负责协调外部连接和独立连接上的操作。
+对已绑定会话主连接的命令调用 `PrepareAsync` 时，请在准备完成后再显式提交或回滚根事务。环境事务中的命令不能另行指定其他连接。尚未绑定连接的命令按驱动自身的规则准备。调用方负责协调外部连接和独立连接上的操作。
 
 共享读取器执行异步读取时，对它发起另一次读取、`CloseAsync` 或 `DisposeAsync` 会抛出 `InvalidOperationException`。请等待当前读取结束后再试。处置一旦开始，后续处置请求共享同一次释放结果，新的异步读取会抛出 `ObjectDisposedException`。使用独立读取器时，请等待当前读取结束再发起下一次操作或处置。自定义写入处理器必须在返回前等待所有读取完成。引擎只会接管共享会话读取器上尚未结束的读取，并将失败或取消传给写入操作。模拟返回值的特性若通过连接租约直接创建原生读取器，填充回调必须自行等待并观察读取结果。特性须在填充回调退出后释放自己创建的读取器和命令，并保留回调异常及清理故障。重复处置只返回资源清理结果。处理器负责观察收回前已完成的读取及自行发起的其他任务。处理器已经捕获的读取故障不会在收回时再次抛出。若处理器和遗留读取均返回成功，操作仍会因处理器提前退出而抛出 `InvalidOperationException`。
 
@@ -1248,6 +1252,21 @@ SQLite、MySQL 和 PostgreSQL 的重复键错误抛出 `DataConstraintException`
 更多内容，譬如读写分离、继承表、数据模式、映射文件、过滤器、验证器、类型转换、数据隔离等，请查阅相关文档。
 
 如果这个项目对你有帮助，欢迎 **Watch**、**Fork** 或 **Star**。
+
+<a name="driver-tests"></a>
+## 驱动容器测试
+
+在 Windows 上启动 Podman，进入驱动的 `test` 目录。确认本机端口可用，且没有设置覆盖本地连接的测试环境变量。在 PowerShell 中运行对应的 `*-pod.start.cmd`，等脚本确认测试数据库就绪，再依次执行
+
+```powershell
+$env:ZONGSOFT_DATA_TESTS = '1'
+dotnet test -f net10.0
+dotnet test -f net11.0
+```
+
+测试结束后，运行对应的 `*-pod.stop.cmd` 删除测试 Pod 和数据。启动遇到同名 Pod 会失败并保留已有数据。需要重新建库时，先确认该实例可以删除，再停止并重新启动。
+
+容器只绑定本机回环地址，测试自动读取容器内生成的临时凭据。若要使用已初始化的外部测试库，可跳过容器启停，设置驱动说明中列出的连接变量。测试会修改数据，只能使用可丢弃的数据库。
 
 <a name="performance"></a>
 ## 性能

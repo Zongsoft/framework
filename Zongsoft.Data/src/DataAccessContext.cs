@@ -50,7 +50,7 @@ public class DataExistContext : DataExistContextBase, IDataAccessContext, Common
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
-		this.Session = DataAccessContextUtility.GetSession(this);
+		this.Session = DataSession.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
 	#endregion
@@ -87,7 +87,7 @@ public class DataExecuteContext : DataExecuteContextBase, IDataAccessContext, Co
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
-		this.Session = DataAccessContextUtility.GetSession(this);
+		this.Session = DataSession.GetSession(this);
 	}
 	#endregion
 
@@ -110,7 +110,7 @@ public class DataAggregateContext : DataAggregateContextBase, IDataAccessContext
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
-		this.Session = DataAccessContextUtility.GetSession(this);
+		this.Session = DataSession.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
 	#endregion
@@ -131,14 +131,16 @@ public class DataImportContext : DataImportContextBase, IDataAccessContext
 {
 	#region 内部属性
 	// 在成员发现调用验证器提供者前决定本次导入的连接和约束行为。
+	internal bool TransactionSuppressed { get; }
 	internal (bool TransactionSuppressed, bool ConstraintIgnored)? CapturedOptions { get; set; }
 	#endregion
 
 	#region 构造函数
 	public DataImportContext(DataAccess dataAccess, string name, object data, IEnumerable<string> members, IDataImportOptions options = null) : base(dataAccess, name, data, members, options)
 	{
+		this.TransactionSuppressed = this.Options.TransactionSuppressed;
 		this.Provider = dataAccess.Provider;
-		this.Session = DataAccessContextUtility.GetSession(this);
+		this.Session = DataSession.GetSession(this);
 	}
 	#endregion
 
@@ -181,7 +183,7 @@ public class DataDeleteContext : DataDeleteContextBase, IDataMutateContext, Comm
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
-		this.Session = DataAccessContextUtility.GetSession(this);
+		this.Session = DataSession.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
 	#endregion
@@ -206,7 +208,7 @@ public class DataInsertContext : DataInsertContextBase, IDataMutateContext, Comm
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
-		this.Session = DataAccessContextUtility.GetSession(this);
+		this.Session = DataSession.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
 	#endregion
@@ -231,7 +233,7 @@ public class DataUpdateContext : DataUpdateContextBase, IDataMutateContext, Comm
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
-		this.Session = DataAccessContextUtility.GetSession(this);
+		this.Session = DataSession.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
 	#endregion
@@ -256,7 +258,7 @@ public class DataUpsertContext : DataUpsertContextBase, IDataMutateContext, Comm
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
-		this.Session = DataAccessContextUtility.GetSession(this);
+		this.Session = DataSession.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
 	#endregion
@@ -281,7 +283,7 @@ public class DataSelectContext : DataSelectContextBase, IDataAccessContext, Comm
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
-		this.Session = DataAccessContextUtility.GetSession(this);
+		this.Session = DataSession.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
 	#endregion
@@ -331,54 +333,6 @@ internal static class DataAccessContextUtility
 			return (TFeature)(object)new OperationCleanup(session);
 
 		return default;
-	}
-
-	public static bool IsClosing(TransactionContext context)
-	{
-		for(; context != null; context = context.Parent)
-		{
-			if(context.IsCompletionRequested)
-				return true;
-		}
-
-		return false;
-	}
-
-	/// <summary>为当前操作取得会话。活动事务中的所有操作必须与首次选定的数据源兼容。</summary>
-	/// <param name="context">当前数据访问上下文。</param>
-	/// <returns>返回新建的会话或根事务已登记的会话。</returns>
-	/// <exception cref="DataException">当前操作无法使用事务已选定的数据源。</exception>
-	/// <exception cref="ObjectDisposedException">取得提供程序之前数据访问器已被处置。</exception>
-	public static DataSession GetSession(IDataAccessContext context)
-	{
-		const string KEY = "Zongsoft.Data:DataSession";
-		var provider = context.Provider;
-		ObjectDisposedException.ThrowIf(provider == null, context.DataAccess);
-
-		var multiplexer = provider.Multiplexer;
-		var ambient = TransactionContext.Current?.Root;
-
-		if(ambient == null)
-			return new DataSession(multiplexer.GetSource(context));
-
-		if(IsClosing(TransactionContext.Current))
-			throw new DataException(Properties.Resources.DataSession_AmbientTransactionCompleted_Message);
-
-		//构造会话时即登记事务回调，必须避免并发工厂重复登记。
-		lock(ambient.Parameters)
-		{
-			if(ambient.Parameters[KEY] is not DataSession session)
-			{
-				session = new DataSession(multiplexer.GetSource(context), ambient);
-				ambient.Parameters[KEY] = session;
-				return session;
-			}
-
-			if(!DataProvider.CanUse(multiplexer, context, session.Source))
-				throw new DataException(Properties.Resources.DataProvider_SourceNotMatched_Message);
-
-			return session;
-		}
 	}
 	#endregion
 

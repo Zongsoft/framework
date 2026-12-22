@@ -35,16 +35,8 @@ partial class DataServiceBase<TModel>
 	public ValueTask<int> UpdateManyAsync(string key, IEnumerable items, DataUpdateOptions options = null, CancellationToken cancellation = default) => this.UpdateManyAsync(key, items, null, options, cancellation);
 
 	public ValueTask<int> UpdateManyAsync(string key, IEnumerable items, string schema, CancellationToken cancellation) => this.UpdateManyAsync(key, items, schema, null, cancellation);
-	public async ValueTask<int> UpdateManyAsync(string key, IEnumerable items, string schema, DataUpdateOptions options = null, CancellationToken cancellation = default)
-	{
-		if(items == null)
-			return 0;
-
-		//确认是否可以执行该操作
-		this.EnsureUpdate(options);
-
-		return await DataAccessExtension.UpdateBatchAsync(items, item => this.UpdateItemAsync(key, item, schema, options, cancellation), cancellation);
-	}
+	public ValueTask<int> UpdateManyAsync(string key, IEnumerable items, string schema, DataUpdateOptions options = null, CancellationToken cancellation = default) =>
+		this.UpdateManyAsync(key, items == null ? null : Collections.Enumerable.EnumerateAsync<object>(items), schema, options, cancellation);
 
 	public ValueTask<int> UpdateAsync<TKey1>(TKey1 key1, object data, CancellationToken cancellation) where TKey1 : IEquatable<TKey1> => this.UpdateAsync<TKey1>(key1, data, default(DataUpdateOptions), cancellation);
 	public ValueTask<int> UpdateAsync<TKey1>(TKey1 key1, object data, DataUpdateOptions options = null, CancellationToken cancellation = default)
@@ -215,7 +207,19 @@ partial class DataServiceBase<TModel>
 		//确认是否可以执行该操作
 		this.EnsureUpdate(options);
 
-		return await DataAccessExtension.UpdateBatchAsync(items, item => this.UpdateItemAsync(key, item, schema, options, cancellation), cancellation);
+		await using var transaction = new Transaction();
+
+		try
+		{
+			var count = await this.UpdateItemsAsync(key, items, schema, options, cancellation);
+			await transaction.CommitAsync(cancellation);
+			return count;
+		}
+		catch(Exception exception) when(!transaction.Context.IsCompletionRequested)
+		{
+			await transaction.RollbackAsync(exception);
+			throw;
+		}
 	}
 	#endregion
 
@@ -230,14 +234,37 @@ partial class DataServiceBase<TModel>
 	#endregion
 
 	#region 私有方法
-	private ValueTask<int> UpdateItemAsync(string key, object item, string schema, DataUpdateOptions options, CancellationToken cancellation)
+	private async ValueTask<int> UpdateItemsAsync<T>(string key, IAsyncEnumerable<T> items, string schema, DataUpdateOptions options, CancellationToken cancellation)
 	{
-		if(item == null)
-			return ValueTask.FromResult(0);
+		var count = 0;
+		var input = items.GetAsyncEnumerator(cancellation);
 
-		var dictionary = DataDictionary.GetDictionary<TModel>(item);
-		this.OnModel(key, dictionary, options);
-		return this.UpdateAsync(dictionary.Data, schema, options, cancellation);
+		try
+		{
+			while(await input.MoveNextAsync())
+			{
+				if(input.Current is not object item)
+					continue;
+
+				var dictionary = DataDictionary.GetDictionary<TModel>(item);
+				this.OnModel(key, dictionary, options);
+				count += await this.UpdateAsync(dictionary.Data, schema, options, cancellation);
+			}
+		}
+		catch(Exception exception)
+		{
+			// 同时保留更新和释放输入的故障，避免释放异常覆盖原始异常。
+			try { await input.DisposeAsync(); }
+			catch(Exception cleanup) when(!ReferenceEquals(exception, cleanup))
+			{
+				throw new AggregateException(exception, cleanup);
+			}
+
+			throw;
+		}
+
+		await input.DisposeAsync();
+		return count;
 	}
 	#endregion
 }

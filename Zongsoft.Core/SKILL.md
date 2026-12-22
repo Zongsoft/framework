@@ -53,9 +53,9 @@ DataCommandCollection.Script 用驱动名、脚本文本及完整的 DataCommand
 
 DataSelectContextBase.Result 可承载内存序列或兼容的异步序列。Get 的结果过滤发生在首次读取前；Getted 在取得首条或确认无结果后通知，DataGettedEventArgs.Result 是已有值快照，读取属性不再次枚举。DataGettingEventArgs 只提供待查询上下文与取消标记，不提供尚未取得的 Result。取消的 Get 不执行 Getted。
 
-InsertManyAsync、UpsertManyAsync、UpdateManyAsync 与访问层 ImportAsync 支持 IAsyncEnumerable<T> 及原有内存集合输入。服务批量新增/增改通过 IAsyncEnumerable<IDataDictionary<TModel>> 的 OnInsertManyAsync/OnUpsertManyAsync 扩展点处理，逐条等待 OnModel 后的验证；公共内存入口也走这一扩展点。DataImportContextBase.Data 使用 object，ModelType 识别两种输入的元素类型。GetModelAsync/GetExportModelAsync 等待模板取数，导入流和导出流的所有权属于调用方。
+InsertManyAsync、UpsertManyAsync、带父键的子服务 UpdateManyAsync 与访问层 ImportAsync 支持 IAsyncEnumerable<T> 及原有内存集合输入。服务批量新增/增改通过 IAsyncEnumerable<IDataDictionary<TModel>> 的 OnInsertManyAsync/OnUpsertManyAsync 扩展点处理，逐条等待 OnModel 后的验证；公共内存入口也走这一扩展点。DataImportContextBase.Data 使用 object，ModelType 识别两种输入的元素类型。GetModelAsync/GetExportModelAsync 等待模板取数，导入流和导出流的所有权属于调用方。
 
-批量更新的访问器、服务扩展和服务基类按原入口规则检查和转换输入，共用逐项更新事务。枚举器释放成功后才提交。读取或更新异常与释放异常按顺序合并，作为 RollbackAsync 的原因，保留原有聚合异常实例。
+子服务的 UpdateManyAsync(key, items, ...) 在 DataServiceBase.Update.cs 中统一处理同步集合和异步序列。对每个非空项调用 OnModel 绑定父键，再在同一事务内逐项调用 UpdateAsync。枚举器释放成功后才提交。读取或更新异常与释放异常按顺序合并，作为 RollbackAsync 的原因，保留原有聚合异常实例。
 
 IPageable.Paginated 使用可等待的委托，分页处理完成后才输出首条记录。包装器按需订阅源事件并转发自身作为 sender，取消最后一个订阅者时解除源订阅。纯内存筛选可以同步计算，不允许由同步迭代器读取数据库。
 
@@ -91,39 +91,11 @@ Pageable.FilterAsync/MapAsync 消费 IAsyncEnumerable，按原枚举次序逐条
 
 ## 事务生命周期
 
-验证终结结果时分开断言 `Status`、`Completion`、显式调用的异常以及日志。用提交成功后清理失败的参与者和抛错的 `Completed` 处理器验证提交条件仍成立。用已确认提交、已确认回滚和未知结果的组合验证 `Partial` 的优先级。隐式回滚失败应有一次报告，处置不得覆盖业务异常。
+[TransactionContext](src/Data/TransactionContext.cs) 的根锁协调登记、活动计数和决议接受。只有数据库会话实现 [IEnlistment](src/Data/Transactions/IEnlistment.cs)。检查唯一登记、隔离级别继承、子回滚不可逆、父范围拒绝显式终结和处置使后代失效。用 EnlistmentContext.Enter 保护未结束的命令、枚举与原生租约。
 
-事务调用方的改写以保留现有行为语义为前提：先核对事务范围、提交时机、异常处理、取消和资源归属，再选择 await using、显式终结或 RollbackAsync(Exception)。RollbackAsync(Exception) 只适用于需要保留业务异常原因的回滚路径；调用后是否重抛由原调用方语义决定，不把已经处理的异常改为抛出。语义修正须基于已发现的 bug，说明问题、预期行为及对应验证。
+[终结入口](src/Data/TransactionContext.Lifetime.cs) 在调用方同步恢复父环境。先拒绝驱动回调对所属根事务的反向等待，再处理环境恢复。被拒绝的请求不能清空正在终结的环境。验证跨 await 的父范围恢复以及后台任务捕获的已结束范围不可继续使用。提交前取消可重试。终结后用 Context.Status 和 IsEnlisted 判断结果。EnlistmentResult 报告实际状态和主异常。验证失败与回滚失败均保留，数据库提交响应不明时禁止补发回滚。
 
-[TransactionContext 的状态机](src/Data/TransactionContext.Lifetime.cs) 在同一根事务的登记锁内执行同步转换 `Transition`。`RequestAsync` 在锁内完成反向等待检查和处置时的环境恢复，只在接受首次决议后于锁外启动 `CompleteCoreAsync`。生命周期由唯一的终结任务推导。业务结果 `Status` 在完成通知前确定，`Completion` 在通知结束后形成，任务等到故障报告结束才完成。
-
-| 当前状态 | 输入与条件 | 动作和下一状态 |
-| --- | --- | --- |
-| Active | Commit 已取消、后代未终结或祖先已关闭 | 拒绝请求，保持 Active |
-| Active | Commit 通过检查 | 接受决议，进入 Completing。只能回滚的根事务执行回滚 |
-| Active | Rollback 或 Dispose | 接受回滚，进入 Completing。嵌套范围将尚未接受决议的根标为只能回滚 |
-| Completing | Publish | 归还所有祖先的后代计数并完成共享任务，进入 Completed |
-| Completing 或 Completed | 再次提交、回滚或处置 | 复用共享任务，保持当前状态 |
-
-反向等待检查先于决议复用。处置通过检查后同步退出环境，显式请求等待共享任务并核对原始决议。只在首次故障时创建故障列表，成功结果复用空的只读集合。
-
-Transaction 实现 IAsyncDisposable。同一根下的 TransactionContext 共用登记队列和登记锁。根接受决议即封闭登记队列，只有根终结流程在锁外按登记顺序取出参与者，子范围不读取或消费队列。回调和日志均在锁外执行。IsCompletionRequested 阻止新登记。提交仅在接受决议前检查取消。后续提交、回滚、清理和通知使用 CancellationToken.None。DisposeAsync 在非 async 外壳中同步恢复调用方的 AsyncLocal 环境，必要时先接受隐式回滚，等待结果且不重复抛出事务操作异常。嵌套上下文只执行本地完成通知，登记进入根事务。嵌套回滚使尚未接受决议的根事务只能回滚。所有祖先的未终结后代计数由同一根登记锁保护，在通知与报告结束后随共享任务一起更新。提交不得等待后代，仍有后代时拒绝决议并允许重试。显式回滚和处置可以先行，退出时跳过已处置的祖先。调用方的环境恢复与终结流程分开。`CompleteCoreAsync` 在自己的异步调用流中绑定当前终结的事务，参与者和 Completed 处理器因此观察同一事务。登记按实例引用去重，锁内不执行参与者相等比较。
-
-Enlist 在根登记锁内先检查指定范围的祖先链。当前范围同根时，还要检查当前范围的祖先链。任一范围已接受终结决议即拒绝登记。不同根的显式登记不受当前范围影响。Enlist(participant, out scoper) 在同一登记锁内交付根事务的 Scoper，登记失败返回空引用。
-
-IEnlistment.OnEnlistAsync 逐项返回 EnlistmentResult，登记抛错按 Undetermined 处理，后续登记照常执行。空状态表示没有实际事务，空参与者决议冲突保留在故障列表中，只有没有实际结果时才会导致未决。只汇总实际结果，已确认提交和回滚并存时 Partial 优先于未知结果。清理、异常转换和完成通知故障不参与状态判定。根事务在用户 Completed 回调前按 Status 发布条件特性。受保护的回调仅在根条件已发布后才能直接取得决定。EventDispatcher 对普通条件调用 IPredication.PredicateAsync。只有 Feature.Defer 创建的密封适配器可以交给投递会话直接观察底层任务，避免在产生结果的调用流中等待。子范围通知可提交延期事件，直接求值仍检查未决条件的反向等待。Completed 在同一通知方法中按订阅顺序等待处理器。同步处理器写入的 AsyncLocal 值对后续处理器可见，临时修改须在 finally 中恢复。依次等待全部回调后发布 Completion 和 IsCompleted，再等待日志报告结束。
-
-[Scoper](src/Common/Scoper.cs) 以实例区分逻辑作用域，所有实例共用一条 AsyncLocal 链。组合进入对成员取快照，只写一次执行上下文。首项标识整组是否有效，三项以内直接保存引用，四项及以上将第三项起的成员复制到数组。Dispose 清空本次登记的引用，派生流同时失效。查询跳过无效登记，进入时跳过已退出的头部节点。同步调用直到下一次进入才跳过已退出的头部节点。持续先进入下一层再释放上一层会保留失效的祖先节点，应按嵌套顺序退出。异步方法返回时由运行时恢复调用方的执行上下文。作用域不承担互斥、资源释放或任务等待。
-
-[`Completion<T>`](src/Common/Completion.cs) 只读地包装已有任务，构造时复制和校验作用域。Scoper.IsAnyEntered 在同一次调用链遍历中检查任一成员，不合并作用域身份。直接等待、配置延续和两个条件求值重载都经 WaitAsync 检查，已完成的任务优先，未决时反向等待优先于预取消。[Feature.Defer](src/Components/Feature.cs) 拒绝默认值，每次调用创建独立的 Feature.Condition 实例。FeatureProvider 负责组合来源并捕获特性。按条件复用该实例以维持按引用去重及排队。回归入口包括 CompletionTest、ScoperTest、EventDispatcherTest 和 TransactionEventDispatchTest。
-
-每个事务上下文独立标记自身终结。参与者的共享活动进入根作用域，子事务终结同时进入自身作用域和根条件的通知作用域。子通知不能等待未决根条件，仍可请求根回滚。只有事务自身的终结流程才绑定环境事务。跨并行调用流和已取得任务之间的依赖由调用方管理。
-
-显式操作返回同一 TransactionCompletion。IsRoot 由当前范围是否存在父事务确定。故障日志从终结上下文读取根标识，依据首次接受的处置信号决定是否报告主故障。TransactionFailure 的 Kind、Exception 和 Source 分别表示故障种类、异常和可选来源。Decision、Commit 和 Rollback 参与主故障传播，Mapping、Cleanup 和 Notification 单独记录。汇总时优先保留故障来源，缺省时使用参与者来源。日志按参与者登记或通知订阅的原始顺序记录内部索引。首次终结失败时保留主操作故障。成功后显式请求相反决议、因 rollback-only 未能提交或参与者决议不一致时抛 TransactionException，其 Completion 保留实际结果。RollbackAsync(Exception) 仅在首次接受回滚时将业务异常保存到 TransactionCompletion.Exception，回滚操作失败才按引用去重并将业务原因置于聚合异常首位。回滚成功时由调用方决定是否重抛原异常。使用无参回滚或明确类型的令牌避免 default 重载歧义。
-
-TransactionContext 在唯一终结路径中通过 Logging.GetLogging("Zongsoft.Data.Transactions").ErrorAsync 一次报告未传播的故障。环境会话由根事务汇总，嵌套上下文只报告自身通知。隐式回滚包含主操作故障。隔离日志器异常，不重试整组日志器。回归入口为 test/unit/Data 中的 TransactionCompletionTest、TransactionLifecycleTest、TransactionTest 和 Transactions/TransactionEventDispatchTest。包括 Trace 兜底处理在内的完整报告通过 TransactionContext.SuppressAsync 仅清空当前异步流的环境事务，保留终结调用链和其他异步上下文。日志器不得反向等待正在报告的事务。
-
-三个 UpdateManyAsync 批量更新入口、角色与用户批量删除及 StateMachine.StopAsync 使用 await using 管理事务；业务操作和提交置于同一 try 块，catch 中等待 RollbackAsync(exception) 后以 throw 重抛，保留业务失败与回滚失败。批量更新在提交前释放输入枚举器。更新及释放观察到同一异常实例时只传播一次，保留取消语义。两个独立故障按发生顺序聚合。StateMachine 通过 RunAsync 依次等待 GetStateAsync、TransferAsync 与 HandleAsync；状态值比较、CanTransfer 和处理器定位保持同步。DisposeAsync 按原记录顺序等待 FinishAsync、SetStateAsync、停止事务及清理，完成阶段使用 CancellationToken.None。FinishAsync 的同步及异步失败均保留 TargetInvocationException 包装；派生类通过 DisposeAsyncCore 扩展，重复释放共用完成结果。调用方先等待 RunAsync 完成再释放，不并发使用同一状态机。调用方异常传播见 test/unit/Data/TransactionCallerTest.cs，事务测试位于 test/unit/Data，状态机释放测试位于 test/unit/Components。
+先发布根条件，再脱离原事务等待 OnCommitted、OnRollbacked 和 OnCompleted。分别测试顺序、逆序和结果未知。用 [事务测试](test/unit/Data/TransactionTest.cs) 和条件事件测试验证新建事务、回调内的数据访问、远程事件、故障隔离与日志次数。
 
 ## 应用宿主生命周期
 
@@ -261,7 +233,7 @@ ListenerBase<T> 的 T 是处理器实参，不提供 Packetizer 或 IReceiver；
 
 [单次投递](src/Components/EventDispatcher.Delivery.cs) 在原调用流中捕获全部条件，检查已完成的故障和否决，只将尚未完成的条件放入组合等待列表。单个未决条件或与首个未决任务共享同一实例的条件只等待一次。组合等待每次唤醒后按实际完成状态批量移除已许可的条件，不使用任务自定义的相等性。只有存在未决条件时才创建等待取消源。停止与调用方取消通过同一入口检查条件结果，保留已经发生的失败、独立取消和否决。释放时以 `Unregister` 解除调用方令牌登记，避免等待正在运行的回调。组合等待的取消直接参与 `Task.WhenAny`，使本次等待可从未结束的共享条件上移除。停止等待时直接读取已完成任务的异常。对尚未完成的任务，用 ConditionalWeakTable 按任务实例去重，跨投递只挂接一个故障观察器。弱键不延长任务寿命。后台投递、组合等待和迟到异常的观察器均不传递调用方的执行上下文。延期投递识别原始令牌和内部链接令牌的取消。管线替换执行令牌时，仅在执行器抛出携带该令牌的取消异常且原始令牌和执行令牌均已取消时还原调用方令牌。独立取消和管线超时仍报告故障。接收时响应调用方取消保留原始令牌。延期投递以注册表、事件名和序列化快照还原事件。停止等待已允许的投递退出，条件、管线、执行器和通道回调不得反向等待所属调度器或交换器停止或释放。
 
-通信相关变更的验证应覆盖并发关闭／释放、重入、事件与扩展点抛错、独立取消等待、启动失败、停止重试及派生清理恰好一次。ChannelBase 的直接下游包括消息消费者、缓存订阅及 ZeroMQ／Redis 通道；IEventChannel 独立定义可重开的事件通道，FeatureProvider.Default 的 Providers 默认包含 Transaction.Features，并合并当前应用的 IFeatureProvider 服务；FeatureProvider 先按引用固定整个组合的来源快照，再捕获并去重特性，不依赖 Core 服务扫描；运行时条件组合 IFeature 与 Common.IPredication，TransactionContext 在根事务初始化时用 Feature.Defer 创建唯一的条件特性，所有子事务共享该引用。根事务在登记处理结束后、用户 Completed 通知前发布条件结果；EventDispatcher 传入事件上下文及其 Parameters，每次调度每项条件只求值一次，求值使用 CancellationToken.None，事件取消仅作用于结果等待，false 放弃事件而非跳过特性，未知运行时特性明确报错；EventDispatcher 接受单个 IFeatureProvider，默认使用 FeatureProvider.Default，显式指定时由该提供者负责全部来源；EventExchanger 内部固定投递执行器，EventDispatcher.Pipeline 仅停止时可设置，启动时固定会话管线，环境允许后才进入策略；管线在多次调用及启停间复用，由装配方管理资源；WorkerBase 包括事件交换器、事件调度器、消息守护器、诊断工作器、ZeroMQ、OPC 和 Hangfire 服务；ListenerBase 包括 MQTT 服务。修改 HandlerBase 时在全仓搜索派生类型和参数访问，核对允许 null 的调用链。先阅读下游就近约定，验证实际受影响项目，不为测试扩大生产可见性。
+通信相关变更的验证应覆盖并发关闭／释放、重入、事件与扩展点抛错、独立取消等待、启动失败、停止重试及派生清理恰好一次。ChannelBase 的直接下游包括消息消费者、缓存订阅及 ZeroMQ／Redis 通道；IEventChannel 独立定义可重开的事件通道，FeatureProvider.Default 的 Providers 默认包含 Transaction.Features，并合并当前应用的 IFeatureProvider 服务；FeatureProvider 先按引用固定整个组合的来源快照，再捕获并去重特性，不依赖 Core 服务扫描；运行时条件组合 IFeature 与 Common.IPredication，TransactionContext 在首次捕获时用 Feature.Defer 创建根事务唯一的条件特性，所有子事务共享该引用。首次捕获与根事务发布结果同步，延续上下文在决议后首次捕获时直接取得已知结果。根事务在会话终结后、执行事务通知前发布条件结果；EventDispatcher 传入事件上下文及其 Parameters，每次调度每项条件只求值一次，求值使用 CancellationToken.None，事件取消仅作用于结果等待，false 放弃事件而非跳过特性，未知运行时特性明确报错；EventDispatcher 接受单个 IFeatureProvider，默认使用 FeatureProvider.Default，显式指定时由该提供者负责全部来源；EventExchanger 内部固定投递执行器，EventDispatcher.Pipeline 仅停止时可设置，启动时固定会话管线，环境允许后才进入策略；管线在多次调用及启停间复用，由装配方管理资源；WorkerBase 包括事件交换器、事件调度器、消息守护器、诊断工作器、ZeroMQ、OPC 和 Hangfire 服务；ListenerBase 包括 MQTT 服务。修改 HandlerBase 时在全仓搜索派生类型和参数访问，核对允许 null 的调用链。先阅读下游就近约定，验证实际受影响项目，不为测试扩大生产可见性。
 
 ## 数据服务写入事件过滤器
 

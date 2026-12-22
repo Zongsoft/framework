@@ -61,8 +61,8 @@ public class DataSource : IDataSource, IEquatable<DataSource>, IEquatable<IDataS
 			{
 				this.Mode = mode.Trim().ToLowerInvariant() switch
 				{
-					"r" or "read" or "readonly" => DataAccessMode.ReadOnly,
-					"w" or "write" or "writeonly" => DataAccessMode.WriteOnly,
+					"r" or "read" or "readonly" => DataAccessMode.Read,
+					"w" or "write" => DataAccessMode.Write,
 					"*" or "all" or "both" or "read+write" or "write+read" => DataAccessMode.All,
 					_ => throw new Configuration.ConfigurationException(string.Format(Zongsoft.Data.Properties.Resources.DataSource_InvalidAccessMode_Message, mode)),
 				};

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Version>8.2.0</Version>
-		<PackageReleaseNotes>批量导入按本次操作的事务选项借用连接，同时保留输入处理和枚举器释放故障。</PackageReleaseNotes>
+		<Version>8.3.0</Version>
+		<PackageReleaseNotes>请配套使用 Core 8.9.0 和 Data 8.4.0。批量导入按本次操作的事务选项借用连接，同时保留输入处理和枚举器释放故障。</PackageReleaseNotes>
 		<Product>Zongsoft Data Driver for SQL Server</Product>
 		<Description>This is a data driver for Microsoft SQL Server of the Zongsoft data engine.</Description>
 		<RootNamespace>Zongsoft.Data.MsSql</RootNamespace>
@@ -38,8 +38,8 @@
 		</When>
 		<Otherwise>
 			<ItemGroup>
-				<PackageReference Include="Zongsoft.Core" VersionOverride="8.8.0" />
-				<PackageReference Include="Zongsoft.Data" VersionOverride="8.3.0" />
+				<PackageReference Include="Zongsoft.Core" VersionOverride="8.9.0" />
+				<PackageReference Include="Zongsoft.Data" VersionOverride="8.4.0" />
 			</ItemGroup>
 		</Otherwise>
 	</Choose>

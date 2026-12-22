@@ -26,7 +26,6 @@ using ClickHouse.Driver.Compression;
 
 using Zongsoft.Reflection;
 using Zongsoft.Data.Common;
-using Zongsoft.Data.Features;
 using Zongsoft.Data.Metadata;
 
 namespace Zongsoft.Data.ClickHouse;
@@ -44,9 +43,8 @@ public class ClickHouseImporter : DataImporterBase
 		var options = context.GetFeature<DataImportOptions>() ?? throw new InvalidOperationException();
 		var acquire = context.GetFeature<Func<bool, CancellationToken, ValueTask<DataSession.ConnectionLease>>>() ?? throw new InvalidOperationException();
 
-		// 独立导入的输入回调可以终结环境事务，必须在读取输入前借出连接。
-		await using var independent = context.Session.InTransaction && (options.TransactionSuppressed || context.Source.Features.Get<ITransactionFeature>()?.Suppressed == true) ?
-			await acquire(options.TransactionSuppressed, cancellation).ConfigureAwait(false) : null;
+		await using var independent = options.TransactionSuppressed && Transaction.Current != null ?
+			await acquire(true, cancellation).ConfigureAwait(false) : null;
 		var records = await GetRecordsAsync(context, members, cancellation).ConfigureAwait(false);
 
 		if(records == null)

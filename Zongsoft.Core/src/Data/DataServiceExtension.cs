@@ -14,11 +14,9 @@
  * Licensed under the MIT License (see LICENSE).
  */
 
-using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Collections;
 using System.Collections.Generic;
 
 namespace Zongsoft.Data;
@@ -56,37 +54,5 @@ public static partial class DataServiceExtension
 
 	public static ValueTask<long> DecreaseAsync(this IDataService service, string member, ICondition criteria, int interval, CancellationToken cancellation) => IncreaseAsync(service, member, criteria, -interval, null, cancellation);
 	public static ValueTask<long> DecreaseAsync(this IDataService service, string member, ICondition criteria, int interval, DataUpdateOptions options = null, CancellationToken cancellation = default) => IncreaseAsync(service, member, criteria, -interval, options, cancellation);
-	#endregion
-
-	#region 批量更新
-	public static ValueTask<int> UpdateManyAsync(this IDataService service, IEnumerable items, CancellationToken cancellation) => UpdateManyAsync(service, items, string.Empty, null, cancellation);
-	public static ValueTask<int> UpdateManyAsync(this IDataService service, IEnumerable items, DataUpdateOptions options = null, CancellationToken cancellation = default) => UpdateManyAsync(service, items, string.Empty, options, cancellation);
-
-	public static ValueTask<int> UpdateManyAsync(this IDataService service, IEnumerable items, string schema, CancellationToken cancellation) => UpdateManyAsync(service, items, schema, null, cancellation);
-	public static async ValueTask<int> UpdateManyAsync(this IDataService service, IEnumerable items, string schema, DataUpdateOptions options = null, CancellationToken cancellation = default)
-	{
-		if(service == null)
-			throw new ArgumentNullException(nameof(service));
-
-		if(items == null)
-			return 0;
-
-		return await DataAccessExtension.UpdateBatchAsync(items, item => service.UpdateAsync(item, schema, options, cancellation), cancellation);
-	}
-
-	public static ValueTask<int> UpdateManyAsync<T>(this IDataService service, IAsyncEnumerable<T> items, CancellationToken cancellation) => UpdateManyAsync<T>(service, items, string.Empty, null, cancellation);
-	public static ValueTask<int> UpdateManyAsync<T>(this IDataService service, IAsyncEnumerable<T> items, DataUpdateOptions options = null, CancellationToken cancellation = default) => UpdateManyAsync<T>(service, items, string.Empty, options, cancellation);
-
-	public static ValueTask<int> UpdateManyAsync<T>(this IDataService service, IAsyncEnumerable<T> items, string schema, CancellationToken cancellation) => UpdateManyAsync<T>(service, items, schema, null, cancellation);
-	public static async ValueTask<int> UpdateManyAsync<T>(this IDataService service, IAsyncEnumerable<T> items, string schema, DataUpdateOptions options = null, CancellationToken cancellation = default)
-	{
-		if(service == null)
-			throw new ArgumentNullException(nameof(service));
-
-		if(items == null)
-			return 0;
-
-		return await DataAccessExtension.UpdateBatchAsync(items, item => service.UpdateAsync(item, schema, options, cancellation), cancellation);
-	}
 	#endregion
 }

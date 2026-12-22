@@ -7,10 +7,6 @@ namespace Zongsoft.Data.MsSql.Tests;
 
 public class DatabaseFixture : IAsyncDisposable
 {
-	#region 常量定义
-	private const string CONNECTION_STRING = @"Server=127.0.0.1;Database=zongsoft;UserName=program;Password=xxxxxx;TrustServerCertificate=true;";
-	#endregion
-
 	#region 私有变量
 	private readonly Mapping.Loader _loader;
 	#endregion
@@ -18,6 +14,16 @@ public class DatabaseFixture : IAsyncDisposable
 	#region 构造函数
 	public DatabaseFixture()
 	{
+		var driver = Configuration.MsSqlConnectionSettingsDriver.Instance;
+		this.ConnectionSettings = TestPod.GetSettings("mssql", driver, password => new Configuration.MsSqlConnectionSettings(driver, null)
+		{
+			Server = "127.0.0.1",
+			Database = "zongsoft",
+			UserName = "program",
+			Password = password,
+			TrustServerCertificate = true,
+		});
+
 		Mapping.Commands
 			.Add("TruncateLog", DataCommandMutability.Delete)
 			.Script(MsSqlDriver.NAME, "TRUNCATE TABLE [Log]");
@@ -25,7 +31,6 @@ public class DatabaseFixture : IAsyncDisposable
 		Mapping.Loaders.Add(_loader = new Metadata.Profiles.MetadataFileLoader(AppContext.BaseDirectory));
 		DataEnvironment.Drivers.Add(MsSqlDriver.Instance);
 
-		this.ConnectionSettings = Configuration.MsSqlConnectionSettingsDriver.Instance.GetSettings(Environment.GetEnvironmentVariable("ZONGSOFT_MSSQL_TEST_CONNECTION_STRING") ?? CONNECTION_STRING);
 		this.Accessor = DataAccessProvider.Instance.GetAccessor("Zongsoft.Data.MsSql.Tests", new DataAccessOptions([this.ConnectionSettings]));
 		this.Accessor.Sequencer.Sequence = new Zongsoft.Data.Tests.SequenceMocker(TimeSpan.FromMilliseconds(10));
 	}

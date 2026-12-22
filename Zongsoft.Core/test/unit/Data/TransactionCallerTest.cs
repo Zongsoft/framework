@@ -15,10 +15,6 @@ namespace Zongsoft.Data.Tests;
 public class TransactionCallerTest
 {
 	[Theory]
-	[InlineData("data-access", false)]
-	[InlineData("data-access", true)]
-	[InlineData("data-service", false)]
-	[InlineData("data-service", true)]
 	[InlineData("service-base", false)]
 	[InlineData("service-base", true)]
 	[InlineData("roles", false)]
@@ -42,12 +38,6 @@ public class TransactionCallerTest
 
 			switch(target)
 			{
-				case "data-access":
-					await DataAccessExtension.UpdateManyAsync(accessor, "Items", items);
-					break;
-				case "data-service":
-					await DataServiceExtension.UpdateManyAsync(service, items);
-					break;
 				case "service-base":
 					await service.UpdateManyAsync("key", items);
 					break;
@@ -78,7 +68,7 @@ public class TransactionCallerTest
 
 		Assert.Same(previous, Transaction.Current);
 		Assert.Equal(1, enlistment.Calls);
-		Assert.Equal(EnlistmentPhase.Rollback, enlistment.Phase);
+		Assert.Equal(TransactionStatus.Aborted, enlistment.Phase);
 
 		IEnumerable<Identifier> Enumerate()
 		{
@@ -94,43 +84,26 @@ public class TransactionCallerTest
 	}
 
 	[Theory]
-	[InlineData("data-access", false)]
-	[InlineData("data-access", true)]
-	[InlineData("data-service", false)]
-	[InlineData("data-service", true)]
-	[InlineData("service-base", false)]
-	[InlineData("service-base", true)]
-	public async Task UpdateManyPreservesOperationAndInputCleanupFailures(string target, bool asynchronous)
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task UpdateManyPreservesOperationAndInputCleanupFailures(bool asynchronous)
 	{
 		using var services = new ServiceCollection().BuildServiceProvider();
 		using var cancellation = new CancellationTokenSource();
 		var operation = new AggregateException(new ApplicationException());
 		var cleanup = new InvalidOperationException();
-		var accessor = DispatchProxy.Create<IDataAccess, UnusedAccessor>();
-		((UnusedAccessor)accessor).Failure = operation;
 		var service = new ServiceProbe(services, operation);
 		var previous = Transaction.Current;
 		Transaction transaction = null;
 		var disposals = 0;
 
-		var error = await Assert.ThrowsAsync<AggregateException>(() => target switch
-		{
-			"data-access" => asynchronous ?
-				accessor.UpdateManyAsync("Items", ReadAsync(), cancellation.Token).AsTask() :
-				accessor.UpdateManyAsync("Items", Read(), cancellation.Token).AsTask(),
-			"data-service" => asynchronous ?
-				DataServiceExtension.UpdateManyAsync(service, ReadAsync(), cancellation.Token).AsTask() :
-				DataServiceExtension.UpdateManyAsync(service, Read(), cancellation.Token).AsTask(),
-			"service-base" => asynchronous ?
-				service.UpdateManyAsync("key", ReadAsync(), cancellation.Token).AsTask() :
-				service.UpdateManyAsync("key", Read(), cancellation.Token).AsTask(),
-			_ => throw new ArgumentOutOfRangeException(nameof(target)),
-		});
+		var error = await Assert.ThrowsAsync<AggregateException>(() => asynchronous ?
+			service.UpdateManyAsync("key", ReadAsync(), cancellation.Token).AsTask() :
+			service.UpdateManyAsync("key", Read(), cancellation.Token).AsTask());
 
 		Assert.Equal(new Exception[] { operation, cleanup }, error.InnerExceptions);
 		Assert.Equal(1, disposals);
 		Assert.Equal(TransactionStatus.Aborted, transaction.Context.Status);
-		Assert.Same(error, transaction.Context.Completion.Exception);
 		Assert.Same(previous, Transaction.Current);
 
 		IEnumerable<object> Read()
@@ -165,21 +138,20 @@ public class TransactionCallerTest
 	[InlineData(true)]
 	public async Task UpdateManyPreservesCancellationRepeatedByInputDisposal(bool asynchronous)
 	{
-		var accessor = DispatchProxy.Create<IDataAccess, UnusedAccessor>();
+		using var services = new ServiceCollection().BuildServiceProvider();
 		var cancellation = new OperationCanceledException(new CancellationToken(true));
-		((UnusedAccessor)accessor).Failure = cancellation;
+		var service = new ServiceProbe(services, cancellation);
 		var disposals = 0;
 		Transaction transaction = null;
 
 		var update = asynchronous ?
-			accessor.UpdateManyAsync("Items", ReadAsync(), CancellationToken.None).AsTask() :
-			accessor.UpdateManyAsync("Items", Read(), CancellationToken.None).AsTask();
+			service.UpdateManyAsync("key", ReadAsync(), CancellationToken.None).AsTask() :
+			service.UpdateManyAsync("key", Read(), CancellationToken.None).AsTask();
 
 		Assert.Same(cancellation, await Assert.ThrowsAnyAsync<OperationCanceledException>(() => update));
 		Assert.True(update.IsCanceled);
 		Assert.Equal(1, disposals);
 		Assert.Equal(TransactionStatus.Aborted, transaction.Context.Status);
-		Assert.Same(cancellation, transaction.Context.Completion.Exception);
 
 		IEnumerable<object> Read()
 		{
@@ -209,15 +181,11 @@ public class TransactionCallerTest
 
 	public class UnusedAccessor : DispatchProxy
 	{
-		public Exception Failure { get; set; }
-		protected override object Invoke(MethodInfo targetMethod, object[] args) => throw this.Failure ?? new NotSupportedException();
+		protected override object Invoke(MethodInfo targetMethod, object[] args) => throw new NotSupportedException();
 	}
 
 	private sealed class ServiceProbe(IServiceProvider services, Exception failure = null) : DataServiceBase<object>("Items", services)
 	{
-		protected override ValueTask AuthorizeAsync(DataServiceMethod method, IDataOptions options, CancellationToken cancellation) =>
-			failure == null ? base.AuthorizeAsync(method, options, cancellation) : ValueTask.FromException(failure);
-
 		protected override void OnModel(string key, IDataDictionary<object> dictionary, IDataMutateOptions options)
 		{
 			if(failure != null)
@@ -239,19 +207,21 @@ public class TransactionCallerTest
 	private sealed class EnlistmentProbe(Exception failure) : IEnlistment
 	{
 		public int Calls { get; private set; }
-		public EnlistmentPhase Phase { get; private set; }
+		public TransactionStatus Phase { get; private set; }
 
-		public async ValueTask<EnlistmentResult> OnEnlistAsync(EnlistmentContext context, CancellationToken cancellation = default)
+		public ValueTask<EnlistmentResult> CommitAsync() => this.FinishAsync(TransactionStatus.Committed);
+		public ValueTask<EnlistmentResult> RollbackAsync() => this.FinishAsync(TransactionStatus.Aborted);
+
+		private async ValueTask<EnlistmentResult> FinishAsync(TransactionStatus status)
 		{
 			this.Calls++;
-			this.Phase = context.Phase;
-			Assert.False(cancellation.CanBeCanceled);
+			this.Phase = status;
 			await Task.Yield();
 
 			if(failure != null)
 				throw failure;
 
-			return new(context.Phase, null);
+			return new(status);
 		}
 	}
 }

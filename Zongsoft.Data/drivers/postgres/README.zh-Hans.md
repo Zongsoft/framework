@@ -86,9 +86,13 @@ PostgreSQL 事务进入失败状态后，提交请求可能以回滚结束。请
 
 ## 兼容性与测试
 
-宿主需提供 `Zongsoft.Core` 8.8.0 或更高版本，并加载 `Zongsoft.Data` 8.3.0 或更高版本。
+宿主需提供 `Zongsoft.Core` 8.9.0 或更高版本，并加载 `Zongsoft.Data` 8.4.0 或更高版本。
 
 数据库行为无法完全移植。请在与生产相同的服务器/提供程序版本上验证标识符大小写、空值和比较规则、日期时间精度、生成值、事务语义与批量导入约束。仓库测试需要显式配置可丢弃数据库，不属于普通离线单元测试。
+
+## 单元测试
+
+按[驱动容器测试](../../README.zh-Hans.md#driver-tests)的步骤，在 [test](test) 目录使用[启动脚本](test/Zongsoft.Data.PostgreSql-pod.start.cmd)和[停止脚本](test/Zongsoft.Data.PostgreSql-pod.stop.cmd)。默认连接本机 `5432` 端口的 `zongsoft` 库。测试容器的时区为 `Asia/Shanghai`。如已设置 `ZONGSOFT_POSTGRES_TEST_CONNECTION_STRING`，测试优先使用该连接。
 
 ## 延伸阅读
 

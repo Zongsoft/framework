@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Version>3.2.0</Version>
-		<PackageReleaseNotes>批量导入使用独立连接时先借用连接再读取输入，同时保留记录处理和枚举器释放故障。</PackageReleaseNotes>
+		<Version>3.3.0</Version>
+		<PackageReleaseNotes>请配套使用 Core 8.9.0 和 Data 8.4.0。批量导入使用独立连接时先借用连接再读取输入，同时保留记录处理和枚举器释放故障。</PackageReleaseNotes>
 		<Product>Zongsoft Data Driver for ClickHouse</Product>
 		<Description>This is a data driver for ClickHouse of the Zongsoft data engine.</Description>
 		<Copyright>Copyright(C) Zongsoft Studio 2010-2024. All rights reserved.</Copyright>
@@ -40,8 +40,8 @@
 		</When>
 		<Otherwise>
 			<ItemGroup>
-				<PackageReference Include="Zongsoft.Core" VersionOverride="8.8.0" />
-				<PackageReference Include="Zongsoft.Data" VersionOverride="8.3.0" />
+				<PackageReference Include="Zongsoft.Core" VersionOverride="8.9.0" />
+				<PackageReference Include="Zongsoft.Data" VersionOverride="8.4.0" />
 			</ItemGroup>
 		</Otherwise>
 	</Choose>

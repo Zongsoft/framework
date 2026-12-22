@@ -26,7 +26,6 @@ using System.Runtime.ExceptionServices;
 using MySqlConnector;
 
 using Zongsoft.Data.Common;
-using Zongsoft.Data.Features;
 using Zongsoft.Data.Metadata;
 
 namespace Zongsoft.Data.MySql;
@@ -71,9 +70,9 @@ public class MySqlImporter : DataImporterBase
 
 		try
 		{
-			// 独立连接可在输入回调终结环境事务后继续使用，须在回调前取得。
-			if(context.Session.InTransaction && (suppressed || context.Source.Features.Get<ITransactionFeature>()?.Suppressed == true))
-				lease = await acquire(suppressed, cancellation).ConfigureAwait(false);
+			// 显式独立导入在消费输入前验证连接可用。
+			if(suppressed && Transaction.Current != null)
+				lease = await acquire(true, cancellation).ConfigureAwait(false);
 
 			writer = new StreamWriter(file, System.Text.Encoding.UTF8, leaveOpen: true);
 

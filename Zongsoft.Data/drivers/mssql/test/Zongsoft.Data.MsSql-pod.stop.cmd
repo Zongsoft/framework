@@ -1,1 +1,1 @@
-podman kube down .\Zongsoft.Data.MsSql-pod.yaml
+@podman kube down "%~dp0Zongsoft.Data.MsSql-pod.yaml"

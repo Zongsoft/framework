@@ -36,7 +36,7 @@ flowchart LR
 dotnet add package Zongsoft.Plugins.Web
 ```
 
-`Zongsoft.Plugins.Web` 8.2.0 的最低依赖版本为 `Zongsoft.Core` 8.8.0、`Zongsoft.Web` 8.3.0 和 `Zongsoft.Plugins` 8.2.0。宿主显式引用这些包时也要满足相同的下限。使用数据引擎时，同步升级到 `Zongsoft.Data` 8.3.0 或更高版本及配套驱动。重新编译调用事务终结接口的插件，避免批量删除时找不到 `CommitAsync`。
+`Zongsoft.Plugins.Web` 8.3.0 的最低依赖版本为 `Zongsoft.Core` 8.9.0、`Zongsoft.Web` 8.4.0 和 `Zongsoft.Plugins` 8.2.0。宿主显式引用这些包时也要满足相同的下限。使用数据引擎时，同步升级到 `Zongsoft.Data` 8.4.0 或更高版本及配套驱动。重新编译调用事务终结接口的插件，避免批量删除时找不到 `CommitAsync`。
 
 可部署应用通常还要在应用目录中放置插件清单与选项文件。
 

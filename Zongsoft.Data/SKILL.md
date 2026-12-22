@@ -174,7 +174,7 @@ ITransactionFeature.Suppressed 声明事务抑制行为，TransactionFeature 的
 
 对服务端整笔回滚后仍能继续接受命令的提供程序，驱动按精确类型 `Func<DbTransaction, DbException, bool>` 登记中止判定。返回 true 表示本次提供程序错误已使事务失效。该特性要求支持保存点。会话在归还租约前保留首个失效原因，在再次借出或提交时重抛。启用此判定的事务连接使用活动计数拒绝与未结束的引擎命令重叠的操作。驱动通过操作上下文的 `Func<bool, CancellationToken, ValueTask<DataSession.ConnectionLease>>` 特性借用与操作绑定的原生租约。只有返回值特性的普通写入回调携带相同的操作上下文，允许在租约内复用连接。普通 Build、其他命令及原生借用请求都没有此权限，继承异步上下文也不授予权限。
 
-MySQL 共享导入在准备输入前登记活动，在释放输入和写入流之后借用连接。准备阶段计入终结等待，不占用连接。环境事务内的独立导入在准备输入前借出独立连接，允许输入回调终结环境事务。已登记导入的加载和已借用连接的返回值写入可以在终结等待期间继续。经提供程序导入和直接调用 DataImporterBase 时都由 DataSession.ImportAsync 在 GetMembers 前保存事务抑制与约束选项。提供程序通过 IDataImporter 分派，基类在当前调用流中复用已登记的导入。共享导入的成员发现、验证、输入枚举及释放受会话和根事务的循环等待保护，独立导入不进入该作用域。使用会话租约的内置导入器通过 context.GetFeature<DataImportOptions>() 读取策略副本，并用同一上下文提供的租约工厂申请连接。导入租约工厂直接绑定当前 DataImportContext 实例。缺少任一特性时在写入前失败。派生上下文须将未知请求转交基类。会话按实际连接归属检查本次导入的租约请求，嵌套导入使用各自的上下文。调用结束后会话清除已捕获的设置。引擎和驱动必须配套升级。SQL Server 与 ClickHouse 在环境事务中检查导入选项和数据源的事务特性。任一方抑制事务时，先借出独立连接再枚举输入。DuckDB 追加器与参数化写入共用同一次捕获的约束策略。共享导入入口及借出时均检查失效原因。临时文件使用 DeleteOnClose，复位后的流通过 MySqlBulkLoader.SourceStream 提供。输入、写入流、文件与租约的清理故障按顺序保留。
+MySQL 共享导入在准备输入前登记活动，在释放输入和写入流之后借用连接。准备期间拒绝显式根终结，不占用连接。环境事务内的独立导入在准备输入前借出独立连接，允许输入回调终结环境事务。已登记导入的加载和已借用连接的返回值写入可以在终结等待期间继续。经提供程序导入和直接调用 DataImporterBase 时都由 DataSession.ImportAsync 在 GetMembers 前保存事务抑制与约束选项。提供程序通过 IDataImporter 分派，基类在当前调用流中复用已登记的导入。共享导入的成员发现、验证、输入枚举及释放受会话和根事务的循环等待保护，独立导入不进入该作用域。使用会话租约的内置导入器通过 context.GetFeature<DataImportOptions>() 读取策略副本，并用同一上下文提供的租约工厂申请连接。导入租约工厂直接绑定当前 DataImportContext 实例。缺少任一特性时在写入前失败。派生上下文须将未知请求转交基类。会话按实际连接归属检查本次导入的租约请求，嵌套导入使用各自的上下文。调用结束后会话清除已捕获的设置。引擎和驱动必须配套升级。SQL Server 与 ClickHouse 在环境事务内显式指定独立导入时先借出连接再枚举输入。数据源禁用事务时拒绝未指定独立执行的环境导入。DuckDB 追加器与参数化写入共用同一次捕获的约束策略。共享导入入口及借出时均检查失效原因。临时文件使用 DeleteOnClose，复位后的流通过 MySqlBulkLoader.SourceStream 提供。输入、写入流、文件与租约的清理故障按顺序保留。
 
 SQL Server、PostgreSQL、ClickHouse 和 DuckDB 导入器各自在驱动内管理输入的释放。若释放也失败，按操作和释放的顺序聚合不同的异常实例。PostgreSQL 释放输入成功后才完成二进制复制，关闭复制流时保留已有故障。DuckDB 成功写入目标表后单独执行 DROP TABLE，保留 INSERT 的影响行数。DuckDB 追加器关闭时刷新缓冲区。如果刷新也失败，保留输入阶段的完整异常或异常组，再追加刷新异常。SQL Server 在整批交给写入器期间保留输入，最后不足一批时先释放输入再交付。
 
@@ -188,7 +188,7 @@ PostgreSQL 失败事务的 COMMIT 可返回 ROLLBACK 标签。Npgsql 10.0.3 的 
 
 DuckDB.NET 1.5.5 在事务失效后可能正常结束 COMMIT 并丢弃写入。DuckDB 驱动在原生事务和连接上执行一次 `SELECT 1` 检查事务能否继续执行，覆盖直接通过租约执行和命令错误已被处理的路径。可写脚本仍须逐个读取结果集，多个可见结果集可能导致提供程序的原生内存持续增长。
 
-IConnectionSharingFeature.CanShare(IDataSource) 判断多个活动读取器是否可共用连接。ConnectionSharingFeature 与接口放在同一个文件中，提供默认返回 false 的虚方法及共享 Instance。DataSession 在初始化时获取当前数据源的特性并保存判断结果，未注册或返回 false 时不共享活动读取器连接；判断在分配同步资源及加入环境事务前完成。DataSource 仅继承驱动的特性，不解析数据库专用连接选项。MsSqlDriver 注册继承 ConnectionSharingFeature 的私有嵌套类 MultipleActiveResultSetsFeature，按当前数据源的连接字符串，经与 CreateConnection 相同的 MsSqlConnectionSettingsDriver.GetSettings(...).GetOptions() 流程读取 MultipleActiveResultSets；实例不保存数据源状态。事务和连接共享特性均通过 Get 获取，包含父集合的声明。
+环境事务外的连接共享规则如下。IConnectionSharingFeature.CanShare(IDataSource) 判断多个活动读取器是否可共用连接。ConnectionSharingFeature 与接口放在同一个文件中，提供默认返回 false 的虚方法及共享 Instance。DataSession 在初始化时获取当前数据源的特性并保存判断结果，未注册或返回 false 时不共享活动读取器连接；判断在分配同步资源及加入环境事务前完成。DataSource 仅继承驱动的特性，不解析数据库专用连接选项。MsSqlDriver 注册继承 ConnectionSharingFeature 的私有嵌套类 MultipleActiveResultSetsFeature，按当前数据源的连接字符串，经与 CreateConnection 相同的 MsSqlConnectionSettingsDriver.GetSettings(...).GetOptions() 流程读取 MultipleActiveResultSets；实例不保存数据源状态。事务和连接共享特性均通过 Get 获取，包含父集合的声明。
 
 IReturningFeature.Supports 按实际语句的操作类型和 ReturningKind 声明能力，构建器据此生成 INSERT/UPDATE/UPSERT/DELETE 投影，忽略不支持的值种类。新增及增改的内建序号取值同样按实际操作的新值能力生成返回字段，否则使用驱动的序号查询。DataMutateExecutor 在有返回投影的写入语句上调用特性；ExecuteAsync 的普通写入回调绕过特性分派，至多调用一次，保留参数绑定、计数和执行器钩子；结果填充回调复用 OnMutatedAsync，不拥有读取器。特性等待所有回调，并释放自己创建的读取器、命令和租约。返回布尔值仍只控制从属语句执行，不表示是否回退。实例不得保存单次操作状态；当前上下文的操作类型不一定等于级联语句的操作类型，能力判定使用实际语句。
 
@@ -247,38 +247,25 @@ PostgreSQL 异常转换以 PostgresException.SqlState 为依据：23505 返回 D
 
 ## 会话与资源所有权
 
-DataSession 在会话锁内由决议、共享活动数和结果推导活动准入状态，Reserve 在同一把锁内决定连接归属并登记活动。调用链保护只检查反向等待，不能授予活动准入或复用连接的权限。
+[DataSession 生命周期](src/Common/DataSession.Lifetime.cs) 由首次决议、活动数和共享任务控制。`Reserve` 在会话锁内检查连接归属并登记活动。`RequestCompletionAsync` 在同一把锁内接受首次决议。首次提交预取消时保留活动状态，重复终结请求复用已有任务。等待、数据库操作和日志都在锁外执行。
 
-| 状态 | 准入规则 |
-|---|---|
-| Active | 未接受终结时按租约类型和连接所有权准入。环境范围开始终结后，只允许已登记的导入加载和返回值内嵌写入继续。 |
-| Draining | 已接受终结且仍有共享活动，仅按操作对象的引用身份允许上述继续操作。 |
-| Completing | 共享活动已清空，数据库操作及资源释放尚未形成结果，拒绝新活动。 |
-| Completed | 已形成结果，只有独立会话的只读命令可另取独立连接，不必等待故障报告结束。 |
+[命令](src/Common/DataSession.Command.cs) 在准备、执行或打开读取器时经由同一会话取得连接。环境事务拒绝驱动预先绑定和调用方指定的外部连接。已开始终结时，只有已登记的导入或复合写入可凭原操作身份继续。独立会话终结后只允许延迟的只读查询另开连接。
 
-[DataSession 的状态机](src/Common/DataSession.Lifetime.cs) 在会话锁内根据首次决议、共享活动数和结果推导状态。`Reserve` 在同一临界区判断准入并登记活动。`Transition` 处理终结请求、活动归还和结果发布，锁外执行等待、数据库操作和报告。[连接租约](src/Common/DataSession.Lease.cs) 管理连接使用权和归还操作。[会话](src/Common/DataSession.cs) 通过 Scoper 识别当前调用链上的资源和会话，防止回调等待自身持有的资源或根事务。
-
-| 当前状态 | 输入与条件 | 动作和下一状态 |
-| --- | --- | --- |
-| Active | 首次 Commit 预取消 | 不接受决议，保持 Active |
-| Active | Commit、Rollback 或 Dispose | 保存决议。有共享活动时进入 Draining，否则进入 Completing |
-| Active 或 Draining | Release | 归还一个活动。仅 Draining 的最后一次归还进入 Completing 并唤醒终结流程 |
-| Completing | Publish | 发布实际结果，进入 Completed。独立会话的故障报告结束后才完成共享任务 |
-| Draining、Completing 或 Completed | 重复终结请求 | 复用共享任务，保持当前状态 |
-
-普通活动须同时通过会话和环境事务的准入检查。关闭登记后只有已登记的导入或复合写入能以原操作身份继续取得共享租约。Completed 状态下仅允许独立会话为只读查询新建独立连接。Dispose 接受的隐式决议按回滚核对和报告。
+[读取器](src/Common/DataSession.Reader.cs) 与[连接租约](src/Common/DataSession.Lease.cs) 共用根事务活动登记。只有物理租约和枚举都结束后才注销。分页回调保留调用链保护，释放读取互斥，允许在同一会话中触发[按需缓冲](src/Common/DataSession.Buffer.cs)。从属查询在打开时解析成员路径和关联列序号，每行只保存关联值。缓冲失败时拒绝后续命令与提交，禁用物理事务时仍需检查会话是否失效。
 
 DataSession 和 ConnectionLease 仅通过 DisposeAsync 释放。会话连接依次等待 OpenAsync 和 BeginTransactionAsync。共享租约计入活动。会话、当前范围或任一祖先事务的 IsCompletionRequested 阻止新的普通活动，DataAccessContext 不得在根事务终结期间另建会话绕过决议。终结任务等待最后共享租约归还，再依次完成数据库操作、事务释放、连接释放和同步资源释放。先归还租约再等待终结，避免循环等待。接受决议时仍有活动才创建异步通知信号。最后一个共享活动归还时发出信号并等待会话完成，终结始终由接受决议的异步流程执行，事务故障由终结入口处理。独立租约自行释放连接，外部租约不释放借用的连接或事务。命令记录最后一次由会话绑定的连接。复用命令时，原独立读取器遗留的连接不能当作调用方借入的连接重新打开。诊断只观察共享活动清空信号，30 秒后仍有活动时记录一次警告。活动计数包含排队、连接准备及租约使用。警告不参与终结，不设置会话终结标记，不强制归还资源。不可共享连接时，事务写入读取器不得改用独立连接。
 
-DataSession 只接受首次决议。Completion 为 EnlistmentResult，IsCompleted 表示数据库操作与资源释放已形成结果。未创建事务的状态为 null，提供程序抛错默认 Undetermined。提交错误映射抛出不同异常时单独记录映射故障，重抛原异常只记录一次。EnlistmentResult.Source 保留数据源名称，TransactionFailure.Source 标识产生故障的资源或驱动。清理故障不得改变已确认状态。独立会话显式操作传播主故障，处置等待而不重复抛出，会话唯一终结路径通过 Zongsoft.Data.Transactions 日志来源报告未传播故障。DataProvider 不对已接受的独立提交再回滚或重复转换异常。会话构造时保存来源名称，终结时不再调用来源名称属性。显式主故障只捕获一次异常现场。日志器不得反向等待当前会话。故障报告和等待警告通过 TransactionContext.SuppressAsync 隔离环境事务，隔离范围包括 Trace 兜底报告。会话在成功登记时取得根事务的 Scoper。共享连接准备、命令执行、共享导入和读取按需同时进入根事务、会话及资源的作用域。独立租约不保护无关会话。会话的 _executing 包含共享活动及终结，_finishing 只标记终结。连接器和会话分别用 _connecting 识别对自身信号量的等待。读取期间首次关闭同一共享读取器，以及命令、读取器或租约的释放回调再次等待自身释放，均须在接受请求或返回未完成任务前拒绝。范围结束时清空资源、会话和事务保护引用，派生任务捕获的旧节点失效，仍有效的外层节点必须可达。最后一个共享租约及其读取器释放期间仍关联原会话。普通调用者共享释放任务，正在完成该会话的回调不得反向等待此任务。执行和导入的 Executing 回调失败要终结独立会话，环境会话由根事务终结。
+DataSession.Completion 返回 EnlistmentResult。已确认回滚为 Aborted，未获得数据库确认时为 Undetermined。提交前验证失败必须回滚，回滚也失败时保留两个异常。实际提交失败不能补发回滚。资源清理和映射故障分别记录，不得改变已确认状态。
 
 SessionReader 将共享读取和首次处置互斥。共享读取期间拒绝第二次读取和调用方的处置请求，不创建处置任务或归还租约。打开、排空和释放读取器时，在租约保护内调用驱动判定事务是否失效，退出保护后再归还租约。失败或取消也要退出读取保护。共享读取器向扩展点返回的任务也用于标记读取状态。已完成任务视为空闲，由发起读取的处理器观察，下次读取或关闭时替换。收回时原子地阻止新读取，在收回方的执行上下文中等待并观察尚未完成的原任务，再释放资源。只有收回与任务发布或内部读取范围重叠时才建立一次性交接信号。读取结果交给操作，重复处置只共享清理结果。处理器和遗留读取均成功时报告提前退出，处理器失败时保留原异常，遗留读取的失败或取消及清理故障按顺序追加。独立读取直接返回提供程序任务，调用方须串行读取和释放。
 
 DataSession.GuardReturning 保护引擎分派及直接调用 ReturningFeature.ExecuteAsync 的整个特性执行过程，包括普通写入、结果填充和特性清理。仅运行时类型恰为 ReturningFeature 时由特性自身进入保护。派生类可能重新实现接口，因此与其他自定义特性一样由引擎在分派前进入保护。禁止数据库事务仍允许 Session.Build 取得共享读取器。引擎传入的模拟回填委托按实际读取器开启 GuardReader，对共享 SessionReader 通过 FinishReadAsync 等待遗留读取。MySQL 返回值查询使用借用原生租约的 SessionReader，只关闭读取器，租约保留至临时表清理完成。未包装的原生读取器由填充回调自行等待读取完成。若提供程序尚未返回任务，借用方和收回方共用一次性交接机制。借用方只等待读取，不关闭读取器。特性负责释放自己创建的读取器和命令。DataSession.GuardReader 保护写入返回行的扩展点，退出时撤销本次登记。继承回调上下文不授予并发读取权限。框架内部通过 Reading 取得读取权限，直接调用提供程序读取，在作用域结束时清除活动标记并归还读取权限。Reading 仅用于独立异步方法，不能复制到并行操作或保存为字段。组合进入读取器、会话及根事务作用域只写一次执行上下文。退出时撤销登记并归还读取权限，异步方法返回时由运行时恢复调用方的执行上下文。流式枚举一次只读取和填充一行，保护不能跨越 yield return。池化迭代方法的 ValueTask 只消费一次。集合成员在同一范围内连续物化，逐行检查取消。
 
-导入保护与 AcquireLeaseAsync 共用连接选择条件，在调用驱动导入器前进入，在会话提交或回滚前退出。
+DataSession.AcquireLeaseAsync 仅供引擎内部调用。驱动从当前导入或写入上下文的 GetFeature 获取租约工厂，确保租约归属于本次操作。导入保护与 AcquireLeaseAsync 共用连接选择条件，在调用驱动导入器前进入，在会话提交或回滚前退出。
 
-环境会话的操作级 CommitAsync、RollbackAsync 不代替根事务作出决议。DataSession.Enlistment 只等待会话真实结果，不反向等待根事务，也不独立报告。提前处置可能先接受回滚，参与者仍返回原决议，根事务核对决议并汇总真实状态。环境会话提前处置时同时进入会话终结与根事务作用域。同根子范围保持可见，其他情况通过 TransactionContext.SuppressAsync 保持环境为空。在根事务接受决议之前以及另一调用流等待本会话时均拒绝反向等待。确认回滚的会话不能确认提交，已确认提交和回滚并存时为 Partial。环境故障由根事务统一报告。结果不明时禁止隐式重试写入或推断已经回滚。
+[DataSourceSelector](src/Common/DataSourceSelector.cs) 在环境事务内选择 Write 或 All。[DataSession.GetSession](src/Common/DataSession.cs) 以根事务为弱键，在同一个私有槽位内串行完成首次登记和来源兼容性检查。会话独立于业务参数。驱动测试通过 [DataSessionTestExtensions](test/DataSessionTestExtensions.cs) 取得已登记的会话，不向业务代码暴露会话。禁止在声明 Suppressed 的环境会话中执行写命令或常规导入。独立导入在上下文构造时确定归属，不占根会话。
+
+用 EnlistmentContext.Enter 覆盖共享活动及每个未结束的查询。显式终结须先释放活动，兜底回滚主动收回读取器。环境事务内的新命令在借用前通过 [SessionReader](src/Common/DataSession.Reader.cs) 将当前行和剩余结果交给 [BufferedReader](src/Common/DataSession.Buffer.cs)，释放物理租约并保持逻辑枚举活动。从属查询与外层查询必须复用同一事务，分页由业务层控制。
 
 已绑定主连接的 SessionCommand.PrepareAsync 通过会话取得活动租约并观察本次准备错误，未绑定、独立及外部连接直接转发。SessionCommand 负责转发命令的 DisposeAsync，SessionReader 负责转发 ReadAsync/NextResultAsync 和 DisposeAsync；CloseAsync 与 DisposeAsync 共享读取器终结结果，先释放读取器，再归还其拥有的租约。命令、读取器和租约的重复释放共享结果。流式查询和命名命令的迭代器拥有读取器和命令，退出时依次释放读取器、提取适用的输出参数、释放命令，前一步失败也要继续清理。初始化失败由创建方清理。DataDriverBase 在同步构造命令的参数失败时释放尚未绑定连接的原生命令。绑定完成交给会话后，执行和释放均走异步接口。单个异常按原异常传播，多个故障按发生顺序聚合。写入后的返回值查询、非流式命名命令、聚合查询、存在性检查与通用命令同样保留执行与清理异常。批量输入、语句枚举和序号回填失败时仍要释放枚举器。标量命令保留本次打开或读取时产生的故障组，命名命令只转换执行错误。关闭期间主动切换结果集失败仍属执行错误，处置本身的错误保留为清理故障。命名命令在执行、读取及填充边界区分异常来源。即时命令使用 CommandFailure 保存本次抛出异常、引擎合并的异常组及原始执行错误的引用，独立会话回滚后只转换匹配的执行错误并保持原位置。取消、提供程序自带的聚合异常、命令构造和填充器异常不占用后续结果集的转换机会。Error 处理器重抛当前引擎故障组的直接成员时保留原组。单独的读取器、命令、输出参数和语句枚举清理故障仍通知 Error，跳过驱动转换。语句迭代器的 finally 可能在最后一次 MoveNextAsync 或 DisposeAsync 中执行。收回未完成读取及清理当前资源时按异常实例排重。只展开当前命令或读取器在该操作中创建的故障组，按实例核对，保留其他操作或提供程序聚合异常的实例和结构。作用域内持有的租约使用 await using；需要转移所有权的资源仅在准备失败时释放，准备、执行、读取或独立连接打开失败且释放也失败时，按原故障在前的顺序聚合。会话和读取器的终结器仍须尝试释放全部自有资源，并汇总各项终结故障。ADO.NET 必须实现的同步执行、读取、Prepare 和枚举成员抛出 NotSupportedException；同步 Close/Dispose 仅在异步清理成功结束后无操作。已读取行的本地字段访问保持同步。
 
@@ -306,9 +293,10 @@ rg --files Zongsoft.Data/drivers | rg -- "-pod\.yaml$|Tests\.csproj$"
 
 - SQLite 和 DuckDB 是进程内数据库，运行其单元测试不需要启动数据库服务器容器。
 - 其他驱动测试目录的 `*-pod.yaml` 描述 Podman 数据库依赖。先检查已有服务与运行授权；用户允许启用测试容器时才按 YAML 启动缺失服务，并等待数据库真正可连接。Running 不等于 Ready，不停止或删除非本次创建的资源。
-- 当前仓库中的 MSSQL、MySQL、PostgreSQL 和 TDengine 测试目录包含 `*-pod.yaml`；仍应每次动态扫描，不要把该列表视为永久不变。
-- InfluxDB 和 ClickHouse 集成测试启用 `ZONGSOFT_DATA_TESTS=1` 时，还须分别在进程环境中提供 `ZONGSOFT_INFLUX_TEST_CONNECTION_STRING` 和 `ZONGSOFT_CLICKHOUSE_TEST_CONNECTION_STRING`；未启用时不创建外部访问器。
-- MSSQL、MySQL、PostgreSQL 测试可分别通过 `ZONGSOFT_MSSQL_TEST_CONNECTION_STRING`、`ZONGSOFT_MYSQL_TEST_CONNECTION_STRING`、`ZONGSOFT_POSTGRES_TEST_CONNECTION_STRING` 覆盖默认测试连接；仅指向已初始化的可丢弃测试数据库。
+- Windows 上使用各驱动测试目录的 `*-pod.start.cmd` 和 `*-pod.stop.cmd`。先检查 `zongsoft.data.test.<驱动目录名>` 与本机回环端口，启动遇到同名 Pod 时失败并保留原实例。六个容器驱动共用 [Start-TestPod.cmd](drivers/Start-TestPod.cmd) 创建 Pod、按需复制 `script/init.sql`，再通过 `podman exec` 在容器内执行 `script/init.sh`。只运行 `podman kube play` 不会完成建库。初始化脚本超时为 120 秒，复制或初始化失败时清理本次创建的 Pod 并返回非零。
+- MySQL 须支持本地导入和创建触发器，PostgreSQL 保留测试时区并使用 `ON_ERROR_STOP`。两者用 TCP 探测最终服务。SQL Server 用 `sqlcmd -b` 执行初始化，保留读已提交快照和筛选索引所需的会话选项。三者均以测试账号核对目标表。
+- [TDengine 初始化](drivers/tdengine/test/script/init.sh)须同时等待 taosAdapter 的 `/-/ping` 和 `SHOW DNODES` 返回就绪节点。执行 [init.sql](drivers/tdengine/test/script/init.sql) 后检查 SQL 错误和实际超级表，不能只依据 `taos` 的退出码。
+- 六个容器驱动的测试项目链接 [Global.cs](drivers/Global.cs) 和 [TestPod.cs](drivers/TestPod.cs)。显式设置 `ZONGSOFT_DATA_TESTS=1`，夹具优先使用 `ZONGSOFT_<驱动目录名大写>_TEST_CONNECTION_STRING`（如 `ZONGSOFT_POSTGRES_TEST_CONNECTION_STRING`）。只允许已初始化的可丢弃测试数据库。没有连接覆盖时从本机测试容器读取临时凭据，关闭数据库测试时不调用 Podman。
 - 五个关系型驱动通过链接共享的 `DeleteRestrictionTestBase` 统一验证引用限制、显式级联、关系过滤、不可变性和数据库失败回滚；驱动测试类只提供方言和数据库失败适配。`DriverFeatureTestBase` 统一验证离线执行特性回调、失败与取消传播，以及执行前拒绝时不访问数据库。
 - 本机容器不豁免凭据规则。真实用户名、密码及完整连接串不写入源码、文档、测试输出摘要或提交记录；通过本地环境配置注入，使用唯一测试数据库/表或键前缀，清理仅限本次测试数据。
 - 先运行与改动直接相关的测试，再运行对应驱动项目的完整测试。使用 `--blame-hang` 和合理的 `--blame-hang-timeout` 防止连接失败测试无限挂起。

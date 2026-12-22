@@ -84,7 +84,7 @@ If an asynchronous import fails during enumeration or writing and disposing the 
 
 ## Compatibility and Testing
 
-The host must provide `Zongsoft.Core` 8.8.0 or later and load `Zongsoft.Data` 8.3.0 or later.
+The host must provide `Zongsoft.Core` 8.9.0 or later and load `Zongsoft.Data` 8.4.0 or later.
 
 Database behavior is not completely portable. Verify identifier casing, null and comparison rules, date/time precision, generated values, transaction semantics, and bulk-import constraints on the same server/provider versions used in production. Repository tests require an explicitly configured disposable database and are not ordinary offline unit tests.
 

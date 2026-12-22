@@ -15,14 +15,17 @@ public class DatabaseFixture : IAsyncDisposable
 		if(!Global.IsTestingEnabled)
 			return;
 
-		var connectionString = Environment.GetEnvironmentVariable("ZONGSOFT_INFLUX_TEST_CONNECTION_STRING");
-		if(string.IsNullOrWhiteSpace(connectionString))
-			throw new InvalidOperationException("ZONGSOFT_INFLUX_TEST_CONNECTION_STRING is required for InfluxDB tests.");
+		var driver = Configuration.InfluxConnectionSettingsDriver.Instance;
+		this.ConnectionSettings = TestPod.GetSettings("influx", driver, token => new Configuration.InfluxConnectionSettings(driver, null)
+		{
+			Server = "http://127.0.0.1:8181",
+			Database = "zongsoft",
+			Token = token,
+		});
 
 		Mapping.Loaders.Add(_loader = new Metadata.Profiles.MetadataFileLoader(AppContext.BaseDirectory));
 		DataEnvironment.Drivers.Add(InfluxDriver.Instance);
 
-		this.ConnectionSettings = Configuration.InfluxConnectionSettingsDriver.Instance.GetSettings(connectionString);
 		this.Accessor = DataAccessProvider.Instance.GetAccessor("Test", new DataAccessOptions([this.ConnectionSettings]));
 	}
 	#endregion

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Version>1.2.0</Version>
-		<PackageReleaseNotes>异步读取器将多批数据作为同一结果集读取，支持检查后续结果集和取消操作。</PackageReleaseNotes>
+		<Version>1.3.0</Version>
+		<PackageReleaseNotes>请配套使用 Core 8.9.0 和 Data 8.4.0。异步读取器将多批数据作为同一结果集读取，支持检查后续结果集和取消操作。</PackageReleaseNotes>
 		<Product>Zongsoft Data Driver for InfluxDB</Product>
 		<Description>This is a data driver for InfluxDB of the Zongsoft data engine.</Description>
 		<RootNamespace>Zongsoft.Data.Influx</RootNamespace>
@@ -37,8 +37,8 @@
 		</When>
 		<Otherwise>
 			<ItemGroup>
-				<PackageReference Include="Zongsoft.Core" VersionOverride="8.8.0" />
-				<PackageReference Include="Zongsoft.Data" VersionOverride="8.3.0" />
+				<PackageReference Include="Zongsoft.Core" VersionOverride="8.9.0" />
+				<PackageReference Include="Zongsoft.Data" VersionOverride="8.4.0" />
 			</ItemGroup>
 		</Otherwise>
 	</Choose>

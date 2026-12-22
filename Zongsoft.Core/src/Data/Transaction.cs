@@ -40,17 +40,16 @@ public class Transaction : IAsyncDisposable, IEquatable<Transaction>
 	#endregion
 
 	#region 构造函数
-	/// <summary>创建使用 <see cref="IsolationLevel.ReadCommitted" /> 隔离级别的事务范围，并设为当前环境事务。</summary>
+	/// <summary>创建事务范围。根事务默认为 <see cref="IsolationLevel.ReadCommitted" />，嵌套范围继承根事务的隔离级别。</summary>
 	/// <exception cref="InvalidOperationException">当前事务或其祖先范围已开始终结。</exception>
 	public Transaction() : this(IsolationLevel.ReadCommitted) { }
 
 	/// <summary>创建指定隔离级别的事务范围，并设为当前环境事务。</summary>
-	/// <param name="isolationLevel">当前范围的事务隔离级别。</param>
+	/// <param name="isolationLevel">根事务的隔离级别。嵌套范围沿用根事务的设置。</param>
 	/// <exception cref="InvalidOperationException">当前事务或其祖先范围已开始终结。</exception>
 	public Transaction(IsolationLevel isolationLevel)
 	{
 		_context = new TransactionContext(this, TransactionContext.Current, isolationLevel);
-		TransactionContext.Enter(_context);
 	}
 	#endregion
 
@@ -91,37 +90,40 @@ public class Transaction : IAsyncDisposable, IEquatable<Transaction>
 	#endregion
 
 	#region 公共方法
-	/// <summary>提交事务。所有嵌套范围终结前不能提交当前事务。</summary>
-	/// <param name="cancellation">仅在接受提交决议前响应取消；已经开始的终结不受取消影响。</param>
-	/// <returns>返回完整的事务终结结果。提交请求失败时抛出异常，清理及通知故障保留在结果中。</returns>
-	/// <exception cref="InvalidOperationException">尚有未终结的子事务，祖先范围已经开始终结，或当前操作会导致循环等待。</exception>
-	/// <exception cref="OperationCanceledException">首次提交请求在决议被接受前已取消。</exception>
-	/// <exception cref="TransactionException">提交决议发生冲突，或终结故障需要结合事务结果判定。</exception>
-	/// <remarks>根事务等待所有登记的参与者完成。嵌套范围的提交只终结当前范围。提交决议一经接受便不可取消。</remarks>
-	public Task<TransactionCompletion> CommitAsync(CancellationToken cancellation = default) => _context.CommitAsync(cancellation);
+	/// <summary>终结当前范围。仅根事务提交数据库，并等待事务通知。</summary>
+	/// <param name="cancellation">仅在接受提交决议前响应的取消标记。</param>
+	/// <returns>包含数据库终结与通知的任务。</returns>
+	public Task CommitAsync(CancellationToken cancellation = default) => _context.CommitAsync(cancellation);
 
-	/// <summary>回滚事务。</summary>
-	/// <param name="cancellation">保留用于兼容现有调用；事务终结不响应此取消标记。</param>
-	/// <returns>返回完整的事务终结结果。清理及通知故障保留在结果中。</returns>
-	/// <remarks>根事务等待所有登记的参与者完成。嵌套范围的回滚会将尚未接受决议的根事务标记为只能回滚。</remarks>
-	public Task<TransactionCompletion> RollbackAsync(CancellationToken cancellation = default) => _context.RollbackAsync(cancellation);
+	/// <summary>回滚当前范围。已接受的回滚不会被取消。</summary>
+	/// <param name="cancellation">回滚不受该标记中断。</param>
+	/// <returns>包含回滚与通知的任务。</returns>
+	public Task RollbackAsync(CancellationToken cancellation = default) => _context.RollbackAsync();
 
-	/// <summary>回滚事务，并在回滚失败时保留引发回滚的业务异常。</summary>
-	/// <param name="exception">引发回滚的业务异常；为空时只传播事务终结异常。</param>
-	/// <param name="cancellation">保留用于兼容现有调用；事务终结不响应此取消标记。</param>
-	/// <returns>返回完整的事务终结结果。回滚请求失败时抛出异常，清理及通知故障保留在结果中。</returns>
-	/// <remarks>
-	///	<para>回滚成功时由调用方决定是否重抛业务异常。回滚操作失败时将非空业务异常与回滚异常合并。</para>
-	///	<para>事务终结不响应取消。已经开始终结时复用首次决议，不重复回滚，也不追加原因。相反的显式请求不能改变已确认的决议。</para>
-	/// </remarks>
-	public Task<TransactionCompletion> RollbackAsync(Exception exception, CancellationToken cancellation = default) => _context.RollbackAsync(exception, cancellation);
+	/// <summary>回滚失败时同时保留指定的原始异常。</summary>
+	/// <param name="exception">触发回滚的原因。</param>
+	/// <param name="cancellation">回滚不受该标记中断。</param>
+	/// <returns>包含回滚与通知的任务。</returns>
+	public Task RollbackAsync(Exception exception, CancellationToken cancellation = default) => _context.RollbackAsync(exception);
+
+	/// <summary>登记根事务确认提交后的回调，按登记顺序执行。</summary>
+	/// <param name="callback">在无环境事务的上下文中执行的异步回调。</param>
+	public void OnCommitted(Func<ValueTask> callback) => _context.OnCommitted(callback);
+
+	/// <summary>登记根事务确认回滚后的回调，按登记逆序执行。</summary>
+	/// <param name="callback">在无环境事务的上下文中执行的异步回调。</param>
+	public void OnRollbacked(Func<ValueTask> callback) => _context.OnRollbacked(callback);
+
+	/// <summary>登记根事务终结后的回调，包括结果不确定的情况。</summary>
+	/// <param name="callback">在无环境事务的上下文中执行的异步回调。</param>
+	public void OnCompleted(Func<TransactionStatus, ValueTask> callback) => _context.OnCompleted(callback);
 	#endregion
 
 	#region 重写方法
 	/// <summary>判断指定事务与当前事务是否为同一实例。</summary>
 	/// <param name="other">要比较的事务。</param>
 	/// <returns>同一实例返回 <see langword="true" />，否则返回 <see langword="false" />。</returns>
-	public bool Equals(Transaction other) => other is not null && object.ReferenceEquals(this, other);
+	public bool Equals(Transaction other) => ReferenceEquals(this, other);
 
 	/// <summary>判断指定对象与当前事务是否为同一实例。</summary>
 	/// <param name="obj">要比较的对象。</param>
@@ -150,11 +152,7 @@ public class Transaction : IAsyncDisposable, IEquatable<Transaction>
 	{
 		/// <summary>捕获当前根事务共享的条件特性。</summary>
 		/// <returns>根事务的条件特性；没有当前事务时为空集合。</returns>
-		public IEnumerable<IFeature> GetFeatures()
-		{
-			var context = TransactionContext.Current?.Root;
-			return context?.GetFeatures() ?? [];
-		}
+		public IEnumerable<IFeature> GetFeatures() => TransactionContext.Current is { } context ? [context.Root.GetCondition()] : [];
 	}
 	#endregion
 }

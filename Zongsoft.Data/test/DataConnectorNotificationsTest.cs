@@ -14,7 +14,7 @@ public partial class DataConnectorTest
 	[InlineData(0)]
 	[InlineData(1)]
 	[InlineData(2)]
-	public async Task FailedHandler_CanFinishQueuedSessionBeforeReturning(int operation)
+	public async Task FailedHandler_RespectsQueuedSessionActivity(int operation)
 	{
 		var entered = NewGate();
 		var fail = NewGate();
@@ -41,7 +41,11 @@ public partial class DataConnectorTest
 				_ => root.CommitAsync(),
 			};
 
-			await completion.WaitAsync(_timeout);
+			if(operation == 2)
+				await Assert.ThrowsAsync<InvalidOperationException>(() => completion.WaitAsync(_timeout));
+			else
+				await completion.WaitAsync(_timeout);
+
 			finished = true;
 		};
 
@@ -52,6 +56,10 @@ public partial class DataConnectorTest
 		Assert.Same(original, await Assert.ThrowsAsync<ApplicationException>(() => opening.WaitAsync(_timeout + _timeout)));
 		await Assert.ThrowsAsync<DataConnectionException>(() => queued.WaitAsync(_timeout));
 		Assert.True(finished);
+
+		if(operation == 2)
+			await root.CommitAsync();
+
 		Assert.True(second.IsCompleted);
 	}
 
@@ -271,10 +279,15 @@ public partial class DataConnectorTest
 			Assert.Null(loggerContext);
 			Assert.IsType<InvalidOperationException>(rollback);
 			Assert.IsType<InvalidOperationException>(disposal);
-			Assert.Equal(pending, root.Context.IsCompletionRequested);
-			Assert.Equal(pending, session.IsCompletionRequested);
+			Assert.False(root.Context.IsCompletionRequested);
+			Assert.False(session.IsCompletionRequested);
 			Assert.False(root.Context.IsRollbackOnly);
-			Assert.Equal(Transactions.TransactionStatus.Aborted, (await (completion ?? root.RollbackAsync())).Status);
+
+			if(pending)
+				await Assert.ThrowsAsync<InvalidOperationException>(() => completion);
+
+			await root.RollbackAsync();
+			Assert.Equal(Transactions.TransactionStatus.Aborted, root.Context.Status);
 		}
 		finally
 		{

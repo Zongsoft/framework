@@ -40,7 +40,7 @@ public class TransactionTest
 		}
 
 		Assert.Equal(["a", "b"], controller.Keys);
-		Assert.Equal(fail ? TransactionStatus.Aborted : TransactionStatus.Committed, controller.Context.Completion.Status);
+		Assert.Equal(fail ? TransactionStatus.Aborted : TransactionStatus.Committed, controller.Context.Status);
 		Assert.Null(Transaction.Current);
 	}
 

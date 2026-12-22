@@ -50,9 +50,8 @@ public class CommitValidationTest(DatabaseFixture database)
 
 			if(recover)
 			{
-				var result = await root.CommitAsync(cancellation);
-				Assert.Equal(TransactionStatus.Committed, result.Status);
-				Assert.Empty(result.Failures);
+				await root.CommitAsync(cancellation);
+				Assert.Equal(TransactionStatus.Committed, root.Context.Status);
 			}
 			else
 			{
@@ -60,9 +59,7 @@ public class CommitValidationTest(DatabaseFixture database)
 				Assert.Equal(PostgresErrorCodes.InFailedSqlTransaction, error.SqlState);
 				Assert.Same(error, await Assert.ThrowsAsync<PostgresException>(() => root.CommitAsync(cancellation)));
 				Assert.Equal(TransactionStatus.Aborted, root.Context.Status);
-				var failure = Assert.Single(root.Context.Completion.Failures);
-				Assert.Equal(TransactionFailureKind.Commit, failure.Kind);
-				Assert.Same(error, failure.Exception);
+				Assert.Same(error, session.Completion.Exception);
 			}
 
 			Assert.Equal(root.Context.Status, session.Completion.Status);

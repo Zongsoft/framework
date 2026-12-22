@@ -102,9 +102,9 @@ This method-body fragment requires `Zongsoft.Components` and an application-supp
 
 ## Transaction provider
 
-The provider exposed by `Transaction.Features` captures the current root transaction. After all enlisted callbacks finish and before user `Completed` handlers run, the root publishes its decision. `Committed` allows delivery. `Aborted`, `Partial` and `Undetermined` discard the event. Cleanup and notification failures leave a confirmed commit eligible for delivery. The decision depends only on the captured root transaction. Events raised by participants and completion handlers capture the root of the transaction being completed, including during implicit rollback or completion initiated from another flow.
+Scopes under one root share a commit condition. Remote work captured inside the transaction is released only on confirmed commit. The root resolves its condition before running callbacks outside the original transaction.
 
-A nested completion callback may queue a deferred event or roll back the root. A direct `PredicateAsync` call from a protected callback throws `InvalidOperationException` when the root decision is still pending. Root `Completed` handlers can already observe the decision. Avoid waiting in a nested callback on a task obtained earlier for the same root.
+An event raised in `OnRollbacked` captures fresh conditions and may report the rollback remotely. If the callback starts another transaction, its outcome governs events raised there. Delivery order across transaction scopes is unspecified.
 
 A null entry in the feature collection raises `ArgumentNullException` before admission and consumes no capacity. After the dispatcher stops waiting for a condition, it still observes any later fault. The fault observer runs without capturing the caller's execution context. Condition implementations remain responsible for the resources they retain.
 

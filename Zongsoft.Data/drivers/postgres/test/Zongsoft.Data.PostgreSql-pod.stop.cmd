@@ -1,1 +1,1 @@
-podman kube down .\Zongsoft.Data.PostgreSql-pod.yaml
+@podman kube down "%~dp0Zongsoft.Data.PostgreSql-pod.yaml"

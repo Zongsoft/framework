@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 	<PropertyGroup>
 		<OutputType>Library</OutputType>
-		<Version>8.2.0</Version>
-		<PackageReleaseNotes>Web 宿主使用 Zongsoft.Core 8.8.0 和 Zongsoft.Web 8.3.0，支持批量删除的事务终结。使用数据引擎时请同步升级 Data 和驱动，并重新编译调用事务接口的插件。</PackageReleaseNotes>
+		<Version>8.3.0</Version>
+		<PackageReleaseNotes>Web 宿主使用 Zongsoft.Core 8.9.0 和 Zongsoft.Web 8.4.0，支持批量删除的事务终结。使用数据引擎时请同步升级 Data 和驱动，并重新编译调用事务接口的插件。</PackageReleaseNotes>
 		<Product>Zongsoft Plugins Web Development Library</Product>
 		<Description>This is a framework about plugin web application development.</Description>
 		<IncludeSymbols>true</IncludeSymbols>
@@ -38,8 +38,8 @@
 		</When>
 		<Otherwise>
 			<ItemGroup>
-				<PackageReference Include="Zongsoft.Core" VersionOverride="8.8.0" />
-				<PackageReference Include="Zongsoft.Web" VersionOverride="8.3.0" />
+				<PackageReference Include="Zongsoft.Core" VersionOverride="8.9.0" />
+				<PackageReference Include="Zongsoft.Web" VersionOverride="8.4.0" />
 				<PackageReference Include="Zongsoft.Plugins" VersionOverride="8.2.0" />
 			</ItemGroup>
 		</Otherwise>

@@ -74,15 +74,21 @@ Console.WriteLine(data.Name);
 
 ClickHouse 默认禁用数据库事务。在环境事务中独立导入时，驱动在读取输入前取得独立连接。输入回调可以终结环境事务，回滚环境事务不会撤销独立导入。
 
+环境事务可执行查询、存在性判断、聚合和只读命名命令。写入和普通导入会抛出 `NotSupportedException`。需要独立写入时，在 `TransactionContext.SuppressAsync` 中执行，或为独立导入设置 `DataImportOptions.TransactionSuppressed`。外层回滚不会撤销这些写入。
+
 数据库操作通过 `IDataAccess` / `IDataService<T>` 的异步方法执行，查询结果使用 `await foreach` 消费；事务提交、回滚和资源释放均需要等待完成。导入支持内存集合与异步数据源，取消令牌传递给实际操作。 本驱动尚未完整实现，异步 API 不表示所有查询或写入能力均可用；未支持的操作会明确失败，使用前须验证所需功能。
 
 🚨 切勿提交生产连接字符串。请使用部署期配置或秘密提供程序、为数据库身份授予最小权限，并先在可丢弃数据库中验证破坏性变更。
 
 ## 兼容性与测试
 
-宿主需提供 `Zongsoft.Core` 8.8.0 或更高版本，并加载 `Zongsoft.Data` 8.3.0 或更高版本。
+宿主需提供 `Zongsoft.Core` 8.9.0 或更高版本，并加载 `Zongsoft.Data` 8.4.0 或更高版本。
 
 数据库行为无法完全移植。请在与生产相同的服务器/提供程序版本上验证标识符大小写、空值和比较规则、日期时间精度、生成值、事务语义与批量导入约束。连接设置和命令创建测试可离线运行；查询和批量导入的端到端验证需要显式配置的一次性 ClickHouse 数据库。
+
+## 单元测试
+
+按[驱动容器测试](../../README.zh-Hans.md#driver-tests)的步骤，在 [test](test) 目录使用[启动脚本](test/Zongsoft.Data.ClickHouse-pod.start.cmd)和[停止脚本](test/Zongsoft.Data.ClickHouse-pod.stop.cmd)。默认连接本机 `8123` 端口的 `zongsoft` 库。如已设置 `ZONGSOFT_CLICKHOUSE_TEST_CONNECTION_STRING`，测试优先使用该连接。
 
 ## 延伸阅读
 

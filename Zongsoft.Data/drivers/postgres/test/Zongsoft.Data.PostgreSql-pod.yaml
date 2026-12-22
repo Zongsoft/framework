@@ -1,31 +1,30 @@
 apiVersion: v1
 kind: Pod
 metadata:
-  name: zongsoft.data.postgresql
+  name: zongsoft.data.test.postgres
   labels:
-    app: zongsoft.data.postgresql
+    app: zongsoft.data.test.postgres
 spec:
-  volumes:
-    - name: init-script
-      hostPath:
-        path: /mnt/d/Zongsoft/framework/Zongsoft.Data/drivers/postgres/test/script/init.sql
-        type: File
+  restartPolicy: Never
   containers:
     - name: postgres
-      image: postgres:18.6
-      ports:
-        - containerPort: 5432
-          protocol: TCP
-          hostPort: 5432
+      image: docker.io/library/postgres:18.6
+      imagePullPolicy: IfNotPresent
       env:
-        - name: TZ
-          value: Asia/Shanghai
-        - name: POSTGRES_USER
-          value: program
-        - name: POSTGRES_PASSWORD
-          value: "xxxxxx"
         - name: POSTGRES_DB
           value: zongsoft
-      volumeMounts:
-        - name: init-script
-          mountPath: /docker-entrypoint-initdb.d/init.sql
+        - name: POSTGRES_USER
+          value: program
+        - name: TZ
+          value: Asia/Shanghai
+      command: ["/bin/bash", "-ec"]
+      args:
+        - |
+          (umask 077 && cat /proc/sys/kernel/random/uuid > /tmp/test-credential)
+          export POSTGRES_PASSWORD="$(cat /tmp/test-credential)"
+          exec docker-entrypoint.sh postgres
+      ports:
+        - containerPort: 5432
+          hostIP: 127.0.0.1
+          hostPort: 5432
+          protocol: TCP

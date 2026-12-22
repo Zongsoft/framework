@@ -7,10 +7,6 @@ namespace Zongsoft.Data.PostgreSql.Tests;
 
 public class DatabaseFixture : IAsyncDisposable
 {
-	#region 常量定义
-	private const string CONNECTION_STRING = @"server=127.0.0.1;database=zongsoft;username=program;password=xxxxxx;";
-	#endregion
-
 	#region 私有变量
 	private readonly Mapping.Loader _loader;
 	#endregion
@@ -18,6 +14,15 @@ public class DatabaseFixture : IAsyncDisposable
 	#region 构造函数
 	public DatabaseFixture()
 	{
+		var driver = Configuration.PostgreSqlConnectionSettingsDriver.Instance;
+		this.ConnectionSettings = TestPod.GetSettings("postgres", driver, password => new Configuration.PostgreSqlConnectionSettings(driver, null)
+		{
+			Server = "127.0.0.1",
+			Database = "zongsoft",
+			UserName = "program",
+			Password = password,
+		});
+
 		Mapping.Commands
 			.Add("TruncateLog", DataCommandMutability.Delete)
 			.Script(PostgreSqlDriver.NAME, "TRUNCATE TABLE \"Log\"");
@@ -25,7 +30,6 @@ public class DatabaseFixture : IAsyncDisposable
 		Mapping.Loaders.Add(_loader = new Metadata.Profiles.MetadataFileLoader(AppContext.BaseDirectory));
 		DataEnvironment.Drivers.Add(PostgreSqlDriver.Instance);
 
-		this.ConnectionSettings = Configuration.PostgreSqlConnectionSettingsDriver.Instance.GetSettings(Environment.GetEnvironmentVariable("ZONGSOFT_POSTGRES_TEST_CONNECTION_STRING") ?? CONNECTION_STRING);
 		this.Accessor = DataAccessProvider.Instance.GetAccessor("Zongsoft.Data.PostgreSql.Tests", new DataAccessOptions([this.ConnectionSettings]));
 		this.Accessor.Sequencer.Sequence = new Zongsoft.Data.Tests.SequenceMocker(TimeSpan.FromMilliseconds(10));
 	}

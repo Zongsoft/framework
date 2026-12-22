@@ -36,7 +36,7 @@ The package deliberately owns this ordering. Plugin components must be available
 dotnet add package Zongsoft.Plugins.Web
 ```
 
-`Zongsoft.Plugins.Web` 8.2.0 requires at least `Zongsoft.Core` 8.8.0, `Zongsoft.Web` 8.3.0, and `Zongsoft.Plugins` 8.2.0. Direct references in the host must meet the same minimums. If you use the data engine, upgrade to `Zongsoft.Data` 8.3.0 or later with matching drivers. Rebuild plugins that call transaction completion methods to avoid a missing `CommitAsync` at runtime during bulk deletion.
+`Zongsoft.Plugins.Web` 8.3.0 requires at least `Zongsoft.Core` 8.9.0, `Zongsoft.Web` 8.4.0, and `Zongsoft.Plugins` 8.2.0. Direct references in the host must meet the same minimums. If you use the data engine, upgrade to `Zongsoft.Data` 8.4.0 or later with matching drivers. Rebuild plugins that call transaction completion methods to avoid a missing `CommitAsync` at runtime during bulk deletion.
 
 A deployable application normally also contains its plugin manifests and option files in the application directory.
 

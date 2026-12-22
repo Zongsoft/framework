@@ -57,7 +57,6 @@ partial class DataSession
 		private TaskCompletionSource _disposal;
 		private readonly DataSession _session;
 		private readonly DbCommand _command;
-		private readonly bool _write;
 		private bool _shared;
 		#endregion
 
@@ -66,11 +65,12 @@ partial class DataSession
 		{
 			_session = session ?? throw new ArgumentNullException(nameof(session));
 			_command = command ?? throw new ArgumentNullException(nameof(command));
-			_write = write;
+			this.IsWriting = write;
 		}
 		#endregion
 
 		#region 内部成员
+		internal bool IsWriting { get; }
 		internal IDataMutateContext Owner { get; init; }
 
 		// 将标量读取和打开读取器的错误归属交给外层命令。
@@ -114,6 +114,9 @@ partial class DataSession
 			{
 				// 显式指定的主连接也受会话终结约束，即使命令尚未执行。
 				var shared = value != null && ReferenceEquals(value, _session._connection);
+				if(value != null && !shared && _session.InTransaction)
+					throw new DataException(Properties.Resources.DataProvider_SourceNotMatched_Message);
+
 				_command.Connection = value;
 
 				if(shared)
@@ -160,7 +163,7 @@ partial class DataSession
 		{
 			// 终结流程可能已取走共享连接，仍要识别原绑定。未绑定、外部和独立连接保持直接转发。
 			var connection = _command.Connection;
-			return connection != null && (ReferenceEquals(connection, _session._connection) ||
+			return connection != null && (_session.InTransaction || ReferenceEquals(connection, _session._connection) ||
 				_shared && ReferenceEquals(connection, this.BoundConnection)) ?
 				this.PrepareBoundAsync(cancellation) : _command.PrepareAsync(cancellation);
 		}
@@ -227,7 +230,7 @@ partial class DataSession
 		protected override Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellation)
 		{
 			this.ExecutionFailure = null;
-			return this.OpenReaderAsync(_session.PrepareReaderAsync(this, _write, cancellation), behavior, cancellation);
+			return this.OpenReaderAsync(_session.PrepareCommandAsync(this, cancellation, reader: true), behavior, cancellation);
 		}
 
 		private async Task<DbDataReader> OpenReaderAsync(ValueTask<ConnectionLease> pending, CommandBehavior behavior, CancellationToken cancellation)
@@ -242,7 +245,19 @@ partial class DataSession
 				try
 				{
 					var reader = await _command.ExecuteReaderAsync(behavior & ~CommandBehavior.CloseConnection, cancellation).ConfigureAwait(false);
-					return new SessionReader(reader, lease);
+					var result = new SessionReader(reader, lease);
+
+					if(lease.Session?._ambient != null)
+					{
+						try { _session.Attach(result); }
+						catch(Exception error)
+						{
+							await ReleaseAfterFailureAsync(reader, error, this).ConfigureAwait(false);
+							throw;
+						}
+					}
+
+					return result;
 				}
 				catch(DbException exception)
 				{

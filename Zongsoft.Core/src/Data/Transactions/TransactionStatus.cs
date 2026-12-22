@@ -28,9 +28,6 @@ public enum TransactionStatus
 	/// <summary>当前事务范围已确认提交。嵌套范围的提交不代表根事务已提交。</summary>
 	Committed,
 
-	/// <summary>终结后无法确认整体结果，且没有同时确认提交和回滚的证据。</summary>
+	/// <summary>数据库的实际终结结果无法确认。</summary>
 	Undetermined,
-
-	/// <summary>已确认部分提交。至少一个参与者已提交，另一个已回滚，其他参与者的结果可能未知。</summary>
-	Partial,
 }

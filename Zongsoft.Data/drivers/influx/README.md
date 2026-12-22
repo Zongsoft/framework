@@ -72,15 +72,21 @@ Fields, tags, and query parameters represent `DateOnly` and `TimeOnly` as ISO 86
 
 A property marked with `hint="timestamp"` maps to the InfluxDB `time` column. A `DateOnly` timestamp represents midnight UTC on that date, including `1970-01-01`. A standalone `TimeOnly` cannot be a timestamp.
 
+Ambient transactions allow queries, existence checks, aggregates and read-only named commands. Writes and ordinary imports throw `NotSupportedException`. Use `TransactionContext.SuppressAsync` for independent writes. These writes survive an outer rollback.
+
 Use the asynchronous methods on `IDataAccess` / `IDataService<T>` and consume query results with `await foreach`. Await transaction completion, rollback, and resource disposal. Imports accept in-memory collections and asynchronous sources, and operations propagate cancellation tokens. This driver is incomplete. Asynchronous APIs do not imply support for every query or write operation; unsupported operations fail explicitly. Verify the capabilities required by your application.
 
 🚨 Never commit production connection strings. Use deployment-time configuration or a secret provider, grant the database identity only the required permissions, and verify destructive mutations against a disposable database first.
 
 ## Compatibility and Testing
 
-The host must provide `Zongsoft.Core` 8.8.0 or later and load `Zongsoft.Data` 8.3.0 or later.
+The host must provide `Zongsoft.Core` 8.9.0 or later and load `Zongsoft.Data` 8.4.0 or later.
 
 Database behavior is not completely portable. Verify identifier casing, null and comparison rules, date/time precision, generated values, transaction semantics, and bulk-import constraints on the same server/provider versions used in production. Repository tests require an explicitly configured disposable database and are not ordinary offline unit tests.
+
+## Unit Testing
+
+Follow the [driver container test instructions](../../README.md#driver-tests) using the [start](test/Zongsoft.Data.Influx-pod.start.cmd) and [stop](test/Zongsoft.Data.Influx-pod.stop.cmd) scripts in [test](test). Tests use the local `zongsoft` database on port `8181`. If set, `ZONGSOFT_INFLUX_TEST_CONNECTION_STRING` overrides the local connection.
 
 ## Related Resources
 

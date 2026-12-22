@@ -120,7 +120,7 @@ public class StateMachine : IStateMachine
 
 			await transaction.CommitAsync().ConfigureAwait(false);
 		}
-		catch(Exception exception)
+		catch(Exception exception) when(!transaction.Context.IsCompletionRequested)
 		{
 			await transaction.RollbackAsync(exception).ConfigureAwait(false);
 			throw;

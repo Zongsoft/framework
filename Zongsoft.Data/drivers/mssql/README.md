@@ -68,19 +68,23 @@ See the [Data plugin example](../../README.md#plugin-quickstart) for host config
 
 ## Runtime Behavior
 
-This driver enables Multiple Active Result Sets (MARS) by default, allowing multiple active readers to share one session connection. Set `MultipleActiveResultSets=False` to disable it; additional readers then use independent connections while another reader remains active. Connection sharing follows each data source's effective connection settings.
+Outside ambient transactions, Multiple Active Result Sets (MARS) is enabled by default. Set `MultipleActiveResultSets=False` to use independent connections for overlapping reads. Within an ambient transaction each new command buffers remaining results on demand, regardless of MARS. Finish enumeration before commit or rollback.
 
 Use the asynchronous methods on `IDataAccess` / `IDataService<T>` and consume query results with `await foreach`. Await transaction completion, rollback, and resource disposal. Imports accept in-memory collections and asynchronous sources, and operations propagate cancellation tokens.
 
-Imports prepare and write batches of at most 1024 rows, enumerating the input once. By default, batches share the session transaction. Without an ambient transaction, the operation commits after all batches succeed and rolls back its transaction on failure or cancellation. With an ambient transaction, the caller controls completion. Within an ambient transaction, the importer opens an independent connection before reading the first batch if the import options suppress enlistment or the data source disables transactions. Input callbacks can then complete the ambient transaction. Completed batches survive a rollback by the caller and may remain after later input or write failures.
+Imports prepare and write batches of at most 1024 rows, enumerating the input once. By default, batches share the session transaction. Without an ambient transaction, the operation commits after all batches succeed and rolls back its transaction on failure or cancellation. With an ambient transaction, the caller controls completion. Set `TransactionSuppressed` to open an independent connection before the first batch within an ambient transaction. A source without transaction support rejects ordinary ambient imports. Input callbacks can then complete the ambient transaction. Completed batches survive a rollback by the caller and may remain after later input or write failures.
 
 🚨 Never commit production connection strings. Use deployment-time configuration or a secret provider, grant the database identity only the required permissions, and verify destructive mutations against a disposable database first.
 
 ## Compatibility and Testing
 
-The host must provide `Zongsoft.Core` 8.8.0 or later and load `Zongsoft.Data` 8.3.0 or later.
+The host must provide `Zongsoft.Core` 8.9.0 or later and load `Zongsoft.Data` 8.4.0 or later.
 
 Database behavior is not completely portable. Verify identifier casing, null and comparison rules, date/time precision, generated values, transaction semantics, and bulk-import constraints on the same server/provider versions used in production. Repository tests require an explicitly configured disposable database and are not ordinary offline unit tests.
+
+## Unit Testing
+
+Follow the [driver container test instructions](../../README.md#driver-tests) using the [start](test/Zongsoft.Data.MsSql-pod.start.cmd) and [stop](test/Zongsoft.Data.MsSql-pod.stop.cmd) scripts in [test](test). Tests use the local `zongsoft` database on port `1433`. The pod enables read committed snapshot isolation for `zongsoft`. If set, `ZONGSOFT_MSSQL_TEST_CONNECTION_STRING` overrides the local connection.
 
 ## Related Resources
 

@@ -72,17 +72,23 @@ Timestamps require both a date and a time. Use `DateTime` or `DateTimeOffset` in
 
 `InsertManyAsync` and `UpsertManyAsync` execute records individually in input order, using each record's tags to select its subtable. Use `ImportAsync` when bulk throughput is required. This driver does not support transaction rollback; writes completed before failure or cancellation remain stored.
 
+Ambient transactions allow queries, existence checks, aggregates and read-only named commands. Writes and ordinary imports throw `NotSupportedException`. Use `TransactionContext.SuppressAsync` for independent writes or set `DataImportOptions.TransactionSuppressed` for an independent import. These writes survive an outer rollback.
+
 Use the asynchronous methods on `IDataAccess` / `IDataService<T>` and consume query results with `await foreach`. Await transaction completion, rollback, and resource disposal. Imports accept in-memory collections and asynchronous sources, and operations propagate cancellation tokens. This driver does not support database transactions; ambient transactions cannot roll back TDengine writes.
 
 🚨 Never commit production connection strings. Use deployment-time configuration or a secret provider, grant the database identity only the required permissions, and verify destructive mutations against a disposable database first.
 
 ## Compatibility and Testing
 
-The host must provide `Zongsoft.Core` 8.8.0 or later and load `Zongsoft.Data` 8.3.0 or later.
+The host must provide `Zongsoft.Core` 8.9.0 or later and load `Zongsoft.Data` 8.4.0 or later.
 
 The connector dependency is the community-maintained [TDengine.Connector.Async 3.2.1.7](https://www.nuget.org/packages/TDengine.Connector.Async/3.2.1.7). Deploy the dependency version matching this driver.
 
 Database behavior is not completely portable. Verify identifier casing, null and comparison rules, date/time precision, generated values, transaction semantics, and bulk-import constraints on the same server/provider versions used in production. Repository tests require an explicitly configured disposable database and are not ordinary offline unit tests.
+
+## Unit Testing
+
+Follow the [driver container test instructions](../../README.md#driver-tests) using the [start](test/Zongsoft.Data.TDengine-pod.start.cmd) and [stop](test/Zongsoft.Data.TDengine-pod.stop.cmd) scripts in [test](test). Tests use the local `zongsoft` database on port `6041`. The script runs [init.sql](test/script/init.sql) and verifies the supertables. Tests use taosAdapter over WebSocket. The host does not need taosc. If set, `ZONGSOFT_TDENGINE_TEST_CONNECTION_STRING` overrides the local connection.
 
 ## Related Resources
 
@@ -90,10 +96,6 @@ Database behavior is not completely portable. Verify identifier casing, null and
 - [Driver implementation rules](../../AGENTS.md)
 - [Data engine implementation skill](../../SKILL.md)
 - [TDengine provider documentation](https://docs.tdengine.com/developer-guide/connectors-reference/csharp/)
-## Unit Testing
-
-> [!IMPORTANT]
-> Database tests require a reachable TDengine server and taosAdapter WebSocket endpoint. A local taosc client is not required. Prepare database accounts, permissions, and mappings before testing.
 
 ## Plugin-Based Integration
 

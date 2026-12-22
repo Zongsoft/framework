@@ -78,7 +78,7 @@ Use the asynchronous methods on `IDataAccess` / `IDataService<T>` and consume qu
 
 `ImportAsync` requires a writable temporary directory and permission to load local data. It captures `TransactionSuppressed` and `ConstraintIgnored` before resolving members and validators. Changes made by validators or input callbacks apply only to later calls. The importer enumerates the input once and disposes the enumerator before loading the data. It closes and deletes the temporary file on success, failure or cancellation.
 
-While preparing input for a transactional import, you can run commands sequentially in the same transaction. If the transaction becomes invalid, the import skips `LOAD DATA` even when the enumerator handles the original error. Transaction completion waits for shared imports, including input preparation, whether started through the data accessor or directly through the MySQL importer. Input callbacks must not await that transaction’s completion. Avoid other operations on the same connection during loading. When `TransactionSuppressed` is set in an ambient transaction, the import uses an independent connection and can finish even if the input callback ends that transaction.
+While preparing input for a transactional import, you can run commands sequentially in the same transaction. If the transaction becomes invalid, the import skips `LOAD DATA` even when the enumerator handles the original error. While a shared import is active, including input preparation, the root rejects explicit commit and rollback. This applies to both the accessor and the MySQL importer. Input callbacks must not await that transaction’s completion. Avoid other operations on the same connection during loading. When `TransactionSuppressed` is set in an ambient transaction, the import uses an independent connection and can finish even if the input callback ends that transaction.
 
 ### InnoDB deadlocks and transactions
 
@@ -88,7 +88,7 @@ Wait for each command to finish and dispose its reader before starting another o
 
 Handle exceptions inside callbacks such as `MySqlConnection.InfoMessage` and `ActivityListener.ActivityStopped`. Exceptions escaping into the connector can hide the original database error or make a failure from another connection appear to belong to this transaction.
 
-When `AcquireLeaseAsync` lends a transactional connection, the session creates a savepoint and checks it before reuse or commit. Acquiring and returning `N` consecutive native leases followed by commit adds `N + 1` round trips. Engine commands alone require no extra probe. A missing savepoint blocks reuse and commit and can surface as error `1305`. If cancellation arrives during a savepoint operation, the session waits for that operation to finish before honoring cancellation and withholding the lease. Cancellation alone leaves the transaction valid.
+When the driver borrows a transactional connection for an import or to retrieve values from a write, the session creates a savepoint and checks it before reuse or commit. Acquiring and returning `N` consecutive native leases followed by commit adds `N + 1` round trips. Engine commands alone require no extra probe. A missing savepoint blocks reuse and commit and can surface as error `1305`. If cancellation arrives during a savepoint operation, the session waits for that operation to finish before honoring cancellation and withholding the lease. Cancellation alone leaves the transaction valid.
 
 The caller controls SQL inside a native lease. Stop using the connection and return the lease immediately after `1213` or `1206`. The session cannot block additional SQL issued within the same native lease. Keep application savepoints within one lease. Avoid overlapping operations on the connection, rolling back across leases, DDL that implicitly commits, and manual transaction completion. Accessing the session connection directly bypasses lease protection.
 
@@ -107,11 +107,15 @@ The driver attempts to dispose the reader and commands and drop the temporary ta
 
 ## Compatibility and Testing
 
-The host must provide `Zongsoft.Core` 8.8.0 or later and load `Zongsoft.Data` 8.3.0 or later.
+The host must provide `Zongsoft.Core` 8.9.0 or later and load `Zongsoft.Data` 8.4.0 or later.
 
 `ReturningSafetyTest` includes trigger scenarios and requires permission to create triggers. When binary logging is enabled, non-administrative trigger creation must also be allowed; the supplied test configuration sets `log_bin_trust_function_creators=1`.
 
 Database behavior is not completely portable. Verify identifier casing, null and comparison rules, date/time precision, generated values, transaction semantics, and bulk-import constraints on the same server/provider versions used in production. Database integration tests require an explicitly configured disposable database. The `ConnectionSettingsTest` and `ConnectionSettingsPropertiesTest` classes run offline and cover native option conversion, extension properties, and complete settings text. The `DeadlockTest`, `ImportLeaseTest` and `ReturningLeaseTest` classes use a local loopback connection. When no database is available, filter the run to the offline classes.
+
+## Unit Testing
+
+Follow the [driver container test instructions](../../README.md#driver-tests) using the [start](test/Zongsoft.Data.MySql-pod.start.cmd) and [stop](test/Zongsoft.Data.MySql-pod.stop.cmd) scripts in [test](test). Tests use the local `zongsoft` database on port `3306`. The pod allows local imports and trigger creation. If set, `ZONGSOFT_MYSQL_TEST_CONNECTION_STRING` overrides the local connection.
 
 ## Related Resources
 

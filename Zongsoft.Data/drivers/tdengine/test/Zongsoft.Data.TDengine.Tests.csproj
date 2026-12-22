@@ -8,6 +8,8 @@
 
 	<ItemGroup>
 		<Using Include="Xunit" />
+		<Compile Include="..\..\Global.cs" Link="Global.cs" />
+		<Compile Include="..\..\TestPod.cs" Link="TestPod.cs" />
 	</ItemGroup>
 
 	<ItemGroup>

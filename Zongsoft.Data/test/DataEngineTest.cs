@@ -7,6 +7,8 @@ using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 
+using Microsoft.Extensions.DependencyInjection;
+
 using Zongsoft.Data.Common;
 using Zongsoft.Data.Metadata;
 using Zongsoft.Data.Common.Expressions;
@@ -448,12 +450,21 @@ public sealed class DataEngineTest
 			if(root != null)
 				Assert.False(root.Context.IsCompletionRequested);
 
-			var commit = root == null ? session.CommitAsync().AsTask() : root.CommitAsync();
 			if(root != null)
-				Assert.True(root.Context.IsCompletionRequested);
-			Assert.Equal(guards == 0, commit.IsCompleted);
-			await iterator.DisposeAsync();
-			await commit.WaitAsync(Timeout);
+			{
+				await Assert.ThrowsAsync<InvalidOperationException>(() => root.CommitAsync());
+				Assert.False(root.Context.IsCompletionRequested);
+				await iterator.DisposeAsync();
+				await root.CommitAsync().WaitAsync(Timeout);
+			}
+			else
+			{
+				var commit = session.CommitAsync().AsTask();
+				Assert.Equal(guards == 0, commit.IsCompleted);
+				await iterator.DisposeAsync();
+				await commit.WaitAsync(Timeout);
+			}
+
 			Assert.Equal(1, Assert.Single(scope.Driver.Commands).Reader.DisposeCount);
 		}
 		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
@@ -513,6 +524,35 @@ public sealed class DataEngineTest
 		await root.CommitAsync();
 		Assert.Equal(Transactions.TransactionStatus.Committed, session.Completion.Status);
 		Assert.Equal(Transactions.TransactionStatus.Committed, root.Context.Status);
+	}
+
+	[Fact]
+	public async Task Paginated_CanUseSameSessionBeforeTheFirstRow()
+	{
+		await using var scope = new Scope();
+		await using var root = new Transaction();
+		using var context = new DataSelectContext(scope.Access, scope.Name, typeof(int), null, null, null, new Paging(1, 20), null);
+		await using var session = context.Session;
+		var rows = 0;
+		var sets = 0;
+		scope.Driver.Read = _ => Task.FromResult(++rows <= 3);
+		scope.Driver.NextResult = _ => Task.FromResult(++sets == 1);
+		await new DataSelectExecutor().ExecuteAsync(context, new SelectStatement(scope.Entity), CancellationToken.None);
+		var result = Assert.IsAssignableFrom<IAsyncEnumerable<int>>(context.Result);
+		Assert.IsAssignableFrom<IPageable>(result).Paginated += async (_, _, token) =>
+		{
+			await using var command = session.Build(null, null);
+			Assert.Equal(1, await command.ExecuteNonQueryAsync(token));
+			Assert.Same(session.Transaction, command.Transaction);
+			await Assert.ThrowsAsync<InvalidOperationException>(() => root.CommitAsync());
+		};
+
+		var values = await result.ToArrayAsync();
+		Assert.Equal([1, 1], values);
+		Assert.Single(scope.Driver.Connections);
+		Assert.Equal(2, scope.Driver.Commands.Length);
+		Assert.Equal(1, scope.Driver.Commands[0].Reader.DisposeCount);
+		await root.CommitAsync();
 	}
 
 	[Fact]
@@ -956,7 +996,7 @@ public sealed class DataEngineTest
 			Assert.False(operation.IsCompleted);
 			Assert.False(disposal.IsCompleted);
 			Assert.Same(disposal, exposed.CloseAsync());
-			Assert.False(rollback.IsCompleted);
+			await Assert.ThrowsAsync<InvalidOperationException>(() => rollback);
 			Assert.Equal(0, Assert.Single(scope.Driver.Commands).Reader.DisposeCount);
 		}
 		finally { resume.Set(); }
@@ -973,7 +1013,8 @@ public sealed class DataEngineTest
 			Assert.True((await started.WaitAsync(Timeout)).IsFaulted);
 		}
 
-		await Task.WhenAll(disposal, rollback).WaitAsync(Timeout);
+		await disposal.WaitAsync(Timeout);
+		await root.RollbackAsync().WaitAsync(Timeout);
 		Assert.Equal(Transactions.TransactionStatus.Aborted, root.Context.Status);
 		Assert.Equal(1, Assert.Single(scope.Driver.Commands).Reader.DisposeCount);
 		Assert.Equal(1, Assert.Single(scope.Driver.Commands).DisposeCount);
@@ -1732,7 +1773,7 @@ public sealed class DataEngineTest
 				calls++;
 				Assert.Same(original, error);
 				Assert.False(token.CanBeCanceled);
-				Assert.Equal(Transactions.TransactionStatus.Aborted, context.Session.Completion?.Status);
+				Assert.Equal(Transactions.TransactionStatus.Aborted, context.Session.Completion.Status);
 				Assert.Null(context.Session.Connection);
 				Assert.Equal(1, Assert.Single(scope.Driver.Commands).DisposeCount);
 				return ValueTask.FromResult<Exception>(mapped);
@@ -1787,7 +1828,7 @@ public sealed class DataEngineTest
 				calls++;
 				Assert.Same(original, error);
 				Assert.False(token.CanBeCanceled);
-				Assert.Equal(Transactions.TransactionStatus.Aborted, source.Session.Completion?.Status);
+				Assert.Equal(Transactions.TransactionStatus.Aborted, source.Session.Completion.Status);
 				Assert.Equal(1, Assert.Single(scope.Driver.Commands).Reader.DisposeCount);
 				Assert.Equal(1, Assert.Single(scope.Driver.Commands).DisposeCount);
 				return ValueTask.FromResult<Exception>(mapped);
@@ -2343,6 +2384,42 @@ public sealed class DataEngineTest
 		public int Value;
 	}
 
+	private sealed class UpdateRow
+	{
+		public int ParentId { get; set; }
+		public int Id { get; set; }
+		public int Value { get; set; }
+	}
+
+	private sealed class UpdateService : DataServiceBase<UpdateRow>
+	{
+		public UpdateService(Scope scope, IServiceProvider services) : base(scope.Name, services)
+		{
+			scope.Entity.Properties.Simplex(nameof(UpdateRow.ParentId), DataType.Int32, false);
+			scope.Entity.Properties.Simplex(nameof(UpdateRow.Id), DataType.Int32, false);
+			scope.Entity.SetKey(nameof(UpdateRow.ParentId), nameof(UpdateRow.Id));
+			this.DataAccess = scope.Access;
+		}
+
+		protected override ValueTask AuthorizeAsync(DataServiceMethod method, IDataOptions options, CancellationToken cancellation) => ValueTask.CompletedTask;
+	}
+
+	[Fact]
+	public async Task UpdateManyAsync_BindsParentKeyAndSkipsNullItemsInCollection()
+	{
+		await using var scope = new Scope();
+		using var services = new ServiceCollection().BuildServiceProvider();
+		IDataService service = new UpdateService(scope, services);
+		UpdateRow[] items = [new() { Id = 1, Value = 17 }, null, new() { Id = 2, Value = 23 }];
+
+		Assert.Equal(0, await service.UpdateManyAsync("42", null));
+		Assert.Empty(scope.Driver.Connections);
+		Assert.Equal(2, await service.UpdateManyAsync("42", items));
+		Assert.Equal([1, 2], scope.Driver.Rows.Cast<IDataDictionary<UpdateRow>>().Select(row => row.GetValue<int>(nameof(UpdateRow.Id), 0)));
+		Assert.All(scope.Driver.Rows.Cast<IDataDictionary<UpdateRow>>(), row => Assert.Equal(42, row.GetValue<int>(nameof(UpdateRow.ParentId), 0)));
+		Assert.Equal(1, Assert.Single(scope.Driver.Connections).Transaction.CommitCount);
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
@@ -2350,14 +2427,24 @@ public sealed class DataEngineTest
 	{
 		await using var scope = new Scope();
 		using var cancellation = new CancellationTokenSource();
-		var source = new Input<Row>([new() { Value = 17 }, new() { Value = 23 }], 1);
-		var operation = scope.Access.UpdateManyAsync(scope.Name, source, cancellation.Token).AsTask();
+		using var services = new ServiceCollection().BuildServiceProvider();
+		IDataService service = new UpdateService(scope, services);
+		var source = new Input<UpdateRow>([new() { Id = 1, Value = 17 }, new() { Id = 2, Value = 23 }], 1);
+		scope.Driver.Batch = (context, batch, token) =>
+		{
+			var criteria = Assert.IsType<DataUpdateContext>(context).Criteria;
+			Assert.True(criteria.TryGetValue(nameof(UpdateRow.ParentId), out var parentId));
+			Assert.Equal(42, parentId);
+			Assert.True(criteria.TryGetValue(nameof(UpdateRow.Id), out var id));
+			Assert.Equal(scope.Driver.Rows.Count + 1, id);
+		};
+		var operation = service.UpdateManyAsync("42", source, cancellation.Token).AsTask();
 
 		try
 		{
 			await source.Paused.Task.WaitAsync(Timeout);
 			Assert.False(operation.IsCompleted);
-			Assert.Equal(17, Assert.IsType<Row>(Assert.Single(scope.Driver.Rows)).Value);
+			Assert.Equal(17, Assert.IsAssignableFrom<IDataDictionary<UpdateRow>>(Assert.Single(scope.Driver.Rows)).GetValue<int>(nameof(UpdateRow.Value), 0));
 			var connection = Assert.Single(scope.Driver.Connections);
 			Assert.Equal(0, connection.Transaction.CommitCount);
 
@@ -2374,7 +2461,7 @@ public sealed class DataEngineTest
 			{
 				source.Release.TrySetResult();
 				Assert.Equal(2, await operation.WaitAsync(Timeout));
-				Assert.Equal([17, 23], scope.Driver.Rows.Cast<Row>().Select(row => row.Value));
+				Assert.Equal([17, 23], scope.Driver.Rows.Cast<IDataDictionary<UpdateRow>>().Select(row => row.GetValue<int>(nameof(UpdateRow.Value), 0)));
 				Assert.Equal(1, connection.Transaction.CommitCount);
 				Assert.Equal(0, connection.Transaction.RollbackCount);
 			}
@@ -2560,18 +2647,113 @@ public sealed class DataEngineTest
 	}
 
 	[Fact]
-	public async Task CompletedChild_RejectsNewContextsAndPreviouslyObtainedSessionUntilExit()
+	public async Task ConcurrentFirstAccessSharesOneSessionWithoutBusinessParameters()
+	{
+		await using var scope = new Scope();
+		await using var root = new Transaction();
+		var sessions = await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(() =>
+		{
+			using var operation = new DataInsertContext(scope.Access, scope.Name, false, new Row(), null);
+			return operation.Session;
+		})));
+
+		Assert.All(sessions, session => Assert.Same(sessions[0], session));
+		Assert.Empty(root.Context.Parameters);
+		Assert.True(root.Context.IsEnlisted);
+		await root.CommitAsync();
+		Assert.True(sessions[0].IsCompleted);
+	}
+
+	[Fact]
+	public async Task ClearingBusinessParametersKeepsTheRootSession()
+	{
+		await using var scope = new Scope();
+		await using var root = new Transaction();
+		using var first = new DataInsertContext(scope.Access, scope.Name, false, new Row(), null);
+		root.Context.Parameters.Clear();
+
+		await using var child = new Transaction();
+		using var second = new DataInsertContext(scope.Access, scope.Name, false, new Row(), null);
+		Assert.Same(first.Session, second.Session);
+		await child.CommitAsync();
+		await root.CommitAsync();
+	}
+
+	[Fact]
+	public async Task CopyingBusinessParametersCannotTransferTheSession()
+	{
+		await using var scope = new Scope();
+		await using var root = new Transaction();
+		using var first = new DataInsertContext(scope.Access, scope.Name, false, new Row(), null);
+
+		await TransactionContext.SuppressAsync(async () =>
+		{
+			await using var independent = new Transaction();
+			IDictionary<object, object> parameters = independent.Context.Parameters;
+			foreach(var parameter in root.Context.Parameters)
+				parameters.Add(parameter);
+
+			using var second = new DataInsertContext(scope.Access, scope.Name, false, new Row(), null);
+			Assert.NotSame(first.Session, second.Session);
+			Assert.True(independent.Context.IsEnlisted);
+			await independent.RollbackAsync();
+			Assert.True(second.Session.IsCompleted);
+		});
+
+		Assert.False(first.Session.IsCompletionRequested);
+		await root.CommitAsync();
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task RootNotificationCanUseTheSameAccessorInANewTransaction(bool commit)
+	{
+		await using var scope = new Scope();
+		await using var root = new Transaction();
+		using var context = new DataInsertContext(scope.Access, scope.Name, false, new Row(), null);
+		var completed = false;
+		root.OnCompleted(async status =>
+		{
+			Assert.Null(Transaction.Current);
+			await using var next = new Transaction();
+			using var operation = new DataInsertContext(scope.Access, scope.Name, false, new Row(), null);
+			Assert.NotSame(context.Session, operation.Session);
+
+			await using(var lease = await operation.Session.AcquireLeaseAsync())
+				Assert.NotNull(lease.Transaction);
+
+			await next.CommitAsync();
+			completed = true;
+		});
+
+		await (commit ? root.CommitAsync() : root.RollbackAsync());
+		Assert.True(completed);
+		Assert.Equal(1, Assert.Single(scope.Driver.Connections).Transaction.CommitCount);
+	}
+
+	[Fact]
+	public async Task CompletedChild_RestoresParentButRejectsCapturedChildContext()
 	{
 		await using var scope = new Scope();
 		await using var root = new Transaction();
 		await using var child = new Transaction();
 		using var context = new DataInsertContext(scope.Access, scope.Name, false, new Row(), null);
 		var session = context.Session;
+		var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var captured = Task.Run(async () =>
+		{
+			await ready.Task;
+			Assert.Throws<DataException>(() => new DataInsertContext(scope.Access, scope.Name, false, new Row(), null));
+			await Assert.ThrowsAsync<DataException>(() => session.AcquireLeaseAsync().AsTask());
+		});
+
 		await child.CommitAsync();
-		Assert.Throws<DataException>(() => new DataInsertContext(scope.Access, scope.Name, false, new Row(), null));
-		await Assert.ThrowsAsync<DataException>(() => session.AcquireLeaseAsync().AsTask());
-		Assert.Empty(scope.Driver.Connections);
-		await child.DisposeAsync();
+		ready.SetResult();
+		await captured.WaitAsync(Timeout);
+		Assert.Same(root, Transaction.Current);
+		using var next = new DataInsertContext(scope.Access, scope.Name, false, new Row(), null);
+		Assert.Same(session, next.Session);
 
 		await using(var lease = await session.AcquireLeaseAsync())
 			Assert.NotNull(lease.Transaction);
@@ -2811,14 +2993,7 @@ public sealed class DataEngineTest
 
 		Assert.Same(commit, await Assert.ThrowsAsync<CommitException>(() => operation.WaitAsync(Timeout)));
 		Assert.Equal(Transactions.TransactionStatus.Undetermined, session.Completion.Status);
-		Assert.Same(commit, session.Completion.Failures[0].Exception);
-		Assert.Equal(mappingFailure ? 2 : 1, session.Completion.Failures.Count);
-
-		if(mappingFailure)
-		{
-			Assert.Equal(Transactions.TransactionFailureKind.Mapping, session.Completion.Failures[1].Kind);
-			Assert.Same(mapping, session.Completion.Failures[1].Exception);
-		}
+		Assert.Same(commit, session.Completion.Exception);
 
 		var connection = Assert.Single(scope.Driver.Connections);
 		Assert.Equal(1, connection.Transaction.CommitCount);
@@ -2884,7 +3059,8 @@ public sealed class DataEngineTest
 						cancellation.Cancel();
 				}
 
-				return reads <= 5;
+				// 从属命令开始前，先读完只有一行的主结果。
+				return reads == 1 || reads is >= 3 and <= 6;
 			};
 
 			if(cancel)
@@ -2898,7 +3074,8 @@ public sealed class DataEngineTest
 				Assert.True(await iterator.MoveNextAsync());
 				Assert.Equal(4, iterator.Current.Children.Count);
 				Assert.All(iterator.Current.Children, item => Assert.Equal(1, item.Value));
-				Assert.Equal(6, reads);
+				Assert.Equal(7, reads);
+				await Assert.ThrowsAsync<InvalidOperationException>(() => root.CommitAsync());
 				Assert.False(await iterator.MoveNextAsync());
 			}
 

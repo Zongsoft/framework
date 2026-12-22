@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: zongsoft.data.test.influx
+  labels:
+    app: zongsoft.data.test.influx
+spec:
+  restartPolicy: Never
+  containers:
+    - name: influx
+      image: docker.io/library/influxdb:3-core
+      imagePullPolicy: IfNotPresent
+      command: ["/bin/bash", "-ec"]
+      args:
+        - |
+          umask 077
+          influxdb3 create token --admin --offline --output-file /tmp/admin.json --format json |
+            awk -F'"' '/"token":/ {print $4}' > /tmp/test-credential
+          test -s /tmp/test-credential
+          exec /usr/bin/entrypoint.sh influxdb3 serve --node-id zongsoft --object-store memory --admin-token-file /tmp/admin.json
+      ports:
+        - containerPort: 8181
+          hostIP: 127.0.0.1
+          hostPort: 8181
+          protocol: TCP

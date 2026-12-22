@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Version>8.3.0</Version>
-		<PackageReleaseNotes>请配套升级 Core 和数据库驱动。提交会等待活动读取器和连接租约归还，可写命名命令在提交前执行并读取后续结果集。修复独立会话清理、导入异常传播和不可变属性映射。</PackageReleaseNotes>
+		<Version>8.4.0</Version>
+		<PackageReleaseNotes>请配套升级 Core 和数据库驱动。同一事务内按需缓冲查询结果，显式终结根事务前须结束查询枚举并归还连接租约。可写命名命令在提交前执行并读取后续结果集。修复独立会话清理、导入异常传播和不可变属性映射。</PackageReleaseNotes>
 		<Product>Zongsoft Data Library</Product>
 		<Description>This is an Object/Relational Mapping(ORM) data engine.</Description>
 		<RootNamespace>Zongsoft.Data</RootNamespace>
@@ -32,7 +32,7 @@
 		</When>
 		<Otherwise>
 			<ItemGroup>
-				<PackageReference Include="Zongsoft.Core" VersionOverride="8.8.0" />
+				<PackageReference Include="Zongsoft.Core" VersionOverride="8.9.0" />
 			</ItemGroup>
 		</Otherwise>
 	</Choose>

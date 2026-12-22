@@ -125,8 +125,8 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 			}
 
 			var error = await Assert.ThrowsAsync<Transactions.TransactionException>(() => outer.CommitAsync());
-			Assert.Equal(Transactions.TransactionStatus.Aborted, error.Completion.Status);
-			Assert.True(error.Completion.IsRollbackOnly);
+			Assert.Equal(Transactions.TransactionStatus.Aborted, error.Status);
+			Assert.True(outer.Context.IsRollbackOnly);
 		}
 
 		Assert.False(await ExistsLogAsync(accessor, target, "Nested.Abort.Outer"));
@@ -252,7 +252,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 	}
 
 	[Fact]
-	public async Task CommitWaitsForOpenReaderToReleaseAsync()
+	public async Task ConcurrentCommitRejectsOpenReaderAsync()
 	{
 		if(!Global.IsTestingEnabled)
 			return;
@@ -264,7 +264,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 		await using(var transaction = new Transaction())
 		{
 			await InsertLogAsync(accessor, target, action);
-			var session = GetSession(transaction);
+			var session = transaction.GetSession();
 
 			var logs = accessor.SelectAsync<Log>(
 				Condition.Equal(nameof(Log.Target), target) &
@@ -273,20 +273,11 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 			await using(var enumerator = logs.GetAsyncEnumerator())
 			{
 				Assert.True(await enumerator.MoveNextAsync());
-
-				//在另一线程开始异步提交，并等待读取器释放
-				var committing = Task.Run(() => transaction.CommitAsync());
-
-				//等待会话进入终结流程（真实提交被延迟）
-				await WaitForCompletionRequestAsync(session);
-				Assert.True(session.IsCompletionRequested);
-
-				//读取器未释放前，提交尚未完成（真实提交被延迟）
-				Assert.False(committing.IsCompleted);
-
-				//释放读取器后提交完成
+				await Assert.ThrowsAsync<InvalidOperationException>(() => transaction.CommitAsync());
+				Assert.False(session.IsCompletionRequested);
+				Assert.Same(transaction, Transaction.Current);
 				await enumerator.DisposeAsync();
-				await committing;
+				await transaction.CommitAsync();
 				await AssertSessionReleasedAsync(session);
 			}
 		}
@@ -295,20 +286,19 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 	}
 
 	[Fact]
-	public async Task CommitAsyncWaitsForOpenReaderToReleaseAsync()
+	public async Task RollbackRejectsOpenReaderAsync()
 	{
 		if(!Global.IsTestingEnabled)
 			return;
 
 		var accessor = _database.Accessor;
 		var target = GetTarget();
-		var action = "Reader.CommitAsync";
+		var action = "Reader.Rollback";
 
 		await using(var transaction = new Transaction())
 		{
 			await InsertLogAsync(accessor, target, action);
-			var session = GetSession(transaction);
-
+			var session = transaction.GetSession();
 			var logs = accessor.SelectAsync<Log>(
 				Condition.Equal(nameof(Log.Target), target) &
 				Condition.Equal(nameof(Log.Action), action));
@@ -316,52 +306,11 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 			await using(var enumerator = logs.GetAsyncEnumerator())
 			{
 				Assert.True(await enumerator.MoveNextAsync());
-
-				//异步提交：不阻塞当前线程，但不会在真实提交完成前返回
-				var committing = transaction.CommitAsync();
-				Assert.False(committing.IsCompleted);
-
-				//读取器未释放前，提交尚未完成（真实提交被延迟）
-				Assert.False(committing.IsCompleted);
-
-				//释放读取器后提交完成
+				await Assert.ThrowsAsync<InvalidOperationException>(() => transaction.RollbackAsync());
+				Assert.False(session.IsCompletionRequested);
+				Assert.Same(transaction, Transaction.Current);
 				await enumerator.DisposeAsync();
-				await committing;
-				await AssertSessionReleasedAsync(session);
-			}
-		}
-
-		Assert.True(await ExistsLogAsync(accessor, target, action));
-	}
-
-	[Fact]
-	public async Task DisposeAfterDeferredCommitPreservesCommitAsync()
-	{
-		if(!Global.IsTestingEnabled)
-			return;
-
-		var accessor = _database.Accessor;
-		var target = GetTarget();
-		var action = "Reader.Commit.Dispose";
-
-		await using(var transaction = new Transaction())
-		{
-			await InsertLogAsync(accessor, target, action);
-			var session = GetSession(transaction);
-			var logs = accessor.SelectAsync<Log>(
-				Condition.Equal(nameof(Log.Target), target) &
-				Condition.Equal(nameof(Log.Action), action));
-
-			await using(var enumerator = logs.GetAsyncEnumerator())
-			{
-				Assert.True(await enumerator.MoveNextAsync());
-
-				var committing = Task.Run(() => transaction.CommitAsync());
-				await WaitForCompletionRequestAsync(session);
-
-				//释放读取器后提交完成
-				await enumerator.DisposeAsync();
-				await committing;
+				await transaction.RollbackAsync();
 
 				await AssertSessionReleasedAsync(session);
 				await session.DisposeAsync();
@@ -370,7 +319,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 			await AssertSessionReleasedAsync(session);
 		}
 
-		Assert.True(await ExistsLogAsync(accessor, target, action));
+		Assert.False(await ExistsLogAsync(accessor, target, action));
 	}
 
 	[Fact]
@@ -386,7 +335,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 		await using(var transaction = new Transaction())
 		{
 			await InsertLogAsync(accessor, target, action);
-			var session = GetSession(transaction);
+			var session = transaction.GetSession();
 			Assert.NotNull(session.Transaction);
 
 			await using var first = accessor.SelectAsync<UserModel>().GetAsyncEnumerator();
@@ -396,6 +345,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 			Assert.True(await second.MoveNextAsync());
 
 			await second.DisposeAsync();
+			await Assert.ThrowsAsync<InvalidOperationException>(() => transaction.CommitAsync());
 			await first.DisposeAsync();
 
 			await transaction.CommitAsync();
@@ -419,7 +369,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 		await using(var transaction = new Transaction())
 		{
 			await InsertLogAsync(accessor, target, action);
-			var session = GetSession(transaction);
+			var session = transaction.GetSession();
 			Assert.NotNull(session.Transaction);
 
 			await using var enumerator = accessor.ExecuteAsync<Log>(command.QualifiedName).GetAsyncEnumerator();
@@ -445,7 +395,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 		await using(var transaction = new Transaction())
 		{
 			await InsertLogAsync(accessor, target, action);
-			var session = GetSession(transaction);
+			var session = transaction.GetSession();
 			Assert.NotNull(session.Transaction);
 
 			using var cancellation = new CancellationTokenSource();
@@ -478,7 +428,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 		var exception = await Record.ExceptionAsync(() => enumerator.MoveNextAsync().AsTask());
 		await enumerator.DisposeAsync();
 
-		var session = GetSession(transaction);
+		var session = transaction.GetSession();
 		await RollbackAndAssertSessionReleasedAsync(transaction, session);
 
 		Assert.IsAssignableFrom<OperationCanceledException>(exception);
@@ -502,7 +452,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 			break;
 		}
 
-		var session = GetSession(transaction);
+		var session = transaction.GetSession();
 		await RollbackAndAssertSessionReleasedAsync(transaction, session);
 	}
 
@@ -524,16 +474,8 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 		Assert.True(log.LogId > 0);
 	}
 
-	private static async Task WaitForCompletionRequestAsync(DataSession session)
-	{
-		using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-
-		while(!session.IsCompletionRequested)
-			await Task.Delay(1, cancellation.Token);
-	}
-
 	private static string GetTarget() => $"{nameof(TransactionTest)}:{Guid.NewGuid():N}-{Environment.TickCount64:X}";
-	private static DataSession GetSession(Transaction transaction) => Assert.IsType<DataSession>(transaction.Context.Parameters["Zongsoft.Data:DataSession"]);
+
 	private static async Task RollbackAndAssertSessionReleasedAsync(Transaction transaction, DataSession session)
 	{
 		await transaction.RollbackAsync();

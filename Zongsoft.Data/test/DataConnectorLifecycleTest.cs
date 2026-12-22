@@ -45,7 +45,7 @@ public partial class DataConnectorTest
 			await Assert.ThrowsAsync<InvalidOperationException>(() => reader.CloseAsync().WaitAsync(_timeout));
 			await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadAsync().WaitAsync(_timeout));
 			Assert.False(reader.IsClosed);
-			Assert.False(commit.IsCompleted);
+			await Assert.ThrowsAsync<InvalidOperationException>(() => commit);
 			Assert.False(Assert.Single(driver.Connections).IsDisposed);
 		}
 		finally
@@ -55,7 +55,8 @@ public partial class DataConnectorTest
 		}
 
 		await reader.DisposeAsync();
-		Assert.Equal(TransactionStatus.Committed, (await commit.WaitAsync(_timeout)).Status);
+		await root.CommitAsync().WaitAsync(_timeout);
+		Assert.Equal(TransactionStatus.Committed, root.Context.Status);
 		Assert.Equal(1, Assert.Single(driver.Commands).Reader.DisposeCount);
 	}
 
@@ -92,7 +93,8 @@ public partial class DataConnectorTest
 		driver.Read = _ => Task.FromResult(true);
 		Assert.True(await reader.ReadAsync());
 		await reader.DisposeAsync();
-		Assert.Equal(TransactionStatus.Aborted, (await root.RollbackAsync().WaitAsync(_timeout)).Status);
+		await root.RollbackAsync().WaitAsync(_timeout);
+		Assert.Equal(TransactionStatus.Aborted, root.Context.Status);
 		Assert.Equal(1, Assert.Single(driver.Commands).Reader.DisposeCount);
 	}
 
@@ -206,11 +208,12 @@ public partial class DataConnectorTest
 		proceed.TrySetResult();
 		Assert.False(await read.WaitAsync(_timeout));
 		Assert.IsType<InvalidOperationException>(failure);
-		Assert.False(commit.IsCompleted);
+		await Assert.ThrowsAsync<InvalidOperationException>(() => commit);
 		Assert.False(reader.IsClosed);
 		Assert.False(Assert.Single(driver.Connections).IsDisposed);
 		await reader.DisposeAsync();
-		Assert.Equal(TransactionStatus.Committed, (await commit.WaitAsync(_timeout)).Status);
+		await root.CommitAsync().WaitAsync(_timeout);
+		Assert.Equal(TransactionStatus.Committed, root.Context.Status);
 		Assert.Equal(1, Assert.Single(driver.Commands).Reader.DisposeCount);
 	}
 
@@ -224,7 +227,10 @@ public partial class DataConnectorTest
 		await using var session = new DataSession(new DataSourceMocker(driver), root.Context);
 		await using var command = session.Build(null, null);
 		await using var reader = await command.ExecuteReaderAsync();
-		await using var other = session.Build(null, null);
+		await using var standalone = new DataSession(new DataSourceMocker(driver));
+		await using var primary = standalone.Build(null, null);
+		await using var sharedReader = await primary.ExecuteReaderAsync();
+		await using var other = standalone.Build(null, null);
 		await using var independent = await other.ExecuteReaderAsync();
 		using var cancellation = new CancellationTokenSource();
 		var field = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -368,7 +374,7 @@ public partial class DataConnectorTest
 			await disposal.WaitAsync(_timeout);
 			Assert.True(session.IsCompleted);
 			Assert.Equal(fail && stage == TerminationFailure.Commit ? TransactionStatus.Undetermined : TransactionStatus.Committed, session.Completion.Status);
-			Assert.Equal(fail, session.Completion.HasFailures);
+			Assert.Equal(fail && stage == TerminationFailure.Commit, session.Completion.Exception != null);
 			Assert.Equal(1, transaction.CommitCount);
 			Assert.Equal(0, transaction.RollbackCount);
 			Assert.Equal(1, transaction.DisposeCount);
@@ -445,8 +451,7 @@ public partial class DataConnectorTest
 			else
 			{
 				await Task.WhenAll(first, completion).WaitAsync(_timeout);
-				if(fail)
-					Assert.Same(failure, Assert.Single(session.Completion.Failures).Exception);
+				Assert.Null(session.Completion.Exception);
 			}
 
 			Assert.Equal(1, connection.DisposeCount);
@@ -664,7 +669,7 @@ public partial class DataConnectorTest
 		};
 
 		var prepare = command.PrepareAsync();
-		Task<TransactionCompletion> completion;
+		Task completion;
 
 		try
 		{
@@ -675,13 +680,14 @@ public partial class DataConnectorTest
 			await Assert.ThrowsAsync<InvalidOperationException>(() => session.AcquireLeaseAsync().AsTask());
 
 			completion = commit ? root.CommitAsync() : root.RollbackAsync();
-			Assert.False(completion.IsCompleted);
+			await Assert.ThrowsAsync<InvalidOperationException>(() => completion);
 			Assert.Equal(0, transaction.CommitCount + transaction.RollbackCount);
 		}
 		finally { resume.TrySetResult(); }
 
 		await prepare.WaitAsync(_timeout);
-		Assert.Equal(commit ? TransactionStatus.Committed : TransactionStatus.Aborted, (await completion.WaitAsync(_timeout)).Status);
+		await (commit ? root.CommitAsync() : root.RollbackAsync()).WaitAsync(_timeout);
+		Assert.Equal(commit ? TransactionStatus.Committed : TransactionStatus.Aborted, root.Context.Status);
 		Assert.Equal(1, transaction.CommitCount + transaction.RollbackCount);
 		await Assert.ThrowsAsync<DataException>(() => first.PrepareAsync());
 		await Assert.ThrowsAsync<DataException>(() => second.PrepareAsync());
@@ -727,7 +733,8 @@ public partial class DataConnectorTest
 			var canceled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => command.PrepareAsync(cancellation.Token));
 			Assert.Equal(cancellation.Token, canceled.CancellationToken);
 			Assert.Equal(1, await command.ExecuteNonQueryAsync());
-			Assert.Equal(TransactionStatus.Committed, (await root.CommitAsync().WaitAsync(_timeout)).Status);
+			await root.CommitAsync().WaitAsync(_timeout);
+			Assert.Equal(TransactionStatus.Committed, root.Context.Status);
 		}
 
 		Assert.Equal(1, Assert.Single(driver.Commands).PrepareCount);
@@ -843,9 +850,7 @@ public partial class DataConnectorTest
 		Assert.Throws<NotSupportedException>(reader.Close);
 		await pending.WaitAsync(_timeout);
 		await session.DisposeAsync();
-		Assert.Collection(session.Completion.Failures,
-			item => Assert.Same(driver.Errors[TerminationFailure.TransactionDispose], item.Exception),
-			item => Assert.Same(driver.Errors[TerminationFailure.ConnectionDispose], item.Exception));
+		Assert.Null(session.Completion.Exception);
 		Assert.Equal(1, Assert.Single(driver.Commands).Reader.DisposeCount);
 
 		var connection = Assert.Single(driver.Connections);
@@ -888,7 +893,7 @@ public partial class DataConnectorTest
 
 			Assert.Same(executeFailure, await Assert.ThrowsAsync<InvalidOperationException>(() => operation.WaitAsync(_timeout)));
 			await completion.WaitAsync(_timeout);
-			Assert.Same(driver.Errors[TerminationFailure.ConnectionDispose], Assert.Single(session.Completion.Failures).Exception);
+			Assert.Null(session.Completion.Exception);
 			Assert.Equal(1, Assert.Single(driver.Connections).DisposeCount);
 		}
 		finally
@@ -914,7 +919,7 @@ public partial class DataConnectorTest
 		await lease.DisposeAsync();
 
 		if(!commitFailure)
-			ambient.Context.Completed += (_, _, _) => ValueTask.FromException(notificationFailure);
+			ambient.OnCompleted(_ => ValueTask.FromException(notificationFailure));
 
 		try
 		{
@@ -926,7 +931,7 @@ public partial class DataConnectorTest
 				await ambient.CommitAsync();
 
 			await ambient.DisposeAsync();
-			Assert.Same(expected, Assert.Single(ambient.Context.Completion.Failures).Exception);
+			Assert.Same(commitFailure ? expected : null, session.Completion.Exception);
 			Assert.Equal(commitFailure ? TransactionStatus.Undetermined : TransactionStatus.Committed, ambient.Context.Status);
 			Assert.Equal(1, transaction.CommitCount);
 			Assert.Equal(0, transaction.RollbackCount);
@@ -945,7 +950,7 @@ public partial class DataConnectorTest
 	[InlineData(true, false)]
 	[InlineData(false, true)]
 	[InlineData(false, false)]
-	public async Task AmbientCompletion_ConcurrentDisposalHonorsFirstSessionDecision(bool disposeFirst, bool commit)
+	public async Task AmbientCompletion_ActiveReaderRejectsDecisionUntilReleased(bool disposeFirst, bool commit)
 	{
 		var ambient = new Transaction();
 		await using var session = new DataSession(new DataSourceMocker(), ambient.Context);
@@ -956,28 +961,25 @@ public partial class DataConnectorTest
 		try
 		{
 			var disposal = disposeFirst ? session.DisposeAsync().AsTask() : null;
-			var completion = commit ? ambient.CommitAsync() : ambient.RollbackAsync();
-			disposal ??= session.DisposeAsync().AsTask();
-
-			Assert.False(disposal.IsCompleted);
-			Assert.False(completion.IsCompleted);
+			await Assert.ThrowsAsync<InvalidOperationException>(() => commit ? ambient.CommitAsync() : ambient.RollbackAsync());
+			Assert.False(ambient.Context.IsCompletionRequested);
 			Assert.Equal(0, transaction.CommitCount + transaction.RollbackCount);
-
 			await reader.DisposeAsync().AsTask().WaitAsync(_timeout);
-			await disposal.WaitAsync(_timeout);
+
+			if(disposal != null)
+				await disposal.WaitAsync(_timeout);
+
+			var completion = commit ? ambient.CommitAsync() : ambient.RollbackAsync();
 
 			if(disposeFirst && commit)
 			{
 				var error = await Assert.ThrowsAsync<TransactionException>(() => completion.WaitAsync(_timeout));
-				Assert.Equal(TransactionStatus.Aborted, ambient.Context.Status);
-				Assert.Same(session.Completion, Assert.Single(error.Completion.Enlistments));
-				await ambient.DisposeAsync();
+				Assert.Equal(TransactionStatus.Aborted, error.Status);
 			}
 			else
-			{
 				await completion.WaitAsync(_timeout);
-				Assert.Equal(commit ? TransactionStatus.Committed : TransactionStatus.Aborted, ambient.Context.Status);
-			}
+
+			Assert.Equal(commit && !disposeFirst ? TransactionStatus.Committed : TransactionStatus.Aborted, ambient.Context.Status);
 
 			Assert.Equal(commit && !disposeFirst ? 1 : 0, transaction.CommitCount);
 			Assert.Equal(commit && !disposeFirst ? 0 : 1, transaction.RollbackCount);
@@ -994,67 +996,125 @@ public partial class DataConnectorTest
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
-	public async Task EmptyRolledBackSession_DoesNotOverrideActualCommit(bool emptyFirst)
+	public async Task BufferFailureStopsTheNewCommandAndForcesRollback(bool suppressed)
 	{
 		await using var root = new Transaction();
-		var feature = Assert.IsAssignableFrom<Zongsoft.Common.IPredication>(Assert.Single(Transaction.Features.GetFeatures()));
-		await using var first = new DataSession(new DataSourceMocker(), root.Context);
-		await using var second = new DataSession(new DataSourceMocker(), root.Context);
-		var empty = emptyFirst ? first : second;
-		var active = emptyFirst ? second : first;
-
-		await using(var lease = await active.AcquireLeaseAsync())
-			Assert.NotNull(lease.Transaction);
-
-		await empty.DisposeAsync();
-		var conflict = await Assert.ThrowsAsync<TransactionException>(() => root.CommitAsync());
-		Assert.Null(empty.Completion.Status);
-		Assert.Equal(TransactionStatus.Committed, active.Completion.Status);
-		Assert.Equal(TransactionStatus.Committed, conflict.Completion.Status);
-		Assert.Equal(TransactionFailureKind.Decision, Assert.Single(conflict.Completion.Failures).Kind);
-		Assert.True(await feature.PredicateAsync(null));
-	}
-
-	[Fact]
-	public async Task Admission_ClosesBeforeRootReachesSession()
-	{
-		await using var root = new Transaction();
-		await using var first = new DataSession(new DataSourceMocker(), root.Context);
 		var driver = new DataDriverMocker();
-		await using var second = new DataSession(new DataSourceMocker(driver), root.Context);
-		await using var external = new DbConnectionMocker(driver);
-		await using var command = second.Build(null, null);
-		command.Connection = external;
+		var source = new DataSourceMocker(driver);
+		source.Features.Set<ITransactionFeature>(new TransactionFeature(suppressed));
+		await using var session = new DataSession(source, root.Context);
+		await using var query = session.Build(null, null);
+		await using var reader = await query.ExecuteReaderAsync();
+		Assert.True(await reader.ReadAsync());
+		var error = new ApplicationException();
+		driver.Read = _ => throw error;
+		await using var write = session.Build(null, null);
+		Assert.Same(error, await Assert.ThrowsAsync<ApplicationException>(() => write.ExecuteNonQueryAsync()));
+		Assert.Null(write.Connection);
+		Assert.Same(error, await Assert.ThrowsAsync<ApplicationException>(() => reader.ReadAsync()));
+		await reader.DisposeAsync();
+		Assert.Same(error, await Assert.ThrowsAsync<ApplicationException>(() => root.CommitAsync()));
+		Assert.Equal(TransactionStatus.Aborted, root.Context.Status);
+		var connection = Assert.Single(driver.Connections);
 
-		// 根已接受提交，但在前一个参与者等待租约，尚未调用第二个参与者。
-		await using var lease = await first.AcquireLeaseAsync();
-		var pending = root.CommitAsync();
-
-		Assert.True(first.IsCompletionRequested);
-		Assert.False(second.IsCompletionRequested);
-
-		foreach(var suppressed in new[] { false, true })
-		{
-			await Assert.ThrowsAsync<DataException>(async () =>
-			{
-				await using var unexpected = await second.AcquireLeaseAsync(suppressed).AsTask().WaitAsync(_timeout);
-			});
-		}
-
-		await Assert.ThrowsAsync<DataException>(() => command.ExecuteNonQueryAsync().WaitAsync(_timeout));
-		Assert.Equal(0, external.OpenCount);
-		Assert.Empty(driver.Connections);
-
-		await lease.DisposeAsync().AsTask().WaitAsync(_timeout);
-		var result = await pending.WaitAsync(_timeout);
-
-		Assert.Equal(TransactionStatus.Committed, result.Status);
-		Assert.Same(second.Completion, result.Enlistments[1]);
-		Assert.Null(second.Completion.Status);
+		if(suppressed)
+			Assert.Null(connection.Transaction);
+		else
+			Assert.Equal(1, connection.Transaction.RollbackCount);
 	}
 
 	[Fact]
-	public async Task Admission_IndependentReadCanStartWhileCompletionReportIsPending()
+	public async Task ReaderCallbackCannotDisposeItsOwnRoot()
+	{
+		await using var root = new Transaction();
+		var driver = new DataDriverMocker();
+		await using var session = new DataSession(new DataSourceMocker(driver), root.Context);
+		await using var command = session.Build(null, null);
+		await using var reader = await command.ExecuteReaderAsync();
+		driver.Read = async _ =>
+		{
+			await Task.Yield();
+			await Assert.ThrowsAsync<InvalidOperationException>(() => root.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)));
+			Assert.Same(root, Transaction.Current);
+			return true;
+		};
+
+		Assert.True(await reader.ReadAsync().WaitAsync(_timeout));
+		Assert.False(root.Context.IsCompletionRequested);
+		await reader.DisposeAsync();
+		await root.CommitAsync();
+		Assert.Equal(1, Assert.Single(driver.Connections).Transaction.CommitCount);
+	}
+
+	[Fact]
+	public async Task AmbientCommandRejectsAnExternalConnectionBoundByDriver()
+	{
+		await using var root = new Transaction();
+		var driver = new DataDriverMocker();
+		await using var session = new DataSession(new DataSourceMocker(driver), root.Context);
+		await using var external = new DbConnectionMocker(driver);
+		await using var command = session.Build(null, null);
+		Assert.Single(driver.Commands).Connection = external;
+
+		await Assert.ThrowsAsync<DataException>(() => command.PrepareAsync());
+		await Assert.ThrowsAsync<DataException>(() => command.ExecuteNonQueryAsync());
+		await Assert.ThrowsAsync<DataException>(() => command.ExecuteReaderAsync());
+		Assert.Equal(0, external.OpenCount);
+		await root.RollbackAsync();
+	}
+
+	[Fact]
+	public async Task AmbientCommandCannotBorrowAnExternalConnection()
+	{
+		await using var root = new Transaction();
+		var driver = new DataDriverMocker();
+		await using var session = new DataSession(new DataSourceMocker(driver), root.Context);
+		await using var command = session.Build(null, null);
+		await using var external = new DbConnectionMocker(driver);
+		Assert.Throws<DataException>(() => command.Connection = external);
+		Assert.Null(command.Connection);
+		Assert.Equal(0, external.OpenCount);
+		await root.RollbackAsync();
+	}
+
+	[Fact]
+	public async Task SecondSessionIsRejectedEvenBeforeTheFirstConnectionOpens()
+	{
+		await using var root = new Transaction();
+		var source = new DataSourceMocker();
+		await using var first = new DataSession(source, root.Context);
+		Assert.Throws<DataException>(() => new DataSession(source, root.Context));
+		await using var child = new Transaction();
+		Assert.Throws<DataException>(() => new DataSession(new DataSourceMocker(), child.Context));
+		await child.CommitAsync();
+		await root.CommitAsync();
+		Assert.Equal(TransactionStatus.Committed, first.Completion.Status);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ForcedRollbackReclaimsIdleReaderAndInvalidatesNestedScope(bool disposing)
+	{
+		var root = new Transaction();
+		await using var session = new DataSession(new DataSourceMocker(), root.Context);
+		await using var command = session.Build(null, null);
+		await using var reader = await command.ExecuteReaderAsync();
+		var transaction = Assert.IsType<DbTransactionMocker>(session.Transaction);
+		await using var child = new Transaction();
+		var disposal = disposing ? session.DisposeAsync().AsTask() : Task.CompletedTask;
+		await root.DisposeAsync().AsTask().WaitAsync(_timeout);
+		await disposal.WaitAsync(_timeout);
+		Assert.Null(Transaction.Current);
+		Assert.Equal(TransactionStatus.Aborted, child.Context.Status);
+		Assert.Equal(TransactionStatus.Aborted, root.Context.Status);
+		Assert.Equal(1, transaction.RollbackCount);
+		Assert.True(reader.IsClosed);
+		await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.ReadAsync());
+	}
+
+	[Fact]
+	public async Task Admission_IndependentReadStartsOnlyAfterSessionCleanup()
 	{
 		var driver = new DataDriverMocker(terminationFailures: TerminationFailure.TransactionDispose);
 		await using var session = new DataSession(new DataSourceMocker(driver));
@@ -1079,22 +1139,17 @@ public partial class DataConnectorTest
 			var returning = lease.DisposeAsync().AsTask();
 			await entered.Task.WaitAsync(_timeout);
 
-			// 已发布结果允许独立读取，终结与最后一次归还仍需等待故障报告。
-			Assert.True(session.IsCompleted);
-			Assert.Equal(TransactionStatus.Committed, session.Completion.Status);
-			Assert.Equal(TransactionFailureKind.Cleanup, Assert.Single(session.Completion.Failures).Kind);
-
+			Assert.False(session.IsCompleted);
 			await Assert.ThrowsAsync<DataException>(() => command.ExecuteNonQueryAsync().WaitAsync(_timeout));
-
-			await using var reader = await command.ExecuteReaderAsync().WaitAsync(_timeout);
-			Assert.NotSame(lease.Connection, command.Connection);
-			Assert.Null(command.Transaction);
+			await Assert.ThrowsAsync<DataException>(() => command.ExecuteReaderAsync().WaitAsync(_timeout));
 			Assert.False(commit.IsCompleted);
 			Assert.False(returning.IsCompleted);
 
 			release.SetResult();
 			await Task.WhenAll(commit, returning).WaitAsync(_timeout);
-
+			await using var reader = await command.ExecuteReaderAsync().WaitAsync(_timeout);
+			Assert.NotSame(lease.Connection, command.Connection);
+			Assert.Null(command.Transaction);
 			Assert.Single(logger.Entries);
 		}
 		finally
@@ -1130,14 +1185,21 @@ public partial class DataConnectorTest
 
 		try
 		{
-			Assert.True(session.IsCompletionRequested);
+			Assert.Equal(!ambient, session.IsCompletionRequested);
 			Assert.False(entered.Task.IsCompleted);
-			await CheckClosingAsync();
+
+			if(ambient)
+				await Assert.ThrowsAsync<InvalidOperationException>(() => commit);
+			else
+				await CheckClosingAsync();
 
 			var returning = lease.DisposeAsync().AsTask();
-			await entered.Task.WaitAsync(_timeout);
 
-			Assert.False(returning.IsCompleted);
+			if(ambient)
+				commit = root.CommitAsync();
+
+			await entered.Task.WaitAsync(_timeout);
+			Assert.Equal(ambient, returning.IsCompleted);
 			await CheckClosingAsync();
 
 			release.SetResult();
@@ -1202,13 +1264,6 @@ public partial class DataConnectorTest
 			new InsertStatement(new DataEntity(null, "Write"), null) { Returning = new() };
 		await using var write = session.Build(null, statement);
 
-		if(!sharing)
-		{
-			await Assert.ThrowsAsync<DataException>(() => write.ExecuteReaderAsync());
-			Assert.Null(write.Connection);
-			await reader.DisposeAsync();
-		}
-
 		await using(var rows = await write.ExecuteReaderAsync())
 		{
 			Assert.NotNull(write.Transaction);
@@ -1216,6 +1271,7 @@ public partial class DataConnectorTest
 			Assert.Same(query.Transaction, write.Transaction);
 		}
 
+		await Assert.ThrowsAsync<InvalidOperationException>(() => root.RollbackAsync());
 		await reader.DisposeAsync();
 		await root.RollbackAsync();
 		Assert.Equal(1, Assert.Single(driver.Connections).Transaction.RollbackCount);
@@ -1260,13 +1316,12 @@ public partial class DataConnectorTest
 		if(fail)
 		{
 			Assert.Same(driver.Errors[TerminationFailure.Commit], await Assert.ThrowsAsync<InvalidOperationException>(() => root.CommitAsync()));
-			Assert.Equal(2, session.Completion.Failures.Count);
+			Assert.Same(driver.Errors[TerminationFailure.Commit], session.Completion.Exception);
 		}
 		else
 			await root.CommitAsync();
 
 		await session.DisposeAsync();
-		Assert.Equal("Test", session.Completion.Source);
 		Assert.Equal(fail ? TransactionStatus.Undetermined : TransactionStatus.Committed, root.Context.Status);
 		var connection = Assert.Single(driver.Connections);
 		Assert.Equal(1, connection.Transaction.DisposeCount);
@@ -1307,15 +1362,12 @@ public partial class DataConnectorTest
 		var driver = new DataDriverMocker { Commit = ObserveAsync, Rollback = ObserveAsync };
 		await using var session = new DataSession(new DataSourceMocker(driver), root.Context);
 		await using var lease = await session.AcquireLeaseAsync();
-		var pending = commit ? (Task)root.CommitAsync() : root.DisposeAsync().AsTask();
-
-		Assert.False(pending.IsCompleted);
-		var disposal = root.DisposeAsync().AsTask();
+		await Assert.ThrowsAsync<InvalidOperationException>(() => commit ? root.CommitAsync() : root.RollbackAsync());
+		Assert.False(root.Context.IsCompletionRequested);
+		await lease.DisposeAsync();
+		await (commit ? root.CommitAsync() : root.RollbackAsync()).WaitAsync(_timeout);
 		Assert.Null(Transaction.Current);
 		await using var other = new Transaction();
-		marker.Value = "release";
-		await lease.DisposeAsync().AsTask().WaitAsync(_timeout);
-		await Task.WhenAll(pending, disposal).WaitAsync(_timeout);
 
 		Assert.Same(root, observed);
 		Assert.Equal("decision", flow);
@@ -1323,7 +1375,7 @@ public partial class DataConnectorTest
 		Assert.IsType<InvalidOperationException>(reentry);
 		Assert.IsType<InvalidOperationException>(condition);
 		Assert.Equal(commit ? TransactionStatus.Committed : TransactionStatus.Aborted, root.Context.Status);
-		Assert.False(root.Context.Completion.HasFailures);
+		Assert.Null(session.Completion.Exception);
 		await other.CommitAsync();
 
 		async Task ObserveAsync(CancellationToken token)
@@ -1355,7 +1407,7 @@ public partial class DataConnectorTest
 
 		Assert.IsType<InvalidOperationException>(reentry);
 		Assert.Equal(TransactionStatus.Committed, session.Completion.Status);
-		Assert.False(session.Completion.HasFailures);
+		Assert.Null(session.Completion.Exception);
 	}
 
 	[Theory]
@@ -1414,7 +1466,7 @@ public partial class DataConnectorTest
 			{
 				await inner.CommitAsync();
 
-				foreach(var context in new[] { root.Context, middle.Context, inner.Context })
+				foreach(var context in new[] { inner.Context })
 				{
 					await Assert.ThrowsAsync<DataException>(async () =>
 					{
@@ -1426,9 +1478,8 @@ public partial class DataConnectorTest
 			await middle.CommitAsync();
 		}
 
-		var completion = await root.CommitAsync();
-		Assert.Empty(completion.Enlistments);
-		Assert.Equal(TransactionStatus.Committed, completion.Status);
+		await root.CommitAsync();
+		Assert.Equal(TransactionStatus.Committed, root.Context.Status);
 	}
 
 	[Theory]
@@ -1438,9 +1489,8 @@ public partial class DataConnectorTest
 	[InlineData(true, true)]
 	public async Task IndependentReader_CommandReuseRespectsConnectionOwnership(bool failed, bool external)
 	{
-		await using var root = new Transaction();
 		var driver = new DataDriverMocker();
-		await using var session = new DataSession(new DataSourceMocker(driver), root.Context);
+		await using var session = new DataSession(new DataSourceMocker(driver));
 		await using var first = session.Build(null, null);
 		await using var reader = await first.ExecuteReaderAsync();
 		await using var second = session.Build(null, null);
@@ -1467,7 +1517,7 @@ public partial class DataConnectorTest
 		Assert.Equal(1, await second.ExecuteNonQueryAsync());
 		Assert.Same(external ? borrowed : first.Connection, second.Connection);
 		Assert.Same(external ? null : first.Transaction, second.Transaction);
-		await root.RollbackAsync().WaitAsync(_timeout);
+		await session.RollbackAsync().AsTask().WaitAsync(_timeout);
 		Assert.Equal(1, independent.OpenCount);
 		Assert.Equal(1, independent.DisposeCount);
 		Assert.Equal(ConnectionState.Closed, independent.State);
@@ -1480,7 +1530,7 @@ public partial class DataConnectorTest
 	}
 
 	[Fact]
-	public async Task EarlyDisposal_CannotEscapeClosedChild()
+	public async Task EarlyDisposal_UsesRestoredParentAndRejectsSecondSession()
 	{
 		await using var root = new Transaction();
 		await using var child = new Transaction();
@@ -1501,13 +1551,12 @@ public partial class DataConnectorTest
 		};
 
 		await session.DisposeAsync();
-		Assert.Same(child, observed);
-		Assert.Same(child, Transaction.Current);
+		Assert.Same(root, observed);
+		Assert.Same(root, Transaction.Current);
 		Assert.IsType<DataException>(late);
 		await child.DisposeAsync();
-		var result = await root.RollbackAsync();
-		Assert.Same(session.Completion, Assert.Single(result.Enlistments));
-		Assert.False(result.HasFailures);
+		await root.RollbackAsync();
+		Assert.Null(session.Completion.Exception);
 	}
 
 	[Theory]
@@ -1539,7 +1588,7 @@ public partial class DataConnectorTest
 		Assert.IsType<InvalidOperationException>(reentry);
 		Assert.False(root.Context.IsCompletionRequested);
 		Assert.Same(root, Transaction.Current);
-		Assert.False((await root.RollbackAsync()).HasFailures);
+		await root.RollbackAsync();
 	}
 
 	[Theory]
@@ -1561,9 +1610,10 @@ public partial class DataConnectorTest
 		Assert.False(session.IsCompletionRequested);
 
 		var completion = root.CommitAsync();
-		Assert.False(completion.IsCompleted);
+		await Assert.ThrowsAsync<InvalidOperationException>(() => completion);
 		await reader.DisposeAsync();
-		Assert.Equal(TransactionStatus.Committed, (await completion.WaitAsync(_timeout)).Status);
+		await root.CommitAsync().WaitAsync(_timeout);
+		Assert.Equal(TransactionStatus.Committed, root.Context.Status);
 
 		async Task<bool> ObserveAsync(CancellationToken cancellation)
 		{
@@ -1616,7 +1666,8 @@ public partial class DataConnectorTest
 		await Assert.ThrowsAsync<InvalidOperationException>(() => rollback);
 		Assert.False(root.Context.IsCompletionRequested);
 		Assert.False(session.IsCompletionRequested);
-		Assert.Equal(TransactionStatus.Aborted, (await root.RollbackAsync().WaitAsync(_timeout)).Status);
+		await root.RollbackAsync().WaitAsync(_timeout);
+		Assert.Equal(TransactionStatus.Aborted, root.Context.Status);
 	}
 
 	private sealed class DriverException : DbException;
@@ -1640,16 +1691,17 @@ public partial class DataConnectorTest
 			rollback = await Record.ExceptionAsync(() => root.RollbackAsync().WaitAsync(_timeout));
 		};
 
-		var completion = pending ? root.RollbackAsync() : null;
+		if(pending)
+			await Assert.ThrowsAsync<InvalidOperationException>(() => root.RollbackAsync());
+
 		await reader.DisposeAsync().AsTask().WaitAsync(_timeout);
 		Assert.IsType<InvalidOperationException>(self);
 		Assert.IsType<InvalidOperationException>(disposal);
 		Assert.IsType<InvalidOperationException>(rollback);
-		Assert.Equal(pending, root.Context.IsCompletionRequested);
-		Assert.Equal(pending, session.IsCompletionRequested);
-		var result = await (completion ?? root.RollbackAsync()).WaitAsync(_timeout);
-		Assert.Equal(TransactionStatus.Aborted, result.Status);
-		Assert.False(result.HasFailures);
+		Assert.False(root.Context.IsCompletionRequested);
+		Assert.False(session.IsCompletionRequested);
+		await root.RollbackAsync().WaitAsync(_timeout);
+		Assert.Equal(TransactionStatus.Aborted, root.Context.Status);
 	}
 
 	[Theory]
@@ -1678,7 +1730,8 @@ public partial class DataConnectorTest
 		Assert.IsType<InvalidOperationException>(disposal);
 		Assert.IsType<InvalidOperationException>(commit);
 		Assert.False(session.IsCompletionRequested);
-		Assert.Equal(TransactionStatus.Committed, (await root.CommitAsync()).Status);
+		await root.CommitAsync();
+		Assert.Equal(TransactionStatus.Committed, root.Context.Status);
 	}
 
 	[Theory]
@@ -1710,10 +1763,9 @@ public partial class DataConnectorTest
 
 		Assert.IsType<InvalidOperationException>(reentry);
 		Assert.Equal(concurrent, root.Context.IsCompletionRequested);
-		var result = await (pending ?? root.RollbackAsync()).WaitAsync(_timeout);
-		Assert.Same(session.Completion, Assert.Single(result.Enlistments));
-		Assert.Equal(TransactionStatus.Aborted, result.Status);
-		Assert.False(result.HasFailures);
+		await (pending ?? root.RollbackAsync()).WaitAsync(_timeout);
+		Assert.Equal(TransactionStatus.Aborted, root.Context.Status);
+		Assert.Null(session.Completion.Exception);
 	}
 
 	[Fact]
@@ -1754,7 +1806,8 @@ public partial class DataConnectorTest
 			Assert.IsType<InvalidOperationException>(reentry);
 			Assert.Same(root, Transaction.Current);
 			Assert.False(root.Context.IsRollbackOnly);
-			Assert.Equal(TransactionStatus.Committed, (await root.CommitAsync()).Status);
+			await root.CommitAsync();
+			Assert.Equal(TransactionStatus.Committed, root.Context.Status);
 		}
 		finally { Logging.Loggers.Remove(logger); }
 	}
@@ -1786,7 +1839,8 @@ public partial class DataConnectorTest
 			Assert.Null(await listener.Observed.Task.WaitAsync(_timeout));
 			Assert.Single(logger.Entries);
 			Assert.Same(root, Transaction.Current);
-			Assert.Equal(TransactionStatus.Committed, (await root.CommitAsync()).Status);
+			await root.CommitAsync();
+			Assert.Equal(TransactionStatus.Committed, root.Context.Status);
 		}
 		finally
 		{
@@ -1879,7 +1933,7 @@ public partial class DataConnectorTest
 
 		await observer.WaitAsync(_timeout);
 		Assert.Equal(TransactionStatus.Committed, session.Completion.Status);
-		Assert.False(session.Completion.HasFailures);
+		Assert.Null(session.Completion.Exception);
 	}
 
 	[Fact]
@@ -1961,9 +2015,7 @@ public partial class DataConnectorTest
 		Assert.Collection(error.InnerExceptions,
 			first => Assert.Same(failure, first),
 			second => Assert.Same(driver.Errors[TerminationFailure.Rollback], second));
-		Assert.Collection(session.Completion.Failures,
-			first => Assert.Equal(TransactionFailureKind.Commit, first.Kind),
-			second => Assert.Equal(TransactionFailureKind.Rollback, second.Kind));
+		Assert.Same(error, session.Completion.Exception);
 		Assert.Equal(TransactionStatus.Undetermined, session.Completion.Status);
 
 		if(ambient)
@@ -2016,38 +2068,28 @@ public partial class DataConnectorTest
 	}
 
 	[Fact]
-	public async Task AmbientCommitAsync_ParticipantsWithDifferentDecisionsReportPartialCommit()
+	public async Task AcceptedDecisionRejectsNewCommandsAndConnections()
 	{
 		await using var root = new Transaction();
-		await using var first = new DataSession(new DataSourceMocker(), root.Context);
-		await using var second = new DataSession(new DataSourceMocker(), root.Context);
-		await using var firstLease = await first.AcquireLeaseAsync();
-		await using var secondLease = await second.AcquireLeaseAsync();
-
-		await secondLease.DisposeAsync();
+		var release = NewGate();
+		var driver = new DataDriverMocker { Commit = _ => release.Task };
+		await using var session = new DataSession(new DataSourceMocker(driver), root.Context);
+		await using var command = session.Build(null, null);
+		await command.ExecuteNonQueryAsync();
 		var pending = root.CommitAsync();
 
 		try
 		{
-			Assert.True(root.Context.IsCompletionRequested);
-			Assert.False(second.IsCompletionRequested);
-			await Assert.ThrowsAsync<DataException>(() => second.AcquireLeaseAsync().AsTask());
-			await using var command = second.Build(null, null);
-			await Assert.ThrowsAsync<DataException>(() => command.ExecuteReaderAsync());
-			await second.DisposeAsync().AsTask().WaitAsync(_timeout);
-			Assert.Equal(TransactionStatus.Aborted, second.Completion.Status);
 			Assert.False(pending.IsCompleted);
+			Assert.True(session.IsCompletionRequested);
+			await Assert.ThrowsAsync<DataException>(() => command.ExecuteNonQueryAsync());
+			await Assert.ThrowsAsync<DataException>(() => session.AcquireLeaseAsync().AsTask());
+			Assert.Throws<DataException>(() => new DataSession(new DataSourceMocker(), root.Context));
 		}
-		finally { await firstLease.DisposeAsync(); }
+		finally { release.TrySetResult(); }
 
-		var error = await Assert.ThrowsAsync<TransactionException>(() => pending.WaitAsync(_timeout));
-		Assert.Equal(TransactionStatus.Partial, error.Completion.Status);
-		Assert.Equal(TransactionStatus.Committed, first.Completion.Status);
-		Assert.Equal(EnlistmentPhase.Rollback, error.Completion.Enlistments[1].Phase);
-
-		var failure = Assert.Single(error.Completion.Failures);
-		Assert.Equal(TransactionFailureKind.Decision, failure.Kind);
-		Assert.Equal(error.Completion.Enlistments[1].Source, failure.Source);
+		await pending.WaitAsync(_timeout);
+		Assert.Equal(TransactionStatus.Committed, session.Completion.Status);
 	}
 
 	[Theory]
@@ -2078,19 +2120,15 @@ public partial class DataConnectorTest
 				await root.DisposeAsync();
 
 			Assert.Equal(TransactionStatus.Undetermined, session.Completion.Status);
-			Assert.Equal(rethrow ? 1 : 2, session.Completion.Failures.Count);
-			Assert.Equal(TransactionFailureKind.Commit, session.Completion.Failures[0].Kind);
-			Assert.Same(error, session.Completion.Failures[0].Exception);
+			Assert.Same(error, session.Completion.Exception);
 
 			if(ambient)
-				Assert.Equal(session.Completion.Failures.Count, root.Context.Completion.Failures.Count);
+				Assert.Equal(session.Completion.Status, root.Context.Status);
 
 			if(rethrow)
 				Assert.Empty(logger.Entries);
 			else
 			{
-				Assert.Equal(TransactionFailureKind.Mapping, session.Completion.Failures[1].Kind);
-				Assert.Same(mapping, session.Completion.Failures[1].Exception);
 				Assert.Same(mapping, Assert.Single(logger.Entries).Exception);
 			}
 
@@ -2143,58 +2181,40 @@ public partial class DataConnectorTest
 
 			var report = Assert.Single(logger.Entries);
 			Assert.Equal("Zongsoft.Data.Transactions", report.Source);
-			Assert.Same(Assert.Single(session.Completion.Failures).Exception, report.Exception);
+			Assert.Same(driver.Errors[implicitRollback ? TerminationFailure.Rollback : TerminationFailure.ConnectionDispose], report.Exception);
 			Assert.Equal(implicitRollback ? TransactionStatus.Undetermined : TransactionStatus.Committed, session.Completion.Status);
 
 			if(ambient)
-				Assert.Same(session.Completion, Assert.Single(root.Context.Completion.Enlistments));
+				Assert.Equal(session.Completion.Status, root.Context.Status);
 		}
 		finally { Logging.Loggers.Remove(logger); }
 	}
 
 	[Fact]
-	public async Task AmbientCommitAsync_CleanupFailureStillCompletesOtherSessionsAndNotifiesObservers()
+	public async Task AmbientCommitAsync_ReportsCleanupAndNotificationFailuresWithoutChangingOutcome()
 	{
 		var driver = new DataDriverMocker(terminationFailures: TerminationFailure.TransactionDispose | TerminationFailure.ConnectionDispose);
-		var ambient = new Transaction();
-		var first = new DataSession(new DataSourceMocker(driver), ambient.Context);
-		await using var second = new DataSession(new DataSourceMocker(), ambient.Context);
-		var notification = new InvalidOperationException();
-		ambient.Context.Completed += (_, _, _) => ValueTask.FromException(notification);
+		var logger = new RecordingLogger();
+		Logging.Loggers.Add(logger);
 
 		try
 		{
-			await using var firstLease = await first.AcquireLeaseAsync();
-			await using var secondLease = await second.AcquireLeaseAsync();
-			var transaction = Assert.IsType<DbTransactionMocker>(secondLease.Transaction);
-			await firstLease.DisposeAsync();
-			await secondLease.DisposeAsync();
-
-			var result = await ambient.CommitAsync().WaitAsync(_timeout);
-			await first.DisposeAsync();
-			Assert.Equal(TransactionStatus.Committed, result.Status);
-			Assert.Collection(result.Failures,
+			await using var ambient = new Transaction();
+			await using var session = new DataSession(new DataSourceMocker(driver), ambient.Context);
+			await using var lease = await session.AcquireLeaseAsync();
+			await lease.DisposeAsync();
+			var notification = new ApplicationException();
+			ambient.OnCommitted(() => throw notification);
+			await ambient.CommitAsync().WaitAsync(_timeout);
+			Assert.Null(session.Completion.Exception);
+			Assert.Equal(TransactionStatus.Committed, ambient.Context.Status);
+			Assert.Equal(1, Assert.Single(driver.Connections).Transaction.CommitCount);
+			Assert.Collection(logger.Entries,
 				item => Assert.Same(driver.Errors[TerminationFailure.TransactionDispose], item.Exception),
 				item => Assert.Same(driver.Errors[TerminationFailure.ConnectionDispose], item.Exception),
 				item => Assert.Same(notification, item.Exception));
-			Assert.Equal(TransactionFailureKind.Cleanup, result.Failures[0].Kind);
-			Assert.Equal(nameof(DbTransaction), result.Failures[0].Source);
-			Assert.Equal(TransactionFailureKind.Cleanup, result.Failures[1].Kind);
-			Assert.Equal(nameof(DbConnection), result.Failures[1].Source);
-			Assert.Equal(TransactionFailureKind.Notification, result.Failures[2].Kind);
-			Assert.False(string.IsNullOrEmpty(result.Failures[2].Source));
-			Assert.Same(first.Completion, result.Enlistments[0]);
-			Assert.Same(second.Completion, result.Enlistments[1]);
-			Assert.Equal(1, Assert.Single(driver.Connections).Transaction.CommitCount);
-			Assert.Equal(1, transaction.CommitCount);
-			await ambient.DisposeAsync();
 		}
-		finally
-		{
-			var disposal = ambient.DisposeAsync().AsTask();
-			await Record.ExceptionAsync(() => disposal.WaitAsync(_timeout));
-			await Record.ExceptionAsync(() => first.DisposeAsync().AsTask().WaitAsync(_timeout));
-		}
+		finally { Logging.Loggers.Remove(logger); }
 	}
 
 	[Fact]

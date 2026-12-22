@@ -18,23 +18,11 @@ using System;
 
 namespace Zongsoft.Data.Transactions;
 
-/// <summary>表示事务决议冲突或无法由单个参与者异常表达的事务终结故障。</summary>
+/// <summary>表示请求的事务决议与实际终结结果冲突。</summary>
 public sealed class TransactionException : DataException
 {
-	#region 构造函数
-	/// <summary>使用指定的终结结果和异常信息初始化事务异常。</summary>
-	/// <param name="completion">产生异常的事务终结结果。</param>
-	/// <param name="message">描述故障的消息。</param>
-	/// <param name="innerException">引发当前异常的原始异常，未提供时为空。</param>
-	/// <exception cref="ArgumentNullException"><paramref name="completion" /> 为空。</exception>
-	public TransactionException(TransactionCompletion completion, string message, Exception innerException = null) : base(message, innerException)
-	{
-		this.Completion = completion ?? throw new ArgumentNullException(nameof(completion));
-	}
-	#endregion
+	public TransactionException(TransactionStatus status, string message, Exception innerException = null) : base(message, innerException) =>
+		this.Status = status;
 
-	#region 公共属性
-	/// <summary>获取关联的事务终结结果。</summary>
-	public TransactionCompletion Completion { get; }
-	#endregion
+	public TransactionStatus Status { get; }
 }

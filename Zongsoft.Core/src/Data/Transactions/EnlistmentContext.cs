@@ -18,28 +18,21 @@ using System;
 
 namespace Zongsoft.Data.Transactions;
 
-public class EnlistmentContext
+/// <summary>为登记的数据库会话跟踪尚未结束的活动。</summary>
+public sealed class EnlistmentContext
 {
-	#region 成员字段
-	private EnlistmentPhase _phase;
-	private Transaction _transaction;
-	#endregion
+	private readonly TransactionContext _root;
 
-	#region 构造函数
-	internal EnlistmentContext(Transaction transaction, EnlistmentPhase phase)
+	internal EnlistmentContext(TransactionContext root, Common.Scoper execution)
 	{
-		if(transaction == null)
-			throw new ArgumentNullException(nameof(transaction));
-
-		_transaction = transaction;
-		_phase = phase;
+		_root = root;
+		this.Execution = execution;
 	}
-	#endregion
 
-	#region 公共属性
-	/// <summary>获取当前事务阶段。</summary>
-	public EnlistmentPhase Phase => _phase;
-	/// <summary>获取当前的事务对象。</summary>
-	public Transaction Transaction => _transaction;
-	#endregion
+	/// <summary>标记会话回调的执行范围，防止回调等待自身的事务决议。</summary>
+	public Common.Scoper Execution { get; }
+
+	/// <summary>在根事务接受终结决议之前登记活动。释放返回的对象即可注销活动。</summary>
+	/// <returns>表示活动生命周期的对象。</returns>
+	public IDisposable Enter() => _root.EnterActivity();
 }

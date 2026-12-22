@@ -22,6 +22,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Collections;
 using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 
 using Zongsoft.Common;
 
@@ -74,20 +75,22 @@ partial class DataSession
 		}
 
 		public Task<bool> ReadAsync(CancellationToken cancellation) =>
-			_observer == null ? _reader.ReadAsync(cancellation) : this.ReadAsync(false, cancellation);
+			_observer == null && _owner?.IsTracked != true ? _reader.ReadAsync(cancellation) : this.ReadAsync(false, cancellation);
 		public Task<bool> NextResultAsync(CancellationToken cancellation) =>
-			_observer == null ? _reader.NextResultAsync(cancellation) : this.ReadAsync(true, cancellation);
+			_observer == null && _owner?.IsTracked != true ? _reader.NextResultAsync(cancellation) : this.ReadAsync(true, cancellation);
 
 		// 只认本连接的读取错误。填充器、分页回调等可能使用其他连接。
 		private async Task<bool> ReadAsync(bool next, CancellationToken cancellation)
 		{
 			try
 			{
-				return await (next ? _reader.NextResultAsync(cancellation) : _reader.ReadAsync(cancellation)).ConfigureAwait(false);
+				var result = await (next ? _reader.NextResultAsync(cancellation) : _reader.ReadAsync(cancellation)).ConfigureAwait(false);
+				_owner.SetPosition(!next && result);
+				return result;
 			}
 			catch(DbException exception)
 			{
-				_observer.Observe(exception);
+				_observer?.Observe(exception);
 				throw;
 			}
 		}
@@ -117,7 +120,9 @@ partial class DataSession
 		private TaskCompletionSource _disposal;
 		private TaskCompletionSource<Task> _handoff;
 		private ConnectionLease _lease;
-		private readonly DbDataReader _reader;
+		private DbDataReader _reader;
+		private bool _positioned;
+		private ExceptionDispatchInfo _bufferFailure;
 		private readonly bool _borrowed;
 		#endregion
 
@@ -132,6 +137,57 @@ partial class DataSession
 
 		#region 内部方法
 		internal DbDataReader Inner => _reader;
+		internal bool IsTracked => !_borrowed && _lease?.Session?.InTransaction == true;
+		internal void SetPosition(bool positioned) => _positioned = positioned;
+
+		internal async ValueTask BufferAsync(CancellationToken cancellation)
+		{
+			cancellation.ThrowIfCancellationRequested();
+			using var scope = this.BeginRead();
+
+			try
+			{
+				if(_reader is BufferedReader)
+					return;
+
+				var source = _reader;
+
+				try
+				{
+					_reader = await BufferedReader.CreateAsync(source, _positioned, cancellation).ConfigureAwait(false);
+				}
+				catch(Exception error)
+				{
+					_bufferFailure = ExceptionDispatchInfo.Capture(error);
+					_lease.Observe(error);
+					_lease.Session.Invalidate(error);
+					throw;
+				}
+
+				try
+				{
+					await source.DisposeAsync().ConfigureAwait(false);
+				}
+				catch(Exception error)
+				{
+					_lease.Session.Invalidate(error);
+					throw;
+				}
+				finally
+				{
+					_lease.Session.Detach(this, false);
+					await _lease.DisposeAsync().ConfigureAwait(false);
+				}
+			}
+			finally { this.EndRead(); }
+		}
+
+		private async Task<bool> MoveAsync(bool next, CancellationToken cancellation)
+		{
+			var result = await (next ? _reader.NextResultAsync(cancellation) : _reader.ReadAsync(cancellation)).ConfigureAwait(false);
+			_positioned = !next && result;
+			return result;
+		}
 		internal ConnectionLease Observer => _lease?.ObservesTransaction == true ? _lease : null;
 		internal AggregateException InputFailure { get; set; }
 		internal AggregateException CleanupFailure { get; private set; }
@@ -146,6 +202,7 @@ partial class DataSession
 		{
 			var lease = _lease;
 			ObjectDisposedException.ThrowIf(lease == null, this);
+			_bufferFailure?.Throw();
 
 			if(lease.Session == null)
 			{
@@ -273,12 +330,12 @@ partial class DataSession
 		public override bool NextResult() => throw new NotSupportedException();
 
 		public override Task<bool> NextResultAsync(CancellationToken cancellation) =>
-			this.RequiresGuard ? this.ReadCoreAsync(0, static (reader, _, token) => reader.NextResultAsync(token), cancellation) : _reader.NextResultAsync(cancellation);
+			this.RequiresGuard ? this.ReadCoreAsync(0, (reader, _, token) => this.MoveAsync(true, token), cancellation) : _reader.NextResultAsync(cancellation);
 
 		public override bool Read() => throw new NotSupportedException();
 
 		public override Task<bool> ReadAsync(CancellationToken cancellation) =>
-			this.RequiresGuard ? this.ReadCoreAsync(0, static (reader, _, token) => reader.ReadAsync(token), cancellation) : _reader.ReadAsync(cancellation);
+			this.RequiresGuard ? this.ReadCoreAsync(0, (reader, _, token) => this.MoveAsync(false, token), cancellation) : _reader.ReadAsync(cancellation);
 
 		public override Task<bool> IsDBNullAsync(int ordinal, CancellationToken cancellation) =>
 			this.RequiresGuard ? this.ReadCoreAsync(ordinal, static (reader, index, token) => reader.IsDBNullAsync(index, token), cancellation) : _reader.IsDBNullAsync(ordinal, cancellation);
@@ -387,7 +444,7 @@ partial class DataSession
 			using(_lease.Guard(releasing: true))
 			{
 				// 有些提供程序在处置时会跳过剩余结果中的错误。即使首个结果转换失败，也必须观察事务中止。
-				if(_lease.ObservesTransaction)
+				if(_lease.ObservesTransaction && _reader is not BufferedReader)
 				{
 					try
 					{
@@ -418,13 +475,16 @@ partial class DataSession
 			try
 			{
 				// 模拟返回值的原生租约仍由驱动持有，读取器关闭后还要在同一连接上清理临时表。
-				if(!_borrowed)
+				if(!_borrowed && _reader is not BufferedReader)
 					await _lease.DisposeAsync().ConfigureAwait(false);
 			}
 			catch(Exception exception)
 			{
 				AddFailure(ref failures, exception);
 			}
+
+			if(this.IsTracked)
+				_lease.Session.Detach(this, true);
 
 			lock(_activity)
 				_lease = null;

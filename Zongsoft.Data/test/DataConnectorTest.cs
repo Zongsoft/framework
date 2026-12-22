@@ -568,7 +568,7 @@ public partial class DataConnectorTest
 	}
 
 	[Fact]
-	public async Task AmbientCommitAsync_CancelledAfterDecisionWaitsForSessionReaderReleaseAsync()
+	public async Task AmbientCommitAsync_RejectsActiveReaderBeforeAcceptingDecision()
 	{
 		await using var ambient = new Transaction();
 		await using var session = new DataSession(new DataSourceMocker(), ambient.Context);
@@ -579,14 +579,14 @@ public partial class DataConnectorTest
 		using var cancellation = new CancellationTokenSource();
 		var completion = ambient.CommitAsync(cancellation.Token);
 
-		Assert.True(session.IsCompletionRequested);
+		await Assert.ThrowsAsync<InvalidOperationException>(() => completion);
+		Assert.False(session.IsCompletionRequested);
 		Assert.False(session.IsCompleted);
 		cancellation.Cancel();
-		Assert.False(completion.IsCompleted);
 		Assert.Equal(0, transaction.CommitCount);
 		Assert.Equal(0, connection.DisposeCount);
 		await reader.DisposeAsync();
-		await completion.WaitAsync(_timeout);
+		await ambient.CommitAsync().WaitAsync(_timeout);
 		Assert.Equal(Zongsoft.Data.Transactions.TransactionStatus.Committed, ambient.Context.Status);
 		Assert.Equal(1, transaction.CommitCount);
 		Assert.Equal(1, transaction.DisposeCount);
@@ -659,7 +659,7 @@ public partial class DataConnectorTest
 			await CompleteSessionAsync(session, completion);
 
 		await session.DisposeAsync();
-		Assert.Same(driver.Errors[failure], Assert.Single(session.Completion.Failures).Exception);
+		Assert.Same(failure is TerminationFailure.Commit or TerminationFailure.Rollback ? driver.Errors[failure] : null, session.Completion.Exception);
 		Assert.Equal(1, transaction.DisposeCount);
 		Assert.Equal(1, connection.DisposeCount);
 		Assert.Null(session.Transaction);
@@ -683,10 +683,7 @@ public partial class DataConnectorTest
 		var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => CompleteSessionAsync(session, completion));
 		Assert.Same(driver.Errors[action], exception);
 		Assert.Equal(TransactionStatus.Undetermined, session.Completion.Status);
-		Assert.Collection(session.Completion.Failures,
-			item => Assert.Same(driver.Errors[action], item.Exception),
-			item => Assert.Same(driver.Errors[TerminationFailure.TransactionDispose], item.Exception),
-			item => Assert.Same(driver.Errors[TerminationFailure.ConnectionDispose], item.Exception));
+		Assert.Same(exception, session.Completion.Exception);
 		await session.DisposeAsync();
 		Assert.Equal(1, transaction.DisposeCount);
 		Assert.Equal(1, connection.DisposeCount);

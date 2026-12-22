@@ -193,41 +193,36 @@ public class ReturningFeatureTest
 	}
 
 	[Theory]
-	[InlineData(false, false)]
-	[InlineData(false, true)]
-	[InlineData(true, false)]
-	[InlineData(true, true)]
-	public async Task SuppressedTransaction_SharedReturningReaderRejectsReverseWaits(bool direct, bool rollback)
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task SuppressedTransaction_RejectsWritesAndCompletesReadScope(bool commit)
 	{
-		await using var root = new Transaction();
 		await using var fixture = new Fixture(suppressed: true);
-		var context = fixture.Context;
-		var statement = new UpdateStatement(context.Entity) { Returning = new() };
-		var feature = new SessionFeature();
-		fixture.Source.Features.Set<IReturningFeature>(feature);
-
-		if(direct)
-			Assert.True(await feature.ExecuteAsync(context, statement, _ => throw new InvalidOperationException(), async (reader, _) =>
-			{
-				await CheckAsync(reader);
-				return true;
-			}));
-		else
-			Assert.True(await new CheckingExecutor(CheckAsync).ExecuteAsync(context, statement, default));
-
-		Assert.Equal(1, Assert.Single(fixture.Driver.Commands).Reader.DisposeCount);
-		Assert.Null(Assert.Single(fixture.Driver.Connections).Transaction);
-		await root.RollbackAsync().WaitAsync(TimeSpan.FromSeconds(3));
-
-		async ValueTask CheckAsync(DbDataReader reader)
+		await using var root = new Transaction();
+		var status = Transactions.TransactionStatus.Active;
+		root.OnCompleted(result =>
 		{
-			await Task.Yield();
-			Task request = rollback ? root.RollbackAsync() : context.Session.DisposeAsync().AsTask();
-			await Assert.ThrowsAsync<InvalidOperationException>(() => request.WaitAsync(TimeSpan.FromSeconds(3)));
+			status = result;
+			return ValueTask.CompletedTask;
+		});
+
+		var access = (DataAccess)fixture.Context.DataAccess;
+		var name = fixture.Context.Name;
+		using var select = new DataSelectContext(access, name, typeof(Row), null, null, null, null, null);
+		Assert.Throws<NotSupportedException>(() => new DataUpdateContext(access, name, new Row(), null, null, fixture.Options));
+
+		await using var command = select.Session.Build(null, null);
+		await using(var reader = await command.ExecuteReaderAsync())
+		{
+			Assert.True(await reader.ReadAsync());
+			await Assert.ThrowsAsync<InvalidOperationException>(() => root.CommitAsync());
 			Assert.False(root.Context.IsCompletionRequested);
-			Assert.False(context.Session.IsCompletionRequested);
-			Assert.False(reader.IsClosed);
 		}
+
+		Assert.Null(Assert.Single(fixture.Driver.Connections).Transaction);
+		await (commit ? root.CommitAsync() : root.RollbackAsync());
+		Assert.Equal(commit ? Transactions.TransactionStatus.Committed : Transactions.TransactionStatus.Aborted, status);
+		Assert.Equal(status, select.Session.Completion.Status);
 	}
 
 	[Theory]

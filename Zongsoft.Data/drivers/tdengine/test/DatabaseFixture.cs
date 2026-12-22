@@ -5,10 +5,6 @@ namespace Zongsoft.Data.TDengine.Tests;
 
 public class DatabaseFixture : IAsyncDisposable
 {
-	#region 常量定义
-	private const string CONNECTION_STRING = @"Server=127.0.0.1;Port=6041;UserName=root;Password=taosdata;Database=zongsoft;AutoReconnect=true;EnableCompression=true;";
-	#endregion
-
 	#region 私有变量
 	private readonly Mapping.Loader _loader;
 	#endregion
@@ -16,11 +12,22 @@ public class DatabaseFixture : IAsyncDisposable
 	#region 构造函数
 	public DatabaseFixture()
 	{
+		var driver = Configuration.TDengineConnectionSettingsDriver.Instance;
+		this.ConnectionSettings = TestPod.GetSettings("tdengine", driver, password => new Configuration.TDengineConnectionSettings(driver, null)
+		{
+			Server = "127.0.0.1",
+			Port = 6041,
+			Database = "zongsoft",
+			UserName = "program",
+			Password = password,
+			Protocol = Configuration.TDengineConnectionProtocol.WebSocket,
+			Reconnectable = true,
+			Compressible = true,
+		});
+
 		Mapping.Loaders.Add(_loader = new Metadata.Profiles.MetadataFileLoader(AppContext.BaseDirectory));
 		DataEnvironment.Drivers.Add(TDengineDriver.Instance);
 
-		this.ConnectionSettings = Configuration.TDengineConnectionSettingsDriver.Instance.GetSettings(CONNECTION_STRING);
-		this.ConnectionSettings.Protocol = Configuration.TDengineConnectionProtocol.WebSocket;
 		this.Accessor = DataAccessProvider.Instance.GetAccessor("Zongsoft.Data.TDengine.Tests", new DataAccessOptions([this.ConnectionSettings]));
 	}
 	#endregion

@@ -71,7 +71,7 @@ public class MutationTest(DatabaseFixture database)
 
 	[Fact]
 	[Trait("Category", "Integration")]
-	public async Task TransactionRollbackDoesNotRollbackInsertAsync()
+	public async Task AmbientTransactionRejectsInsertBeforeExecutionAsync()
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, TESTING_DISABLED_REASON);
 
@@ -87,12 +87,14 @@ public class MutationTest(DatabaseFixture database)
 			await using(var transaction = new Transaction())
 			{
 				Assert.Same(transaction, Transaction.Current);
-				Assert.Equal(1, await accessor.InsertAsync(model));
+				await Assert.ThrowsAsync<NotSupportedException>(() => accessor.InsertAsync(model).AsTask());
+				Assert.False(await accessor.ExistsAsync<GatewayHistory>(criteria));
+				Assert.True(transaction.Context.IsEnlisted);
 				await transaction.RollbackAsync();
 			}
 
 			Assert.Null(Transaction.Current);
-			Assert.True(await accessor.ExistsAsync<GatewayHistory>(criteria));
+			Assert.False(await accessor.ExistsAsync<GatewayHistory>(criteria));
 		}
 		finally
 		{
