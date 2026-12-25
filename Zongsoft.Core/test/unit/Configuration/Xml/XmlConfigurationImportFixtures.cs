@@ -131,10 +131,14 @@ internal sealed class XmlImportPhysicalFiles : IDisposable
 		var path = this.GetPath(relativePath);
 		Assert.StartsWith(this.Root + Path.DirectorySeparatorChar, path);
 
-		if(OperatingSystem.IsWindows())
-			RunPowerShell($"New-Item -ItemType Junction -Path '{Quote(path)}' -Target '{Quote(this.Root)}' -ErrorAction Stop | Out-Null");
-		else
+		try
+		{
 			Directory.CreateSymbolicLink(path, this.Root);
+		}
+		catch(Exception exception) when(OperatingSystem.IsWindows() && exception is UnauthorizedAccessException or IOException)
+		{
+			RunPowerShell($"New-Item -ItemType Junction -Path '{Quote(path)}' -Target '{Quote(this.Root)}' -ErrorAction Stop | Out-Null");
+		}
 
 		_links.Add(path);
 	}
@@ -148,7 +152,7 @@ internal sealed class XmlImportPhysicalFiles : IDisposable
 		{
 			Assert.StartsWith(this.Root + Path.DirectorySeparatorChar, Path.GetFullPath(link));
 			Assert.True((File.GetAttributes(link) & FileAttributes.ReparsePoint) != 0);
-			Assert.Equal(this.Root, new DirectoryInfo(link).ResolveLinkTarget(true).FullName);
+			Assert.Equal(this.Root, new DirectoryInfo(link).ResolveLinkTarget(true).FullName, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 			Directory.Delete(link, false);
 		}
 

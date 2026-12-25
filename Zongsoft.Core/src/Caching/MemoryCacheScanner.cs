@@ -1,4 +1,4 @@
-﻿/*
+/*
  *   _____                                ______
  *  /_   /  ____  ____  ____  _________  / __/ /_
  *    / /  / __ \/ __ \/ __ \/ ___/ __ \/ /_/ __/
@@ -22,47 +22,90 @@ namespace Zongsoft.Caching;
 public class MemoryCacheScanner : IDisposable
 {
 	#region 成员字段
-	private readonly Timer _timer;
+	private readonly Lock _sync;
+	private Timer _timer;
 	private MemoryCache _cache;
 	#endregion
 
 	#region 构造函数
 	public MemoryCacheScanner(MemoryCache cache)
 	{
+		_sync = new();
 		_cache = cache ?? throw new ArgumentNullException(nameof(cache));
-		_timer = new(
-			static state => Volatile.Read(ref ((MemoryCacheScanner)state)._cache)?.Scan(),
-			this, Timeout.InfiniteTimeSpan, cache.Options.ScanFrequency);
+		_timer = this.CreateTimer(Timeout.InfiniteTimeSpan);
 	}
 	#endregion
 
 	#region 公共方法
 	public void Start()
 	{
-		lock(_timer)
+		lock(_sync)
 		{
 			ObjectDisposedException.ThrowIf(_cache == null, this);
-			_timer.Change(TimeSpan.Zero, _cache.Options.ScanFrequency);
+
+			if(_timer == null)
+				_timer = this.CreateTimer(TimeSpan.Zero);
+			else
+				_timer.Change(TimeSpan.Zero, _cache.Options.ScanFrequency);
 		}
 	}
 
 	public void Stop()
 	{
-		lock(_timer)
+		lock(_sync)
+			this.ReleaseTimer();
+	}
+	#endregion
+
+	#region 私有方法
+	private Timer CreateTimer(TimeSpan dueTime)
+	{
+		//后台扫描不应持有创建或重启扫描器时的请求上下文。
+		using var flow = ExecutionContext.IsFlowSuppressed() ? default : ExecutionContext.SuppressFlow();
+		var timer = new Timer(this.OnTick);
+
+		try
 		{
-			if(_cache != null)
-				_timer.Change(Timeout.Infinite, Timeout.Infinite);
+			timer.Change(dueTime, _cache.Options.ScanFrequency);
+			return timer;
 		}
+		catch
+		{
+			timer.Dispose();
+			throw;
+		}
+	}
+
+	private void ReleaseTimer()
+	{
+		_timer?.Dispose();
+		_timer = null;
+	}
+
+	private void OnTick(object state)
+	{
+		MemoryCache cache;
+
+		lock(_sync)
+		{
+			//定时器以自身作为回调状态，停止或重启后忽略上一轮已排队的回调。
+			if(!ReferenceEquals(state, _timer))
+				return;
+
+			cache = _cache;
+		}
+
+		cache.Scan();
 	}
 	#endregion
 
 	#region 处置方法
 	public void Dispose()
 	{
-		lock(_timer)
+		lock(_sync)
 		{
-			Volatile.Write(ref _cache, null);
-			_timer.Dispose();
+			_cache = null;
+			this.ReleaseTimer();
 		}
 
 		//禁止垃圾回收期调用终结方法

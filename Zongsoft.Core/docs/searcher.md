@@ -46,4 +46,6 @@ Packager and Deployer materialize ordinary files/directories under the selected 
 
 ## Validation
 
-See [implementation checklist](../LOCAL-SEARCHER-TASKS.md). Windows checks do not substitute for native Linux/macOS permissions, links, case behavior, or UNC/share validation where no test share is available.
+The [local search tests](../test/unit/IO/SearcherTest.cs) compare resolved physical paths case-insensitively on Windows. The access test requires Windows to deny directory listing. If a direct listing still succeeds after applying the deny rule, the test reports a skip. Run it on a Windows file system that enforces the rule to verify the access exception.
+
+Verify permissions, links, and case handling on Linux and macOS separately. Testing UNC paths requires an accessible network share.

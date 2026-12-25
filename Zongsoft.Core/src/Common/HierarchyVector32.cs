@@ -137,21 +137,21 @@ public readonly struct HierarchyVector32 : IEquatable<HierarchyVector32>, IEquat
 
 		if((owner & 0xFF_00_00_00) == (child & 0xFF_00_00_00))
 		{
-			var part = (byte)(owner & 0xFF_00_00);
+			var part = owner & 0xFF_00_00;
 
 			if(part == 0)
 				return true;
 
 			if(part == (child & 0xFF_00_00))
 			{
-				part = (byte)(owner & 0xFF_00);
+				part = owner & 0xFF_00;
 
 				if(part == 0)
 					return true;
 
 				if(part == (child & 0xFF_00))
 				{
-					part = (byte)(owner & 0xFF);
+					part = owner & 0xFF;
 
 					if(part == 0)
 						return true;

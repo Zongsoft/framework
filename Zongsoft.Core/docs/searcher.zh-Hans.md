@@ -44,6 +44,8 @@ Packager 和 Deployer 在输出中保留逻辑名称，生成普通文件/目录
 
 ## 验证
 
-见[实施任务清单](../LOCAL-SEARCHER-TASKS.md)。Windows 测试不能替代 Linux/macOS 原生权限、链接和大小写验证；没有可用共享时不宣称已完成 UNC 实际访问测试。
+[本地搜索测试](../test/unit/IO/SearcherTest.cs)在 Windows 上按不区分大小写的方式比较链接解析后的物理路径。权限测试要求系统实际拒绝列出目录。如果设置拒绝规则后仍可直接列出目录，测试会报告跳过。请在执行该规则的 Windows 文件系统上验证拒绝访问时的异常。
+
+Linux 和 macOS 的权限、链接及大小写行为需在对应平台验证。UNC 路径测试需要可访问的网络共享。
 
 内部 Enumerate 方法以 directory 表示调用方指定的遍历起点，以 origin 表示 Match.Origin 对应的固定前缀。二者分别保留，避免从固定前缀开始遍历时绕过模式中目录链接的限制。

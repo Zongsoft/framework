@@ -10,6 +10,8 @@ namespace Zongsoft.IO.Tests;
 
 public class SearcherTest
 {
+	private static readonly StringComparer _pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
 	[Theory]
 	[InlineData("**/*.json")]
 	[InlineData("**/**/*.json")]
@@ -251,7 +253,7 @@ public class SearcherTest
 		Assert.Equal(["config.json", "second.json"], files.Relative(matches));
 		Assert.All(matches, match =>
 		{
-			Assert.Equal(target, match.Result.FullName);
+			Assert.Equal(target, match.Result.FullName, _pathComparer);
 			Assert.True(match.IsFile(out var file));
 			Assert.Equal("target-content", File.ReadAllText(file.FullName));
 			Assert.Equal([System.IO.Path.GetFileName(match.Path)], match.Captures);
@@ -269,7 +271,7 @@ public class SearcherTest
 
 		var match = Assert.Single(source.Search("alias", Searcher.Target.Directories));
 		Assert.Equal(files.At("source/alias"), match.Path);
-		Assert.Equal(files.At("target"), match.Result.FullName);
+		Assert.Equal(files.At("target"), match.Result.FullName, _pathComparer);
 		Assert.Equal(["source/local.json"], files.Relative(source.Search("**/*.json", Searcher.Target.Files)));
 		Assert.Empty(source.Search("alias/*.json", Searcher.Target.Files));
 		Assert.Empty(source.Search("alias/data.json", Searcher.Target.Files));
@@ -289,7 +291,7 @@ public class SearcherTest
 		var match = Assert.Single(directory.Search("nested/*.txt", Searcher.Target.Files));
 
 		Assert.Equal(files.At("alias/nested/real.txt"), match.Path);
-		Assert.Equal(target, match.Result.FullName);
+		Assert.Equal(target, match.Result.FullName, _pathComparer);
 		Assert.Equal(files.At("alias/nested"), System.IO.Path.TrimEndingDirectorySeparator(match.Origin.FullName));
 		Assert.Equal(["real.txt"], match.Captures);
 		Assert.Equal("physical", File.ReadAllText(match.Result.FullName));
@@ -377,7 +379,7 @@ public class SearcherTest
 		var matches = directory.Search("**/*", Searcher.Target.Files).ToArray();
 
 		Assert.Equal(["alias/root.txt", "alias/sub/child.txt"], files.Relative(matches));
-		Assert.Equal([rootFile, childFile], matches.Select(match => match.Result.FullName));
+		Assert.Equal([rootFile, childFile], matches.Select(match => match.Result.FullName), _pathComparer);
 		Assert.Equal(["", "root.txt"], matches[0].Captures);
 		Assert.Equal(["sub", "child.txt"], matches[1].Captures);
 	}
@@ -426,7 +428,7 @@ public class SearcherTest
 		var match = Assert.Single(files.Directory.Search("logical.json", Searcher.Target.Files));
 
 		Assert.Equal(files.At("logical.json"), match.Path);
-		Assert.Equal(target, match.Result.FullName);
+		Assert.Equal(target, match.Result.FullName, _pathComparer);
 		Assert.Equal("physical-content", File.ReadAllText(match.Result.FullName));
 	}
 
@@ -450,6 +452,10 @@ public class SearcherTest
 		try
 		{
 			directory.SetAccessControl(denied);
+
+			var error = Record.Exception(() => directory.GetFileSystemInfos());
+			Assert.SkipWhen(error == null, "The file system allows directory listing despite the deny rule.");
+			Assert.IsType<UnauthorizedAccessException>(error);
 
 			Assert.Throws<UnauthorizedAccessException>(() => directory.Search("*", Searcher.Target.Files).ToArray());
 		}
