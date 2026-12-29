@@ -10,6 +10,7 @@
 		<Using Include="Xunit" />
 		<Compile Include="..\..\Global.cs" Link="Global.cs" />
 		<Compile Include="..\..\TestPod.cs" Link="TestPod.cs" />
+		<Compile Include="..\..\..\test\ExpressionVisitorTestBase.cs" Link="ExpressionVisitorTestBase.cs" />
 	</ItemGroup>
 
 	<ItemGroup>

@@ -16,9 +16,9 @@ public class SelectTest(DatabaseFixture database)
 		var accessor = _database.Accessor;
 
 		Assert.NotNull(accessor);
-		Assert.NotNull(Mapping.Entities);
-		Assert.NotEmpty(Mapping.Entities);
-		Assert.True(Mapping.Entities.Contains("MachineHistory"));
+		Assert.NotNull(_database.Accessor.Mapping.Entities);
+		Assert.NotEmpty(_database.Accessor.Mapping.Entities);
+		Assert.True(_database.Accessor.Mapping.Entities.Contains("MachineHistory"));
 
 		//var models = accessor.SelectAsync<Models.MachineHistory>();
 		//Assert.NotNull(models);
@@ -34,9 +34,9 @@ public class SelectTest(DatabaseFixture database)
 		var accessor = _database.Accessor;
 
 		Assert.NotNull(accessor);
-		Assert.NotNull(Mapping.Entities);
-		Assert.NotEmpty(Mapping.Entities);
-		Assert.True(Mapping.Entities.Contains("MachineHistory"));
+		Assert.NotNull(_database.Accessor.Mapping.Entities);
+		Assert.NotEmpty(_database.Accessor.Mapping.Entities);
+		Assert.True(_database.Accessor.Mapping.Entities.Contains("MachineHistory"));
 
 		//var models = accessor.SelectAsync<Models.MachineHistory>();
 		//Assert.NotNull(models);

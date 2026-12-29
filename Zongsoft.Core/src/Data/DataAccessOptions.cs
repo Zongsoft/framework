@@ -25,14 +25,16 @@ namespace Zongsoft.Data;
 public class DataAccessOptions : IDataAccessOptions
 {
 	#region 构造函数
-	public DataAccessOptions(IEnumerable<IConnectionSettings> settings, IEnumerable<object> filters = null)
+	public DataAccessOptions(IEnumerable<IConnectionSettings> settings = null, IEnumerable<object> filters = null, Mapping mapping = null)
 	{
 		this.Settings = settings;
 		this.Filters = filters;
+		this.Mapping = mapping;
 	}
 	#endregion
 
 	#region 公共属性
+	public Mapping Mapping { get; set; }
 	public IEnumerable<object> Filters { get; set; }
 	public IEnumerable<IConnectionSettings> Settings { get; set; }
 	#endregion

@@ -20,7 +20,6 @@ using System.Collections.Generic;
 
 namespace Zongsoft.Data.Metadata.Profiles;
 
-[Services.Service<Mapping.Loader>(Members = nameof(Default))]
 public class MetadataFileLoader : Mapping.Loader, IEquatable<MetadataFileLoader>
 {
 	#region 单例字段
@@ -28,19 +27,18 @@ public class MetadataFileLoader : Mapping.Loader, IEquatable<MetadataFileLoader>
 	#endregion
 
 	#region 构造函数
-	public MetadataFileLoader(string path = null, int priority = 100) : base(priority) => this.Path = path;
+	public MetadataFileLoader(string path = null, int priority = 100) : base(priority) => this.Path = string.IsNullOrWhiteSpace(path) ? AppContext.BaseDirectory : path;
 	#endregion
 
 	#region 公共属性
-	/// <summary>获取或设置要加载的目录地址，支持“|”竖线符分隔的多个目录。</summary>
-	public string Path { get; set; }
+	/// <summary>获取要加载的目录地址，支持“|”竖线符分隔的多个目录。</summary>
+	public string Path { get; }
 	#endregion
 
 	#region 加载方法
 	protected override IEnumerable<Result> OnLoad()
 	{
-		var directories = string.IsNullOrEmpty(this.Path) ?
-			[Services.ApplicationContext.Current?.ApplicationPath] : this.Path.Split('|');
+		var directories = this.Path.Split('|');
 
 		foreach(var directory in directories)
 		{
@@ -56,11 +54,15 @@ public class MetadataFileLoader : Mapping.Loader, IEquatable<MetadataFileLoader>
 
 			foreach(var file in files)
 			{
-				//加载指定的映射文件
-				var metadata = MetadataFile.Load(file);
+				MetadataFile metadata;
 
-				//遍历返回加载的结果
-				yield return new(file, metadata.Entities, metadata.Commands);
+				try { metadata = MetadataFile.Load(file); }
+				catch(Exception exception)
+				{
+					throw new MetadataFileException(string.Format(Properties.Resources.MetadataFile_InvalidFile_Message, file), exception);
+				}
+
+				yield return new(metadata.Name, file, metadata.Entities, metadata.Commands);
 			}
 		}
 	}

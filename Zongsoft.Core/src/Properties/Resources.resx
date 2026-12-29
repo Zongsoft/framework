@@ -858,6 +858,21 @@
   <data name="Criteria.InvalidType.Message" xml:space="preserve">
 		<value>The type '{0}' is not a valid criteria type.</value>
 	</data>
+  <data name="ConditionExpression.Syntax.Message" xml:space="preserve">
+		<value>Invalid condition at position {0} ({1}).</value>
+	</data>
+  <data name="ConditionExpression.Parameter.Message" xml:space="preserve">
+		<value>Missing or invalid parameter “{0}” at position {1}. Expected {2}.</value>
+	</data>
+  <data name="ConditionExpression.Invalid.Message" xml:space="preserve">
+		<value>The condition value is invalid for operator “{0}”.</value>
+	</data>
+  <data name="ConditionExpression.Unsupported.Message" xml:space="preserve">
+		<value>Cannot represent “{0}” as a condition expression.</value>
+	</data>
+  <data name="ConditionExpression.Json.Message" xml:space="preserve">
+		<value>Expected a bound condition expression of type “{0}”.</value>
+	</data>
   <data name="Criteria.UndefinedCondition.Message" xml:space="preserve">
 		<value>The condition '{0}' is undefined in type '{1}'.</value>
 	</data>
@@ -876,6 +891,24 @@
   <data name="DataCommand.NotFound.Message" xml:space="preserve">
 		<value>The data command mapping '{0}' was not found.</value>
 	</data>
+  <data name="Mapping.MissingDefault.Message" xml:space="preserve">
+		<value>The mapping provider did not supply a default mapping.</value>
+  </data>
+  <data name="Mapping.OwnerReadOnly.Message" xml:space="preserve">
+		<value>The definition cannot be registered with another mapping.</value>
+  </data>
+  <data name="Mapping.Unbound.Message" xml:space="preserve">
+		<value>Register the entity with a mapping before resolving references.</value>
+  </data>
+  <data name="Mapping.CircularReference.Message" xml:space="preserve">
+		<value>A circular mapping dependency was detected.</value>
+  </data>
+  <data name="Mapping.LoadFailed.Message" xml:space="preserve">
+		<value>Loader '{0}' failed to load source '{1}' for mapping '{2}'.</value>
+  </data>
+  <data name="Mapping.InvalidReference.Message" xml:space="preserve">
+		<value>Mapping '{0}' from '{1}' has an invalid reference on entity '{2}' ({3}).</value>
+  </data>
   <data name="DataEntity.Duplicate.Message" xml:space="preserve">
 		<value>The data entity '{0}' already exists in the collection.</value>
 	</data>

@@ -129,7 +129,7 @@ public class UpdateStatementBuilder : IStatementBuilder<DataUpdateContext>
 		}
 	}
 
-	private async ValueTask BuildSchemaAsync(DataUpdateContext context, UpdateStatement statement, TableIdentifier table, object data, SchemaMember member, CancellationToken cancellation)
+	private async ValueTask BuildSchemaAsync(DataUpdateContext context, UpdateStatement statement, ISource source, object data, SchemaMember member, CancellationToken cancellation)
 	{
 		if(member.Ignored)
 			return;
@@ -154,6 +154,7 @@ public class UpdateStatementBuilder : IStatementBuilder<DataUpdateContext>
 				return;
 
 			//创建当前单值属性的对应的字段标识
+			var table = source is JoinClause join ? (TableIdentifier)join.Target : statement.Table;
 			var field = table.CreateField(member.Token);
 
 			if(member.Token.GetValue(data) is Operand operand)
@@ -175,14 +176,23 @@ public class UpdateStatementBuilder : IStatementBuilder<DataUpdateContext>
 		}
 		else
 		{
-			//不可变复合属性不支持任何写操作，即在修改操作中不能包含不可变复合属性
-			if(member.Token.Property.Immutable)
-				throw new DataException(string.Format(Properties.Resources.UpdateStatement_ImmutableProperty_Message, member.FullPath));
-
 			var complex = (IDataEntityComplexProperty)member.Token.Property;
+
+			//逐级检查不可变限制，关联更新的附加匹配条件使用最终导航的键。
+			var target = complex;
+			foreach(var navigation in complex.GetAssociations())
+			{
+				if(navigation.Immutable)
+					throw new DataException(string.Format(Properties.Resources.UpdateStatement_ImmutableProperty_Message, member.FullPath));
+
+				target = navigation;
+			}
 
 			if(complex.Multiplicity == DataAssociationMultiplicity.Many)
 			{
+				if(target != complex)
+					throw new DataException(string.Format(Properties.Resources.UpdateStatement_IndirectNavigationUnsupported_Message, member.FullPath));
+
 				//注：在构建一对多的导航属性的UPSERT语句时不能指定容器数据(即data参数值为空)，因为批量操作语句不支持在构建阶段绑定到具体数据
 				var upserts = this.CreateUpsertStatementBuilder().BuildUpsertsAsync(context, complex.Foreign, data, member, member.Children, cancellation);
 
@@ -195,62 +205,64 @@ public class UpdateStatementBuilder : IStatementBuilder<DataUpdateContext>
 			else
 			{
 				if(this.CanUpdateMultiple(context))
-					await this.BuildComplexAsync(context, statement, data, member, cancellation).ConfigureAwait(false);
+					await this.BuildComplexAsync(context, statement, source, data, member, target.Links, cancellation).ConfigureAwait(false);
 				else
-					await this.BuildComplexStandaloneAsync(context, statement, data, member, cancellation).ConfigureAwait(false);
+					await this.BuildComplexStandaloneAsync(context, statement, source, data, member, cancellation).ConfigureAwait(false);
 			}
 		}
 	}
 
-	private async ValueTask BuildComplexAsync(DataUpdateContext context, UpdateStatement statement, object data, SchemaMember member, CancellationToken cancellation)
+	private async ValueTask BuildComplexAsync(DataUpdateContext context, UpdateStatement statement, ISource origin, object data, SchemaMember member, DataAssociationLink[] links, CancellationToken cancellation)
 	{
 		if(!member.HasChildren)
 			return;
 
-		var table = Join(context.Aliaser, statement, member);
+		var join = Join(context.Aliaser, statement, origin, member);
+		var table = (TableIdentifier)join.Target;
+		statement.Tables.Add(table);
 		var container = member.Token.GetValue(data);
 
-		if(member.Token.Property.IsComplex(out var complex))
+		IExpression where = links.Length > 1 ? ConditionExpression.And() : null;
+
+		foreach(var link in links)
 		{
-			IExpression where = complex.Links.Length > 1 ? ConditionExpression.And() : null;
-
-			for(int i = 0; i < complex.Links.Length; i++)
+			if(member.Children.TryGetValue(link.ForeignKey.Name, out var child))
 			{
-				var link = complex.Links[i];
+				var field = table.CreateField(link.ForeignKey);
+				var parameter = Expression.Parameter(field, child);
+				var condition = Expression.Equal(field, parameter);
 
-				if(member.Children.TryGetValue(link.ForeignKey.Name, out var child))
-				{
-					var field = table.CreateField(link.ForeignKey);
-					var parameter = Expression.Parameter(field, child);
-					var condition = Expression.Equal(field, parameter);
+				statement.Parameters.Add(parameter);
 
-					statement.Parameters.Add(parameter);
-
-					if(where is ConditionExpression conditions)
-						conditions.Add(condition);
-					else
-						where = condition;
-				}
+				if(where is ConditionExpression conditions)
+					conditions.Add(condition);
+				else
+					where = condition;
 			}
-
-			statement.Where = ConditionExpression.And(statement.Where, where);
 		}
+
+		statement.Where = ConditionExpression.And(statement.Where, where);
 
 		foreach(var child in member.Children)
 		{
 			if(container is IModel model && !model.HasChanges(child.Name))
 				continue;
 
-			await this.BuildSchemaAsync(context, statement, table, container, child, cancellation).ConfigureAwait(false);
+			await this.BuildSchemaAsync(context, statement, join, container, child, cancellation).ConfigureAwait(false);
 		}
 	}
 
-	private async ValueTask BuildComplexStandaloneAsync(DataUpdateContext context, UpdateStatement statement, object data, SchemaMember member, CancellationToken cancellation)
+	private async ValueTask BuildComplexStandaloneAsync(DataUpdateContext context, UpdateStatement statement, ISource origin, object data, SchemaMember member, CancellationToken cancellation)
 	{
 		if(!member.HasChildren)
 			return;
 
 		var complex = (IDataEntityComplexProperty)member.Token.Property;
+
+		//独立从语句只能使用直接关联的键，不能将目标字段写入中间表。
+		if(complex.ForeignProperty is IDataEntityComplexProperty)
+			throw new DataException(string.Format(Properties.Resources.UpdateStatement_IndirectNavigationUnsupported_Message, member.FullPath));
+
 		statement.Returning ??= new();
 		var slave = new UpdateStatement(complex.Foreign, member);
 		statement.Slaves.Add(slave);
@@ -259,7 +271,7 @@ public class UpdateStatementBuilder : IStatementBuilder<DataUpdateContext>
 
 		foreach(var link in complex.Links)
 		{
-			ISource source = statement.Table;
+			var source = origin;
 
 			foreach(var anchor in link.GetAnchors())
 			{
@@ -283,15 +295,10 @@ public class UpdateStatementBuilder : IStatementBuilder<DataUpdateContext>
 		}
 	}
 
-	private static TableIdentifier Join(Aliaser aliaser, UpdateStatement statement, SchemaMember schema)
+	private static JoinClause Join(Aliaser aliaser, UpdateStatement statement, ISource source, SchemaMember schema)
 	{
 		if(schema == null || schema.Token.Property.IsSimplex)
 			return null;
-
-		//获取关联的源
-		ISource source = schema.Parent == null ?
-						 statement.Table :
-						 statement.From[schema.Path];
 
 		//第一步：处理模式成员所在的继承实体的关联
 		if(schema.Ancestors != null)
@@ -303,12 +310,7 @@ public class UpdateStatementBuilder : IStatementBuilder<DataUpdateContext>
 		}
 
 		//第二步：处理模式成员（导航属性）的关联
-		var join = statement.Join(aliaser, source, schema);
-		var target = (TableIdentifier)join.Target;
-		statement.Tables.Add(target);
-
-		//返回关联的目标表
-		return target;
+		return statement.Join(aliaser, source, schema);
 	}
 
 	private static async ValueTask<IExpression> WhereAsync(DataUpdateContext context, UpdateStatement statement, CancellationToken cancellation)

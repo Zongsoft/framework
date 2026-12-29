@@ -19,6 +19,7 @@ using System.Data;
 using System.Reflection;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 
 using Zongsoft.Data.Metadata;
 
@@ -33,6 +34,7 @@ public class ModelPopulatorProvider : IDataPopulatorProvider
 	#region 静态变量
 	private static readonly ModelPopulator<object> _value = new(null);
 	private static readonly ConcurrentDictionary<PopulatorKey, IDataPopulator> _populators = new();
+	private static readonly ConditionalWeakTable<IDataEntity, ConcurrentDictionary<PopulatorKey, IDataPopulator>> _entities = new();
 	private static readonly MethodInfo _CreatePopulatorMethod_ = typeof(ModelPopulatorProvider).GetMethod(
 		nameof(CreatePopulator),
 		1,
@@ -64,7 +66,8 @@ public class ModelPopulatorProvider : IDataPopulatorProvider
 
 		var key = new PopulatorKey(driver, type, record, entity);
 
-		return _populators.GetOrAdd(key, (key, record) =>
+		var populators = entity == null ? _populators : _entities.GetOrCreateValue(entity);
+		return populators.GetOrAdd(key, (key, record) =>
 		{
 			var method = _CreatePopulatorMethod_.MakeGenericMethod(key.ModelType);
 			var invoker = method.CreateDelegate(typeof(Func<,,,>)
@@ -146,7 +149,7 @@ public class ModelPopulatorProvider : IDataPopulatorProvider
 			if(property.IsSimplex)
 				throw new DataException(string.Format(Properties.Resources.ModelPopulator_PropertyNotComplex_Message, member.Name, populator.Entity));
 
-			result = (IDataPopulator)Activator.CreateInstance(typeof(ModelPopulator<>).MakeGenericType(member.Type), [((IDataEntityComplexProperty)property).Foreign]);
+			result = (IDataPopulator)Activator.CreateInstance(typeof(ModelPopulator<>).MakeGenericType(member.Type), [((IDataEntityComplexProperty)property).GetTarget()]);
 		}
 
 		if(!children.IsEmpty)
@@ -192,7 +195,7 @@ public class ModelPopulatorProvider : IDataPopulatorProvider
 		public bool Equals(PopulatorKey other) =>
 			this.Driver == other.Driver &&
 			this.ModelType == other.ModelType &&
-			object.Equals(this.Entity, other.Entity) &&
+			ReferenceEquals(this.Entity, other.Entity) &&
 			this.Record == other.Record &&
 			System.Linq.Enumerable.SequenceEqual(this.Fields, other.Fields);
 

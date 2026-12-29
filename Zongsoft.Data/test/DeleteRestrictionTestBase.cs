@@ -23,9 +23,9 @@ public abstract class DeleteRestrictionTestBase(DataAccess accessor, bool enable
 		_mapping = MetadataFile.Load(reader);
 
 		foreach(var entity in _mapping.Entities)
-			Mapping.Entities.Add(entity);
+			accessor.Mapping.Entities.Add(entity);
 
-		Mapping.Commands.Add(_command).Script(driver, "");
+		accessor.Mapping.Commands.Add(_command).Script(driver, "");
 		await this.ExecuteAsync("""
 			CREATE TABLE "DeleteRestriction_Root"("Tenant" INTEGER NOT NULL, "Key" INTEGER NOT NULL, "Kind" INTEGER, PRIMARY KEY("Tenant", "Key"));
 			CREATE TABLE "DeleteRestriction_Child"("Tenant" INTEGER NOT NULL, "ChildKey" INTEGER NOT NULL, "ParentKey" INTEGER, "Kind" INTEGER, PRIMARY KEY("Tenant", "ChildKey"));
@@ -49,8 +49,8 @@ public abstract class DeleteRestrictionTestBase(DataAccess accessor, bool enable
 		finally
 		{
 			foreach(var entity in _mapping.Entities)
-				Mapping.Entities.Remove(entity.QualifiedName);
-			Mapping.Commands.Remove(_command);
+				accessor.Mapping.Entities.Remove(entity.QualifiedName);
+			accessor.Mapping.Commands.Remove(_command);
 		}
 	}
 
@@ -117,16 +117,21 @@ public abstract class DeleteRestrictionTestBase(DataAccess accessor, bool enable
 		Assert.Equal(1, await accessor.DeleteAsync("Restriction.Root", Key(1)));
 	}
 
-	[Fact]
-	public async Task RestrictionResolvesMultipleNavigationAnchors()
+	[Theory]
+	[InlineData("Child.Root")]
+	[InlineData("ViaChild")]
+	public async Task RestrictionResolvesMultipleNavigationAnchors(string path)
 	{
-		var property = (DataEntityComplexProperty)_mapping.Entities["Restriction.Reference"].Properties["Root"];
-		property.Links = [new(property, "TenantId", "Child.Root.TenantId"), new(property, "Id", "Child.Root.Id")];
+		var entity = _mapping.Entities["Restriction.Reference"];
+		var property = (DataEntityComplexProperty)entity.Properties["Root"];
+		var navigation = entity.Properties.Complex("ViaChild", "Child:Root");
+		navigation.Links = [new(navigation, "TenantId"), new(navigation, "Id", "ChildId")];
+		property.Links = [new(property, "TenantId", $"{path}.TenantId"), new(property, "Id", $"{path}.Id")];
 		await this.ExecuteAsync("INSERT INTO \"DeleteRestriction_Reference\" VALUES(1,50,NULL,10,1);");
 		var exception = await Assert.ThrowsAsync<DataConstraintException>(async () =>
 			await accessor.DeleteAsync("Restriction.Root", Key(1)));
 		Assert.Equal("Restriction.Reference.Root", exception.Name);
-		Assert.Equal(new[] { "Child.Root.TenantId", "Child.Root.Id" }, exception.Foreigner.Fields);
+		Assert.Equal(new[] { $"{path}.TenantId", $"{path}.Id" }, exception.Foreigner.Fields);
 		Assert.True(await this.ExistsAsync("Root", 1));
 		Assert.Equal(1, await accessor.DeleteAsync("Restriction.Root", Key(2)));
 	}
@@ -139,9 +144,20 @@ public abstract class DeleteRestrictionTestBase(DataAccess accessor, bool enable
 		Assert.Equal(1, await accessor.DeleteAsync("Restriction.Root", Key(1, 2)));
 	}
 
-	[Fact]
-	public async Task CascadeRespectsRelationshipConstraints()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task CascadeRespectsRelationshipConstraints(bool self)
 	{
+		if(self)
+		{
+			var root = _mapping.Entities["Restriction.Root"];
+			var navigation = root.Properties.Complex("Self", "Root");
+			navigation.Links = [new(navigation, "TenantId"), new(navigation, "Id")];
+			var children = (DataEntityComplexProperty)root.Properties["FilteredChildren"];
+			children.Links = [new(children, "TenantId", "Self.TenantId"), new(children, "ParentId", "Self.Self.Id")];
+		}
+
 		Assert.Equal(3, await accessor.DeleteAsync("Restriction.Root", Key(1), "FilteredChildren{Grandchildren}"));
 		Assert.False(await this.ExistsAsync("Child", 10));
 		Assert.False(await this.ExistsAsync("Grandchild", 100));
@@ -175,7 +191,7 @@ public abstract class DeleteRestrictionTestBase(DataAccess accessor, bool enable
 	public async Task MultitablePreparationRejectsInvalidDeletionBeforeMutation(string schema, bool immutable)
 	{
 		await this.ExecuteAsync("INSERT INTO \"DeleteRestriction_Reference\" VALUES(1,50,1,NULL,1);");
-		using var context = new DataDeleteContext(accessor, "Restriction.Root", Key(1), SchemaParser.Instance.Parse("Restriction.Root", schema, null));
+		using var context = new DataDeleteContext(accessor, "Restriction.Root", Key(1), new SchemaParser(accessor.Mapping).Parse("Restriction.Root", schema, null));
 		await using var session = context.Session;
 		var features = context.Source.Features;
 		var original = features.Get<IMultitableFeature>();
@@ -217,7 +233,7 @@ public abstract class DeleteRestrictionTestBase(DataAccess accessor, bool enable
 	protected async ValueTask ExecuteAsync(string sql)
 	{
 		sql = Regex.Replace(sql, "\"([^\"]+)\"", match => dialect.GetIdentifier(match.Groups[1].Value.Replace("DeleteRestriction_", _prefix)));
-		Mapping.Commands[_command].Script(driver, sql);
+		accessor.Mapping.Commands[_command].Script(driver, sql);
 		await accessor.ExecuteAsync(_command);
 	}
 

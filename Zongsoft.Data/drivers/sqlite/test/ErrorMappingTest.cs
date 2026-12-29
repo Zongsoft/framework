@@ -22,7 +22,7 @@ public class ErrorMappingTest(DatabaseFixture database)
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
 		var name = $"Constraint{Guid.NewGuid():N}";
-		var command = Mapping.Commands.Add(name).Script(SQLiteDriver.NAME, $"""
+		var command = database.Accessor.Mapping.Commands.Add(name).Script(SQLiteDriver.NAME, $"""
 			CREATE TABLE {name} (Id INTEGER PRIMARY KEY, Value INTEGER UNIQUE, Parent INTEGER REFERENCES {name}(Id) {(deferred ? "DEFERRABLE INITIALLY DEFERRED" : "")});
 			INSERT INTO {name} VALUES (1,1,NULL);
 			INSERT INTO {name} VALUES ({values}){(returning ? " RETURNING Id" : "")};
@@ -52,7 +52,7 @@ public class ErrorMappingTest(DatabaseFixture database)
 		}
 		finally
 		{
-			Mapping.Commands.Remove(command.QualifiedName);
+			database.Accessor.Mapping.Commands.Remove(command.QualifiedName);
 		}
 	}
 

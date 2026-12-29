@@ -4,9 +4,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 
-using Zongsoft.Data;
-using Zongsoft.Data.Metadata;
-
 namespace Zongsoft.Messaging.Storages.Data.Tests;
 
 [Collection(DatabaseMessageStorageCollection.Name)]
@@ -283,14 +280,14 @@ public sealed class DataMessageStorageTest(SQLiteDatabaseFixture fixture)
 
 		foreach(var commandName in commands)
 		{
-			var command = Mapping.Commands[$"Messaging.Storages.{commandName}"];
+			var command = _fixture.Accessor.Mapping.Commands[$"Messaging.Storages.{commandName}"];
 			Assert.Equal("Messaging.Storages", command.Namespace);
 
 			foreach(var driver in drivers)
 				Assert.False(string.IsNullOrWhiteSpace(command.Scriptor.GetScript(driver)));
 		}
 
-		var set = Mapping.Commands["Messaging.Storages.Set"];
+		var set = _fixture.Accessor.Mapping.Commands["Messaging.Storages.Set"];
 		Assert.Equal(System.Data.DbType.DateTime, set.Parameters["Timestamp"].Type.DbType);
 		Assert.Equal(System.Data.DbType.DateTime, set.Parameters["Expiration"].Type.DbType);
 

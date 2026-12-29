@@ -29,13 +29,13 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 			{
 				Assert.Throws<InvalidOperationException>(() => Register(second));
 				Assert.Equal(expected, await database.Accessor.ExecuteScalarAsync(command.QualifiedName, TestContext.Current.CancellationToken));
-				Mapping.Commands.Remove(command.QualifiedName);
+				database.Accessor.Mapping.Commands.Remove(command.QualifiedName);
 				command = Register(second);
 				Assert.Equal(other, await database.Accessor.ExecuteScalarAsync(command.QualifiedName, TestContext.Current.CancellationToken));
 			}
-			finally { Mapping.Commands.Remove(command.QualifiedName); }
+			finally { database.Accessor.Mapping.Commands.Remove(command.QualifiedName); }
 
-			IDataCommand Register(object value) => Mapping.Commands.Script(DuckDBDriver.NAME, sql, new DataCommandParameter("value", type, value));
+			IDataCommand Register(object value) => database.Accessor.Mapping.Commands.Script(DuckDBDriver.NAME, sql, new DataCommandParameter("value", type, value));
 		}
 	}
 
@@ -56,7 +56,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 			await using var root = new Transaction();
 			var condition = Assert.IsAssignableFrom<Zongsoft.Common.IPredication>(Assert.Single(Transaction.Features.GetFeatures()));
 			await using var session = new Common.DataSession(source, root.Context);
-			await InvalidateAsync(session, name, cancellation);
+			await this.InvalidateAsync(session, name, cancellation);
 
 			var failure = await Assert.ThrowsAsync<DuckDBException>(() => root.CommitAsync(cancellation));
 			Assert.Equal(DuckDBErrorType.Transaction, failure.ErrorType);
@@ -131,7 +131,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 		await this.CheckBatchAsync(table => $"INSERT INTO {table} VALUES (42)", 0, async (name, _, cancellation) =>
 		{
 			await using var session = new Common.DataSession(new Common.DataSource(database.ConnectionSettings));
-			await InvalidateAsync(session, name, cancellation);
+			await this.InvalidateAsync(session, name, cancellation);
 
 			var error = await Assert.ThrowsAsync<DuckDBException>(() => session.CommitAsync(cancellation).AsTask());
 			Assert.Equal(Transactions.TransactionStatus.Aborted, session.Completion.Status);
@@ -217,7 +217,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 			INSERT INTO {table} VALUES (2);
 			""", 0, async (name, check, _) =>
 		{
-			var statement = new Common.Expressions.ExecutionStatement(Mapping.Commands[name]);
+			var statement = new Common.Expressions.ExecutionStatement(database.Accessor.Mapping.Commands[name]);
 			await using var command = DuckDBDriver.Instance.CreateCommand(null, statement);
 			command.Connection = check.Connection;
 			var cancellation = new CancellationToken(true);
@@ -232,7 +232,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
 		var cancellation = TestContext.Current.CancellationToken;
 		const string SCRIPT = "SELECT 42; SELECT error('Unexpected statement');";
-		var command = Mapping.Commands.Add($"Read{Guid.NewGuid():N}", DataCommandMutability.None)
+		var command = database.Accessor.Mapping.Commands.Add($"Read{Guid.NewGuid():N}", DataCommandMutability.None)
 			.Script(DuckDBDriver.NAME, SCRIPT);
 
 		try
@@ -244,16 +244,16 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 			raw.Connection = connection;
 			Assert.Equal(42, await raw.ExecuteScalarAsync(cancellation));
 		}
-		finally { Mapping.Commands.Remove(command.QualifiedName); }
+		finally { database.Accessor.Mapping.Commands.Remove(command.QualifiedName); }
 	}
 
-	private static async Task InvalidateAsync(Common.DataSession session, string name, CancellationToken cancellation)
+	private async Task InvalidateAsync(Common.DataSession session, string name, CancellationToken cancellation)
 	{
 		await using var lease = await session.AcquireLeaseAsync(cancellation: cancellation);
 		await using var command = lease.Connection.CreateCommand();
 		Assert.IsType<DuckDBTransaction>(lease.Transaction);
 		Assert.Same(lease.Transaction, command.Transaction);
-		command.CommandText = Mapping.Commands[name].Scriptor.GetScript(DuckDBDriver.NAME);
+		command.CommandText = database.Accessor.Mapping.Commands[name].Scriptor.GetScript(DuckDBDriver.NAME);
 		await command.ExecuteNonQueryAsync(cancellation);
 		var error = await Assert.ThrowsAsync<DuckDBException>(() => command.ExecuteNonQueryAsync(cancellation));
 		Assert.Equal(DuckDBErrorType.Constraint, error.ErrorType);
@@ -284,14 +284,14 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 
 		try
 		{
-			var batch = Mapping.Commands.Add(table, DataCommandMutability.Insert).Script(DuckDBDriver.NAME, script(table));
+			var batch = database.Accessor.Mapping.Commands.Add(table, DataCommandMutability.Insert).Script(DuckDBDriver.NAME, script(table));
 			check.CommandText = $"SELECT COUNT(*) FROM {table}";
 			await execute(batch.QualifiedName, check, cancellation);
 			Assert.Equal(expectedCount, await check.ExecuteScalarAsync(cancellation));
 		}
 		finally
 		{
-			Mapping.Commands.Remove(table);
+			database.Accessor.Mapping.Commands.Remove(table);
 			check.CommandText = $"DROP TABLE {table}";
 			await check.ExecuteNonQueryAsync();
 		}

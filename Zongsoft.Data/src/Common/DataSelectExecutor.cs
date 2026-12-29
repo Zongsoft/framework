@@ -232,6 +232,17 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 
 		private async ValueTask<LazyIterator> OpenAsync(CancellationToken cancellation)
 		{
+			var paged = _paging != null && _paging.IsPaged();
+			var separate = paged && _statement.Paging?.IsLimited() == true;
+
+			if(separate)
+			{
+				var count = _statement.CreateCount();
+				await using var total = _context.Session.Build(_context, count);
+				StatementSlotter.Evaluate(_context, count, total);
+				_paging.Total = Convert.ToInt64(await total.ExecuteScalarAsync(cancellation).ConfigureAwait(false));
+			}
+
 			var command = _context.Session.Build(_context, _statement);
 			DbDataReader reader = null;
 
@@ -246,17 +257,20 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 				}
 
 				reader = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
-				if(_paging != null && _paging.IsPaged())
+				if(paged)
 				{
-					using(var scope = new DataSession.Reading(reader))
+					if(!separate)
 					{
+						using var scope = new DataSession.Reading(reader);
+
 						if(await scope.ReadAsync(cancellation).ConfigureAwait(false))
 							_paging.Total = Convert.ToInt64(reader.GetValue(0));
 
-						await scope.NextResultAsync(cancellation).ConfigureAwait(false);
+						if(!await scope.NextResultAsync(cancellation).ConfigureAwait(false))
+							throw new DataException(Properties.Resources.Paging_MissingResult_Message);
 					}
 
-					// 回调可以发起下一条命令并触发缓冲，但不能等待本次枚举终结。
+					//回调可以发起下一条命令并触发缓冲，但不能等待本次枚举终结
 					if(this.Paginated is { } handlers)
 					{
 						using var guard = DataSession.GuardReader(reader);
@@ -300,11 +314,7 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 				if(!string.IsNullOrEmpty(statement.Alias))
 				{
 					var complex = (IDataEntityComplexProperty)context.Entity.Find(statement.Alias);
-
-					if(complex.ForeignProperty == null || complex.ForeignProperty.IsSimplex)
-						entity = complex.Foreign;
-					else
-						entity = ((IDataEntityComplexProperty)complex.ForeignProperty).Foreign;
+					entity = complex.GetTarget();
 				}
 
 				_context = context;
@@ -323,10 +333,9 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 
 			#region 公共成员
 			public T Current => _current;
-
 			public ValueTask<bool> MoveNextAsync() => this.ReadAsync(null);
 
-			// 只在读取并填充当前行时持有读取保护，从属查询和调用方可以触发按需缓冲。
+			//只在读取并填充当前行时持有读取保护，从属查询和调用方可以触发按需缓冲
 			[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder<>))]
 			public async ValueTask<bool> ReadAsync(List<T> items)
 			{
@@ -383,7 +392,7 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 					if(container == null)
 						continue;
 
-					// 每行只复制关联值，列序号和成员类型在打开读取器时解析一次。
+					//每行只复制关联值，列序号和成员类型在打开读取器时解析一次
 					var results = (ILazyCollection)CreateResults(slave.ElementType, _context, slave.Statement, _skip + 1, null, slave.GetParameters(_reader));
 					object value = results;
 
@@ -418,7 +427,6 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 
 			#region 处置方法
 			public ValueTask DisposeAsync() => this.DisposeAsync(null);
-
 			private ValueTask DisposeAsync(Exception cause)
 			{
 				var reader = Interlocked.Exchange(ref _reader, null);

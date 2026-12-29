@@ -34,7 +34,7 @@ public sealed class TemporalIntegrationTest(DatabaseFixture database)
 			dateField.Hint = timeField.Hint = "tag";
 
 		entity.SetKey(nameof(Sample.Id));
-		Mapping.Entities.Add(entity);
+		database.Accessor.Mapping.Entities.Add(entity);
 
 		try
 		{
@@ -99,7 +99,7 @@ public sealed class TemporalIntegrationTest(DatabaseFixture database)
 		}
 		finally
 		{
-			Mapping.Entities.Remove(entity.QualifiedName);
+			database.Accessor.Mapping.Entities.Remove(entity.QualifiedName);
 		}
 	}
 
@@ -117,7 +117,7 @@ public sealed class TemporalIntegrationTest(DatabaseFixture database)
 		entity.Properties.Simplex(nameof(Observation.Timestamp), DataType.DateTime, false).Hint = "timestamp";
 		entity.Properties.Simplex(nameof(Observation.Value), DataType.Int64, true);
 		entity.SetKey(nameof(Observation.Timestamp));
-		Mapping.Entities.Add(entity);
+		database.Accessor.Mapping.Entities.Add(entity);
 
 		try
 		{
@@ -147,7 +147,7 @@ public sealed class TemporalIntegrationTest(DatabaseFixture database)
 		}
 		finally
 		{
-			Mapping.Entities.Remove(entity.QualifiedName);
+			database.Accessor.Mapping.Entities.Remove(entity.QualifiedName);
 		}
 
 		async Task<int> WriteAsync(object timestamp, long? value)

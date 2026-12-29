@@ -35,7 +35,7 @@ public sealed class DataServiceUpdateConditionTest
 		entity.Properties.Simplex(nameof(UpdateModel.Id), DataType.Int32, false);
 		entity.Properties.Simplex(nameof(UpdateModel.Name), DataType.String, true);
 		entity.SetKey(nameof(UpdateModel.Id));
-		Mapping.Entities.Add(entity);
+		Mapping.Default.Entities.Add(entity);
 
 		try
 		{
@@ -102,7 +102,7 @@ public sealed class DataServiceUpdateConditionTest
 		}
 		finally
 		{
-			Mapping.Entities.Remove(entityName);
+			Mapping.Default.Entities.Remove(entityName);
 		}
 	}
 
@@ -118,7 +118,7 @@ public sealed class DataServiceUpdateConditionTest
 		entity.Properties.Simplex(nameof(UpdateModel.Id), DataType.Int32, false);
 		entity.Properties.Simplex(nameof(UpdateModel.Name), DataType.String, true);
 		entity.SetKey(nameof(UpdateModel.Id));
-		Mapping.Entities.Add(entity);
+		Mapping.Default.Entities.Add(entity);
 
 		try
 		{
@@ -150,7 +150,7 @@ public sealed class DataServiceUpdateConditionTest
 		}
 		finally
 		{
-			Mapping.Entities.Remove(entityName);
+			Mapping.Default.Entities.Remove(entityName);
 		}
 	}
 

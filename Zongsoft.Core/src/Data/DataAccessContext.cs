@@ -139,6 +139,31 @@ public abstract class DataAggregateContextBase : DataAccessContextBase<IDataAggr
 
 	public T? GetValue<T>() where T : struct, IEquatable<T>
 	{
+		if(this.Result is System.Numerics.BigInteger integer && !typeof(T).IsEnum)
+		{
+			//部分驱动以任意精度整数返回 SUM，按请求的数值类型直接转换。
+			object number = Type.GetTypeCode(typeof(T)) switch
+			{
+				TypeCode.Byte => byte.CreateChecked(integer),
+				TypeCode.SByte => sbyte.CreateChecked(integer),
+				TypeCode.Int16 => short.CreateChecked(integer),
+				TypeCode.UInt16 => ushort.CreateChecked(integer),
+				TypeCode.Int32 => int.CreateChecked(integer),
+				TypeCode.UInt32 => uint.CreateChecked(integer),
+				TypeCode.Int64 => long.CreateChecked(integer),
+				TypeCode.UInt64 => ulong.CreateChecked(integer),
+				TypeCode.Single => float.CreateChecked(integer),
+				TypeCode.Double => double.CreateChecked(integer),
+				TypeCode.Decimal => decimal.CreateChecked(integer),
+				_ when typeof(T) == typeof(Int128) => Int128.CreateChecked(integer),
+				_ when typeof(T) == typeof(UInt128) => UInt128.CreateChecked(integer),
+				_ => null,
+			};
+
+			if(number != null)
+				return (T)number;
+		}
+
 		return this.Result == null ? null : Zongsoft.Common.Convert.ConvertValue<T>(this.Result);
 	}
 	#endregion
@@ -490,17 +515,17 @@ public abstract class DataUpsertContextBase : DataAccessContextBase<IDataUpsertO
 internal static class DataContextUtility
 {
 	#region 静态方法
-	public static Metadata.IDataEntity GetEntity(this IDataAccess _, string name)
+	public static Metadata.IDataEntity GetEntity(this IDataAccess accessor, string name)
 	{
-		if(Mapping.Entities.TryGetValue(name, out var entity))
+		if(accessor.Mapping.Entities.TryGetValue(name, out var entity))
 			return entity;
 
 		throw new DataException(string.Format(Properties.Resources.DataEntity_NotFound_Message, name));
 	}
 
-	public static Metadata.IDataCommand GetCommand(this IDataAccess _, string name)
+	public static Metadata.IDataCommand GetCommand(this IDataAccess accessor, string name)
 	{
-		if(Mapping.Commands.TryGetValue(name, out var command))
+		if(accessor.Mapping.Commands.TryGetValue(name, out var command))
 			return command;
 
 		throw new DataException(string.Format(Properties.Resources.DataCommand_NotFound_Message, name));

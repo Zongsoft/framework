@@ -16,6 +16,7 @@
 
 using System;
 using System.Buffers;
+using System.Globalization;
 
 namespace Zongsoft.Expressions.Tokenization;
 
@@ -45,7 +46,15 @@ public class StringTokenizer : ITokenizer
 
 			if(value == '\\')
 			{
-				if(++i == text.Length || !TryEscape(text[i], out _))
+				if(++i < text.Length && text[i] == 'u' && i + 4 < text.Length &&
+				   ushort.TryParse(text.Slice(i + 1, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out _))
+				{
+					i += 4;
+					escapes += 5;
+					continue;
+				}
+
+				if(i == text.Length || !TryEscape(text[i], out _))
 					throw new SyntaxException(Properties.Resources.Template_InvalidEscape_Message);
 
 				escapes++;
@@ -68,7 +77,15 @@ public class StringTokenizer : ITokenizer
 			for(int i = 0; i < text.Length; i++)
 			{
 				if(text[i] == '\\')
-					TryEscape(text[++i], out buffer[position++]);
+				{
+					if(text[++i] == 'u')
+					{
+						buffer[position++] = (char)ushort.Parse(text.Slice(i + 1, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+						i += 4;
+					}
+					else
+						TryEscape(text[i], out buffer[position++]);
+				}
 				else
 					buffer[position++] = text[i];
 			}

@@ -15,8 +15,8 @@ public sealed class DataValidationTest : IDisposable
 	private readonly string _entityName = $"AsyncValidator_{Guid.NewGuid():N}";
 	private readonly IDataAccess _accessor = DispatchProxy.Create<IDataAccess, UnusedAccessor>();
 
-	public DataValidationTest() => Mapping.Entities.Add(new DataEntity(null, _entityName));
-	public void Dispose() => Mapping.Entities.Remove(_entityName);
+	public DataValidationTest() => Mapping.Default.Entities.Add(new DataEntity(null, _entityName));
+	public void Dispose() => Mapping.Default.Entities.Remove(_entityName);
 
 	public static TheoryData<DataAccessMethod, bool> ConditionCases
 	{
@@ -369,7 +369,7 @@ public sealed class DataValidationTest : IDisposable
 
 	public class UnusedAccessor : DispatchProxy
 	{
-		protected override object Invoke(MethodInfo targetMethod, object[] args) => throw new NotSupportedException();
+		protected override object Invoke(MethodInfo targetMethod, object[] args) => targetMethod.Name == "get_Mapping" ? Mapping.Default : throw new NotSupportedException();
 	}
 
 	private sealed class ExistsContext(IDataAccess accessor, string name, ICondition criteria) : DataExistContextBase(accessor, name, criteria)

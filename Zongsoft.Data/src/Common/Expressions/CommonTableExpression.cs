@@ -33,7 +33,7 @@ public class CommonTableExpression : Expression, ISource
 	}
 
 	public string Name { get; }
-	string ISource.Alias => null;
+	string ISource.Alias => (this.Statement as ISource)?.Alias;
 	public bool Recursive { get; }
 	public ICollection<string> Columns { get; }
 	public Statement Statement { get; set; }

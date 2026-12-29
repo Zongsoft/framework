@@ -51,6 +51,7 @@ partial class TDengineDriver
 			}
 		}
 
+		public bool IsQuery { get; set; }
 		public override int CommandTimeout { get; set; }
 		public override bool DesignTimeVisible { get; set; }
 		public override UpdateRowSource UpdatedRowSource { get; set; }
@@ -133,12 +134,20 @@ partial class TDengineDriver
 				_prepared = true;
 			}
 
+			var insert = _statement.IsInsert();
 			var table = string.Empty;
 			var tags = new List<object>();
 			var data = new List<object>();
 
 			foreach(DbParameter parameter in _parameters)
 			{
+				//查询中的标签字段和普通字段均按占位符次序传值。
+				if(this.IsQuery && !insert)
+				{
+					data.Add(TDengineUtility.Convert(parameter.Value));
+					continue;
+				}
+
 				switch(string.IsNullOrEmpty(parameter.ParameterName) ? '\0' : parameter.ParameterName[0])
 				{
 					case '$':
@@ -158,7 +167,7 @@ partial class TDengineDriver
 				}
 			}
 
-			if(_statement.IsInsert())
+			if(insert)
 			{
 				if(!string.IsNullOrEmpty(table))
 					await _statement.SetTableNameAsync(table, cancellation).ConfigureAwait(false);

@@ -852,6 +852,21 @@
   <data name="Criteria.InvalidType.Message" xml:space="preserve">
 		<value>“{0}”不是有效的条件类型。</value>
 	</data>
+  <data name="ConditionExpression.Syntax.Message" xml:space="preserve">
+		<value>条件表达式在位置 {0} 处无效（{1}）。</value>
+	</data>
+  <data name="ConditionExpression.Parameter.Message" xml:space="preserve">
+		<value>位置 {1} 处的参数“{0}”缺失或无效，应为 {2}。</value>
+	</data>
+  <data name="ConditionExpression.Invalid.Message" xml:space="preserve">
+		<value>条件值不适用于“{0}”操作符。</value>
+	</data>
+  <data name="ConditionExpression.Unsupported.Message" xml:space="preserve">
+		<value>无法将“{0}”表示为条件表达式。</value>
+	</data>
+  <data name="ConditionExpression.Json.Message" xml:space="preserve">
+		<value>应提供与“{0}”相符的已绑定条件表达式。</value>
+	</data>
   <data name="Criteria.UndefinedCondition.Message" xml:space="preserve">
 		<value>“{1}”类型中未定义“{0}”条件。</value>
 	</data>
@@ -870,6 +885,24 @@
   <data name="DataCommand.NotFound.Message" xml:space="preserve">
 		<value>找不到数据命令映射“{0}”。</value>
 	</data>
+  <data name="Mapping.MissingDefault.Message" xml:space="preserve">
+		<value>映射提供程序未提供默认映射。</value>
+  </data>
+  <data name="Mapping.OwnerReadOnly.Message" xml:space="preserve">
+		<value>不能将该定义登记到另一套映射中。</value>
+  </data>
+  <data name="Mapping.Unbound.Message" xml:space="preserve">
+		<value>解析关联前须先将实体登记到映射。</value>
+  </data>
+  <data name="Mapping.CircularReference.Message" xml:space="preserve">
+		<value>检测到循环映射依赖。</value>
+  </data>
+  <data name="Mapping.LoadFailed.Message" xml:space="preserve">
+		<value>加载器“{0}”从来源“{1}”装配映射“{2}”失败。</value>
+  </data>
+  <data name="Mapping.InvalidReference.Message" xml:space="preserve">
+		<value>映射“{0}”（来源“{1}”）中实体“{2}”的引用无效（{3}）。</value>
+  </data>
   <data name="DataEntity.Duplicate.Message" xml:space="preserve">
 		<value>集合中已存在数据实体“{0}”。</value>
 	</data>

@@ -17,6 +17,8 @@ The [Zongsoft.Data](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Dat
 
 Its core idea is simple: describe the data shape and entity relationships declaratively, and let the engine generate the SQL. Most application code can query, write, and navigate data without hand-written SQL or SQL-like strings.
 
+The instance mapping APIs on this page target the development versions of `Zongsoft.Data` 8.5.0 and `Zongsoft.Core` 8.10.0. Use matching assemblies in the host and plugins and rebuild code that accesses mappings directly.
+
 Use `Zongsoft.Core` 8.9.0 or later with `Zongsoft.Data` 8.4.0 and matching database drivers. The host must load a Core assembly that provides `IDataExecuteOptions.Strict` and transaction methods returning `Task`. Rebuild applications and plugins that call `CommitAsync` or `RollbackAsync` against that assembly.
 
 Choose the driver for your database from the versions paired with Data 8.4.0. The host and its plugins must load the same Core and Data assemblies. Mixing older assemblies can cause type loading or missing method errors during a bulk write or commit.
@@ -140,6 +142,26 @@ Resolve the module services from the configured host and await their data operat
 Initialize the database, site, users, and identity before using the module. Loading mapping files does not create tables. See the [Discussions usage documentation](../../discussions/README.md) for the module configuration.
 
 <a name="schema"></a>
+## Query conditions
+
+Data 8.5.0 (in development) accepts the `ICondition` returned by binding a [Core condition expression](../Zongsoft.Core/README.md). Examples include `Amount - Refund >= 100M`, `Details EXISTS (Quantity > 0)`, `CAST(Code AS Int32) = 12`, `CAST(#COUNT(Details.*) AS Int32) > 1` and `#SUM(Details.Amount WHERE Canceled = false) >= 100M`. Function and conversion support depends on the driver.
+
+Queries and updates use `!Enabled` for logical NOT and `~Flags` for bitwise complement. For example, `(~Flags & 7) = 3` matches `Flags = 4`. The matching development drivers are MsSql 8.4.0, ClickHouse 3.4.0, Influx 1.4.0 and TDengine 3.4.0. Influx rejects bitwise complement. TDengine requires server version 3.4.5.0 or later for `~` and `^`. TDengine only supports `NOT` on predicates. Compare a Boolean field directly with `false`.
+
+In `WHERE`, `HAVING` and update assignments, `&` and `|` apply logic to Booleans and bitwise operations to integers. The engine uses mapped fields, constants and `CAST` results to determine types. Mixing Booleans and integers raises `DataException`. For example, `Enabled & Approved = false` compares a Boolean result, while `Flags & 7 = 3` checks the three low bits of an integer. Only `+` concatenates strings.
+
+In ordinary filters, an aggregate uses a separate subquery over the current entity or one related entity. Related subqueries apply the association keys and mapping constraints. Specify any restrictions on the aggregate in its own `WHERE`. `#COUNT(*)` counts all rows in the current entity. `#COUNT(* WHERE Enabled = true)` counts only matching rows. `#COUNT(Details.*)` counts related rows for each parent. `#COUNT(Details.* WHERE Canceled = false)` counts only active details. Null field values do not reduce the row count. Row counts ignore `DISTINCT`. Use `#COUNT(DISTINCT Details.ProductId)` to count distinct field values. Group filters require grouping keys. In `HAVING`, `#COUNT(*)` counts rows in the current group. Aggregates with fields are limited to local fields, and no aggregate can have its own filter.
+
+Use `await accessor.CountAsync<Sale>("Details.*", criteria)` to count all detail rows matched by the selected sales. Use `Grouping.Group("StoreId").Count("Details.*")` to count them per store. The default column name is `DetailsCount`. Use `Count("Details.*", "Lines")` to specify an alias. Each match counts even if a detail field is null. No matches yield zero. Counting multiple navigations together preserves the parent row count and amount totals.
+
+Related row counts require a single direct navigation with valid association keys. Required, optional and one-to-many relationships are supported. Query criteria filter parent rows. Association keys and mapping constraints determine which related rows match. An empty parent set yields zero without grouping keys and no groups with grouping keys.
+
+Use `DataAggregate.Sum("Details.Amount")` or `Grouping.Group("StoreId").Average("Details.Price")` for fields on a direct collection navigation. Default column names are `DetailsAmountSum` and `DetailsPriceAverage`. Use `Count("Details.Price")` for non-null prices and `Count("Details.Price", true)` for distinct non-null prices. Averages and distinct values cover the entire business group. SQL Server preserves fractional averages for integer fields. When all values are null or no rows match, counts return zero and sums, averages and extrema return null. A parent filter such as `Details EXISTS (...)` selects parent records. Aggregates still include all their details that satisfy the mapping constraints.
+
+For a paged `SELECT DISTINCT` query, the total counts distinct combinations of all projected columns, including nulls. Using `Count("Details.Price", true)` alone applies distinctness only to the price count.
+
+Statistical functions depend on the database dialect. The SQLite driver does not provide median, standard deviation or variance. MySQL and SQL Server do not provide a simple median aggregate. PostgreSQL and TDengine use native percentile functions for median and reject distinct median values. Unsupported statistical functions throw `NotSupportedException`.
+
 ## The data schema
 
 The data **schema** is a DSL(**D**omain **S**pecific **L**anguage) that describes which fields are queried or written _(**D**elete/**I**nsert/**U**pdate/**U**psert)_. It looks similar to [GraphQL](https://graphql.org/), but it does not need a server-side GraphQL definition. It is used to choose fields, include navigation properties, and control cascade scopes.
@@ -303,7 +325,25 @@ A data mapping file is an XML file with the `.mapping` extension. It defines the
 
 The [Zongsoft.Data.xsd](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Data/Zongsoft.Data.xsd) XML Schema file provides IntelliSense and validation for hand-written mapping files.
 
-The mapping file root is `schema`, and each `container` represents one metadata namespace. Most business modules have one container whose `name` matches the module name.
+The root attribute `schema.name` selects the mapping. A missing or blank name selects the default mapping. The `container.name` attribute specifies the entity and command namespace. In the `Retail.Orders` mapping, the `Order` entity in container `Shop` is named `Shop.Order`. Mapping names are trimmed and matched in full, ignoring case.
+
+Data services request an accessor by module name. The accessor uses the explicit `DataAccessOptions.Mapping` instance first, then a mapping with the accessor name. Only a missing name selects the collection’s default mapping. Entities, commands, base entities and navigation targets must all belong to the selected mapping. Parse schemas with `accessor.Schema` and reuse a parsed schema only with the same root entity.
+
+Plugin hosts collect registered `Mapping.Loader` services. Inject `IServiceProvider<Mapping>` for named lookup. Standalone programs can create a collection for their own directory. The first lookup loads all sources. A failed load can be retried. After a successful load, each name returns the same instance. Create a new collection to reread files.
+
+Create separate entity properties for each mapping. A `port` accepts an entity name, optionally qualified by a namespace, or `Entity:Property`. The property must be declared directly on that entity. Each hop declares its own `port`. A scalar property ends the path.
+
+ A navigation property's `Foreign` identifies its immediate entity. `GetTarget()` follows indirect associations to the final entity. Anchor paths, model properties and dictionary fields resolve subsequent members against that entity. Ordinary queries include its primary key for single-valued navigations. Grouped queries omit automatic key selection. Each constraint must reference a scalar property on the specified principal or foreign entity. An invalid reference prevents the whole collection from loading.
+
+Each anchor in a composite association starts from the same parent entity. For example, `Owner.Id` and `Id` can link to different foreign keys. Anchors cannot depend on one another in a cycle. Single-table updates and updates to related collections cannot write through indirect associations. Multi-table updates and related deletes require each navigation along the path to be writable.
+
+```csharp
+var loaders = new Mapping.LoaderCollection(new MetadataFileLoader(directory));
+var mapping = loaders.GetMapping("Retail.Orders") ?? throw new InvalidOperationException();
+var schema = new SchemaParser(mapping).Parse("Shop.Order", "*", typeof(object));
+```
+
+Here `directory` contains the mapping files. Import `Zongsoft.Data.Metadata.Profiles` for `MetadataFileLoader`. Without an application context, the static `Mapping.Loaders` is empty. Look up local mappings through their own collection.
 
 The following is a partial excerpt of the [Discussions mapping](../../discussions/src/Zongsoft.Discussions.mapping); deploy the original complete file, not this shortened fragment.
 
@@ -370,6 +410,8 @@ Each database connection-settings driver registers its ADO.NET factory under its
 Use `DataAccessProvider.Instance.TryGetAccessor(name, out var accessor)` to require a named source. Matching ignores case and includes members with the `name#` prefix. A missing name returns `false`. Invalid settings raise an exception. `GetAccessor` allows fallback to the default connection. The provider owns shared accessors. Acquire one again after configuration changes. For an independent lifetime, supply a nonempty set of connections and use `await using var accessor = DataAccessProvider.Instance.Create(name, options);`.
 
 An ambient transaction pins a writable source on first access. Subsequent requests must be able to reuse that source and driver. Clearing or copying `TransactionContext.Parameters` cannot reset the session or transfer it to another transaction. A separate accessor or an incompatible request throws `DataException` before execution.
+
+An unnamed accessor uses the default connection group name. A requested module name is preserved even when the connection falls back to the default group. A group containing only `Orders#A` and `Orders#B` matches `Orders`. The `Mode` setting controls read and write routing. Use `TryGetAccessor(name, out var accessor, mapping)` to require a matching group with a specific mapping. Shared accessors are distinguished by logical name and mapping instance.
 
 The connection name is resolved by [DataAccessProviderBase](../Zongsoft.Core/src/Data/DataAccessProviderBase.cs). Discussions requests its module name; configure that name explicitly instead of accidentally falling back to another module's default connection.
 
@@ -812,9 +854,9 @@ For example, the `Tags` field in the `Thread` table is `nvarchar`, but the `Tags
 <a name="usage-execute"></a>
 ### Execute operation
 
-`ExecuteAsync` runs a named `command` defined in a mapping file. Use it for SQL statements, stored procedures, and commands that do not naturally map to one entity operation. The declared `mutability` is the data source selector's basis for read/write routing: `mutability="none"` selects a readable source, while `insert`, `update`, `delete`, and `upsert` select a writable source; the selector does not inspect the SQL script to determine this. A command without an explicit `mutability` is treated as writable _（`Delete|Insert|Update`）_. In code, `Mapping.Commands.Add(name)` defaults to `None`. Specify the appropriate `DataCommandMutability` for writes.
+`ExecuteAsync` runs a named `command` defined in a mapping file. Use it for SQL statements, stored procedures, and commands that do not naturally map to one entity operation. The declared `mutability` is the data source selector's basis for read/write routing: `mutability="none"` selects a readable source, while `insert`, `update`, `delete`, and `upsert` select a writable source; the selector does not inspect the SQL script to determine this. A command without an explicit `mutability` is treated as writable _（`Delete|Insert|Update`）_. In code, `accessor.Mapping.Commands.Add(name)` defaults to `None`. Specify the appropriate `DataCommandMutability` for writes.
 
-`Mapping.Commands.Script(driver, mutability, script)` caches anonymous commands separately for each combination of driver, script and `mutability`. Omitting the flag defaults to read-only. Specify it for writes and use the returned command’s `QualifiedName` when executing it.
+`accessor.Mapping.Commands.Script(driver, mutability, script)` caches anonymous commands separately for each combination of driver, script and `mutability`. Omitting the flag defaults to read-only. Specify it for writes and use the returned command’s `QualifiedName` when executing it.
 
 Omit parameter declarations or pass an empty collection to retrieve a registered command. A nonempty list must match the original count, order, names, types, lengths, directions, aliases and defaults. SQL placeholder spelling must match exactly. With an alias, the alias is case-sensitive and the logical name is case-insensitive. Without an alias, the declared name is the placeholder and must match the original spelling. Execution arguments still match logical names case-insensitively. `DateTime` defaults must match in ticks and `Kind`. `DateTimeOffset` defaults must denote the same instant with the same offset. `Single` and `Double` defaults must match bit for bit. `Decimal` defaults must have the same value, scale and sign. Other defaults use `object.Equals`. If equal objects bind to different database values, supply them as execution parameters. A `null` element in the declaration list raises `ArgumentException`.
 

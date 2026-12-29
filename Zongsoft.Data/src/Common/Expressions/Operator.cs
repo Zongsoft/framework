@@ -45,6 +45,8 @@ public enum Operator
 	Or,
 	/// <summary>位异或(<c>^</c>)</summary>
 	Xor,
+	/// <summary>按位取反(<c>~</c>)</summary>
+	BitwiseNot,
 
 	/// <summary>逻辑非(<c>!</c>)</summary>
 	Not,

@@ -21,9 +21,9 @@ public class SelectTest(DatabaseFixture database)
 		var criteria = Condition.Equal(nameof(Models.GatewayHistory.Timestamp), timestamp);
 
 		Assert.NotNull(accessor);
-		Assert.NotNull(Mapping.Entities);
-		Assert.NotEmpty(Mapping.Entities);
-		Assert.True(Mapping.Entities.Contains("GatewayHistory"));
+		Assert.NotNull(_database.Accessor.Mapping.Entities);
+		Assert.NotEmpty(_database.Accessor.Mapping.Entities);
+		Assert.True(_database.Accessor.Mapping.Entities.Contains("GatewayHistory"));
 
 		try
 		{
@@ -54,9 +54,9 @@ public class SelectTest(DatabaseFixture database)
 		var criteria = Condition.Equal(nameof(Models.GatewayHistory.Timestamp), timestamp);
 
 		Assert.NotNull(accessor);
-		Assert.NotNull(Mapping.Entities);
-		Assert.NotEmpty(Mapping.Entities);
-		Assert.True(Mapping.Entities.Contains("GatewayHistory"));
+		Assert.NotNull(_database.Accessor.Mapping.Entities);
+		Assert.NotEmpty(_database.Accessor.Mapping.Entities);
+		Assert.True(_database.Accessor.Mapping.Entities.Contains("GatewayHistory"));
 
 		try
 		{

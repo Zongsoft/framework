@@ -108,12 +108,12 @@ public abstract class TemporalTestBase(IDataAccess accessor, DataDriverBase driv
 
 		try
 		{
-			Mapping.Entities.Add(entity);
+			accessor.Mapping.Entities.Add(entity);
 			await test(accessor, cancellation);
 		}
 		finally
 		{
-			Mapping.Entities.Remove(entity.QualifiedName);
+			accessor.Mapping.Entities.Remove(entity.QualifiedName);
 
 			command.CommandText = $"DROP TABLE {table}";
 			await command.ExecuteNonQueryAsync(CancellationToken.None);

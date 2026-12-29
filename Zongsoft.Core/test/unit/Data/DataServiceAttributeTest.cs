@@ -68,17 +68,17 @@ public sealed class DataServiceAttributeTest
 		var entity = new DataEntity(null, name);
 		entity.Properties.Add(new DataEntitySimplexProperty("Id", DataType.Int32, false));
 		entity.SetKey("Id");
-		Mapping.Entities.Add(entity);
+		Mapping.Default.Entities.Add(entity);
 
 		try
 		{
-			var service = new ProbeService(name, provider);
+			var service = new ProbeService(name, provider) { DataAccess = new DataAsyncPipelineTest.TestDataAccess() };
 			Assert.Null(service.Attribute);
 			AssertCondition(service.ConvertCondition("23", out var singular), "Id", 23);
 			Assert.True(singular);
 			Assert.Equal([Sorting.Descending("Id")], service.Sortings());
 		}
-		finally { Mapping.Entities.Remove(name); }
+		finally { Mapping.Default.Entities.Remove(name); }
 	}
 
 	[Fact]

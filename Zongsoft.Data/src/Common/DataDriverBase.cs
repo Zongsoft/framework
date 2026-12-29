@@ -70,12 +70,12 @@ public abstract class DataDriverBase : IDataDriver
 			throw new ArgumentNullException(nameof(statement));
 
 		//创建指定语句的数据命令
-		var command = this.CreateCommand(this.Visitor.Visit(statement), CommandType.Text);
+		var command = this.CreateCommand(this.Visitor.Visit(statement, out var parameters), CommandType.Text);
 
 		try
 		{
 			//设置数据命令的参数集
-			foreach(var parameter in statement.Parameters)
+			foreach(var parameter in parameters ?? statement.Parameters)
 			{
 				//通过命令创建一个新的空参数
 				var dbParameter = command.CreateParameter();
@@ -97,8 +97,14 @@ public abstract class DataDriverBase : IDataDriver
 		catch(Exception exception)
 		{
 			// 命令尚未交给会话，也未绑定连接。由同步工厂释放初始化失败的命令。
-			try { command.Dispose(); }
-			catch(Exception cleanup) { throw new AggregateException(exception, cleanup); }
+			try
+			{
+				command.Dispose();
+			}
+			catch(Exception cleanup)
+			{
+				throw new AggregateException(exception, cleanup);
+			}
 
 			throw;
 		}

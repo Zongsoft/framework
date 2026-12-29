@@ -181,6 +181,7 @@ public class DataDeleteContext : DataDeleteContextBase, IDataMutateContext, Comm
 	#region 构造函数
 	public DataDeleteContext(DataAccess dataAccess, string name, ICondition criteria, ISchema schema, IDataDeleteOptions options = null) : base(dataAccess, name, criteria, schema, options)
 	{
+		DataAccessContextUtility.ValidateSchema(schema, this.Entity);
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
 		this.Session = DataSession.GetSession(this);
@@ -206,6 +207,7 @@ public class DataInsertContext : DataInsertContextBase, IDataMutateContext, Comm
 	#region 构造函数
 	public DataInsertContext(DataAccess dataAccess, string name, bool isMultiple, object data, ISchema schema, IDataInsertOptions options = null) : base(dataAccess, name, isMultiple, data, schema, options)
 	{
+		DataAccessContextUtility.ValidateSchema(schema, this.Entity);
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
 		this.Session = DataSession.GetSession(this);
@@ -231,6 +233,7 @@ public class DataUpdateContext : DataUpdateContextBase, IDataMutateContext, Comm
 	#region 构造函数
 	public DataUpdateContext(DataAccess dataAccess, string name, object data, ICondition criteria, ISchema schema, IDataUpdateOptions options = null) : base(dataAccess, name, data, criteria, schema, options)
 	{
+		DataAccessContextUtility.ValidateSchema(schema, this.Entity);
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
 		this.Session = DataSession.GetSession(this);
@@ -256,6 +259,7 @@ public class DataUpsertContext : DataUpsertContextBase, IDataMutateContext, Comm
 	#region 构造函数
 	public DataUpsertContext(DataAccess dataAccess, string name, bool isMultiple, object data, ISchema schema, IDataUpsertOptions options = null) : base(dataAccess, name, isMultiple, data, schema, options)
 	{
+		DataAccessContextUtility.ValidateSchema(schema, this.Entity);
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
 		this.Session = DataSession.GetSession(this);
@@ -281,6 +285,7 @@ public class DataSelectContext : DataSelectContextBase, IDataAccessContext, Comm
 	#region 构造函数
 	public DataSelectContext(DataAccess dataAccess, string name, Type entityType, Grouping grouping, ICondition criteria, ISchema schema, Paging paging, Sorting[] sortings, IDataSelectOptions options = null) : base(dataAccess, name, entityType, grouping, criteria, schema, paging, sortings, options)
 	{
+		DataAccessContextUtility.ValidateSchema(schema, this.Entity);
 		this.Aliaser = new Common.Expressions.Aliaser();
 		this.Provider = dataAccess.Provider;
 		this.Session = DataSession.GetSession(this);
@@ -304,6 +309,12 @@ public class DataSelectContext : DataSelectContextBase, IDataAccessContext, Comm
 internal static class DataAccessContextUtility
 {
 	#region 公共方法
+	public static void ValidateSchema(ISchema schema, Metadata.IDataEntity entity)
+	{
+		if(schema != null && (schema is not Schema parsed || !ReferenceEquals(parsed.Entity, entity)))
+			throw new ArgumentException(null, nameof(schema));
+	}
+
 	public static TFeature GetFeature<TFeature>(IDataAccessContext context)
 	{
 		if(typeof(TFeature).IsAssignableTo(typeof(IDataRecordGetter)))

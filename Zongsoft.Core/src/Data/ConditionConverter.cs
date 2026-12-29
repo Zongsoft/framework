@@ -15,7 +15,6 @@
  */
 
 using System;
-using System.Linq;
 using System.Collections;
 using System.Collections.Generic;
 
@@ -66,10 +65,13 @@ public class ConditionConverter : IConditionConverter
 		//如果当前属性类型是模型接口(条件)，则进行嵌套转换
 		if(typeof(IModel).IsAssignableFrom(context.Type))
 		{
-			if(context.Operator == ConditionOperator.Exists || context.Operator == ConditionOperator.NotExists)
-				return new Condition(context.GetFullName(), Criteria.Transform((IModel)context.Value), context.Operator.Value);
-			else
-				return Criteria.Transform((IModel)context.Value, context.GetFullName());
+			if(context.Operator is ConditionOperator.Exists or ConditionOperator.NotExists)
+			{
+				var filter = Criteria.Transform((IModel)context.Value);
+				return filter == null ? null : new Condition(context.GetFullName(), filter, context.Operator.Value);
+			}
+
+			return Criteria.Transform((IModel)context.Value, context.GetFullName());
 		}
 
 		//判断当前属性是否可以忽略
@@ -92,16 +94,28 @@ public class ConditionConverter : IConditionConverter
 				optor = ConditionOperator.In;
 		}
 
+		var value = context.Value;
+
+		if(value is null or DBNull && !Condition.Utility.AcceptsNull(optor.Value))
+			throw new DataArgumentException(context.GetFullName());
+
+		if(optor is ConditionOperator.In or ConditionOperator.NotIn)
+		{
+			value = Condition.Utility.Filter(value, context.Behaviors, () => new DataArgumentException(context.GetFullName()), true);
+			if(value == null)
+				return null;
+		}
+
 		//如果当前属性只对应一个条件
 		if(context.Names.Length == 1)
-			return new Condition(context.GetFullName(), this.GetValue(optor, context.Value), optor.Value);
+			return new Condition(context.GetFullName(), this.GetValue(optor, value), optor.Value);
 
 		//当一个属性对应多个条件，则这些条件之间以“或”关系进行组合
 		var conditions = ConditionCollection.Or();
 
 		for(int i = 0; i < context.Names.Length; i++)
 		{
-			conditions.Add(new Condition(context.GetFullName(i), this.GetValue(optor, context.Value), optor.Value));
+			conditions.Add(new Condition(context.GetFullName(i), this.GetValue(optor, value), optor.Value));
 		}
 
 		return conditions;
@@ -129,10 +143,7 @@ public class ConditionConverter : IConditionConverter
 	#region 保护方法
 	protected bool IsIgnorable(ConditionConverterContext context)
 	{
-		if((context.Behaviors & ConditionBehaviors.IgnoreNull) == ConditionBehaviors.IgnoreNull && context.Value == null)
-			return true;
-
-		if((context.Behaviors & ConditionBehaviors.IgnoreEmpty) == ConditionBehaviors.IgnoreEmpty && context.Type == typeof(string) && string.IsNullOrWhiteSpace((string)context.Value))
+		if(Condition.Utility.IsIgnored(context.Value, context.Behaviors))
 			return true;
 
 		if(IsRange(context.Type))
@@ -187,7 +198,10 @@ public class ConditionConverter : IConditionConverter
 		{
 			if(context.Value is string text && !string.IsNullOrEmpty(text))
 			{
-				var values = Common.StringExtension.Slice(text, this.Separators).ToArray();
+				var parts = text.Split(this.Separators, StringSplitOptions.TrimEntries);
+				var values = (string[])Condition.Utility.Filter(parts, context.Behaviors, () => new DataArgumentException(context.GetFullName()), true);
+				if(values == null)
+					return null;
 
 				if(context.Names.Length == 1)
 					return values.Length == 1 ? Condition.Equal(context.GetFullName(), values[0]) : Condition.In(context.GetFullName(), values);

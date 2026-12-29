@@ -42,6 +42,10 @@ public class ExpressionVisitorContext
 	}
 	#endregion
 
+	#region 内部属性
+	internal List<ParameterExpression> PositionalParameters { get; set; }
+	#endregion
+
 	#region 公共属性
 	/// <summary>获取当前访问深度。</summary>
 	public int Depth => _stack.Depth;

@@ -15,6 +15,7 @@
  */
 
 using System;
+using System.Linq;
 using System.Collections.Generic;
 
 using Zongsoft.Data.Metadata;
@@ -78,7 +79,7 @@ public static class TableIdentifierExtension
 			if(property.IsSimplex)
 				break;
 			else
-				(entity, properties) = GetAssociatedProperties((IDataEntityComplexProperty)property, ref ancestors);
+				(entity, properties) = GetAssociatedProperties((IDataEntityComplexProperty)property);
 		}
 
 		//返回查找到的结果
@@ -87,38 +88,17 @@ public static class TableIdentifierExtension
 	#endregion
 
 	#region 私有方法
-	private static (IDataEntity, DataEntityPropertyCollection) GetAssociatedProperties(IDataEntityComplexProperty property, ref ICollection<IDataEntity> ancestors)
+	private static (IDataEntity, DataEntityPropertyCollection) GetAssociatedProperties(IDataEntityComplexProperty property)
 	{
-		var index = property.Port.IndexOf(':');
-		var entityName = index < 0 ? property.Port : property.Port.Substring(0, index);
-		var entity = DataEntityUtility.Locate(property.Entity, entityName) ?? throw new DataException(string.Format(Properties.Resources.DataEntity_RoleTargetNotFound_Message, entityName, property.Entity.Name, property.Name));
+		if(property.ForeignProperty is IDataEntityComplexProperty)
+			property = property.GetAssociations().Last();
 
-		if(index < 0)
-			return (entity, entity.Properties);
+		//单值投影可作为路径终点，不能继续展开。
+		if(property.ForeignProperty != null)
+			return default;
 
-		var parts = property.Port[(index + 1)..].Split('.');
-		var properties = entity.Properties;
-
-		foreach(var part in parts)
-		{
-			if(entity == null || properties == null)
-				return default;
-
-			if(!properties.TryGetValue(part, out var found))
-			{
-				found = FindBaseProperty(entity, part, ref ancestors);
-
-				if(found == null)
-					throw new DataException(string.Format(Properties.Resources.DataEntity_PropertyNotFound_Message, part, entity.Name));
-			}
-
-			if(found.IsSimplex)
-				return default;
-
-			(entity, properties) = GetAssociatedProperties((IDataEntityComplexProperty)found, ref ancestors);
-		}
-
-		return (entity, properties);
+		var entity = property.Foreign;
+		return (entity, entity.Properties);
 	}
 
 	private static IDataEntityProperty FindBaseProperty(IDataEntity entity, string name, ref ICollection<IDataEntity> ancestors)

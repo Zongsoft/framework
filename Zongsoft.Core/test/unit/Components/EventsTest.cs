@@ -1,6 +1,7 @@
 using System;
 using System.Text;
 using System.Threading;
+using System.Reflection;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -12,20 +13,14 @@ using Zongsoft.Collections;
 
 namespace Zongsoft.Components.Tests;
 
-public class EventsTest
+[CollectionDefinition(nameof(EventsTest), DisableParallelization = true)]
+[Collection(nameof(EventsTest))]
+public class EventsTest(EventsFixture fixture) : IClassFixture<EventsFixture>
 {
-	private readonly App _app;
-
-	public EventsTest()
-	{
-		_app = new App(new ServiceProviderFactory());
-		_app.Modules.Add(ModuleA.Current);
-		_app.Modules.Add(ModuleB.Current);
-	}
-
 	[Fact]
 	public void TestGetEvents()
 	{
+		Assert.Same(fixture.Application, ApplicationContext.Current);
 		var descriptors = Events.GetEvents();
 
 		Assert.NotNull(descriptors);
@@ -305,6 +300,33 @@ public class EventsTest
 	private class StatusChangedHandler : HandlerBase<StatusChangedArgument>
 	{
 		protected override ValueTask OnHandleAsync(StatusChangedArgument argument, Parameters parameters, CancellationToken cancellation) => throw new NotImplementedException();
+	}
+}
+
+public sealed class EventsFixture : IAsyncLifetime
+{
+	private readonly IApplicationContext _previous = ApplicationContext.Current;
+
+	public App Application { get; } = new(new ServiceProviderFactory());
+
+	public ValueTask InitializeAsync()
+	{
+		this.Application.Modules.Add(ModuleA.Current);
+		this.Application.Modules.Add(ModuleB.Current);
+		return ValueTask.CompletedTask;
+	}
+
+	public async ValueTask DisposeAsync()
+	{
+		try
+		{
+			await using var services = (IAsyncDisposable)this.Application.Services;
+			await this.Application.DisposeAsync();
+		}
+		finally
+		{
+			typeof(ApplicationContext).GetField("_current", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, _previous);
+		}
 	}
 }
 

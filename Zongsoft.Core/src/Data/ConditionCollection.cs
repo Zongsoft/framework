@@ -20,7 +20,7 @@ using System.Collections.Generic;
 
 namespace Zongsoft.Data;
 
-public class ConditionCollection : System.Collections.ObjectModel.Collection<ICondition>, ICondition, IEquatable<ConditionCollection>
+public class ConditionCollection : System.Collections.ObjectModel.Collection<ICondition>, ICondition, IEquatable<ConditionCollection>, IFormattable
 {
 	#region 成员字段
 	private ConditionCombination _combination;
@@ -355,6 +355,12 @@ public class ConditionCollection : System.Collections.ObjectModel.Collection<ICo
 
 		return HashCode.Combine(this.Combination, code);
 	}
+
+	/// <summary>使用 X 格式生成可解析的条件表达式。</summary>
+	/// <param name="format">格式说明符。</param>
+	/// <returns>格式化后的文本。</returns>
+	public string ToString(string format) => this.ToString(format, null);
+	public string ToString(string format, IFormatProvider provider) => Condition.Formatter.Format(this, format);
 
 	public override string ToString()
 	{

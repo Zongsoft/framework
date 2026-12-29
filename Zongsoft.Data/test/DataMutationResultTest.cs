@@ -328,11 +328,11 @@ public class DataMutationResultTest
 			var sequence = entity.Properties.Simplex(nameof(Row.Value), DataType.Int32, false);
 			sequence.Sequence = DataEntityPropertySequence.Create(sequence, new DataPropertySequence("*"));
 			entity.Properties.Simplex(nameof(Row.Label), DataType.String, true);
-			Mapping.Entities.Add(entity);
+			Mapping.Default.Entities.Add(entity);
 			var source = new DataConnectorTest.DataSourceMocker(this.Driver);
 			source.Features.Set<IReturningFeature>(ReturningFeature.Instance);
 			_access.Provider.Multiplexer = new Multiplexer(source);
-			var schema = SchemaParser.Instance.Parse(entity.Name, "*", typeof(Row));
+			var schema = new SchemaParser(Mapping.Default).Parse(entity.Name, "*", typeof(Row));
 			this.Context = upsert ? new DataUpsertContext(_access, entity.Name, data is IEnumerable, data, schema) :
 				new DataInsertContext(_access, entity.Name, data is IEnumerable, data, schema);
 
@@ -347,7 +347,7 @@ public class DataMutationResultTest
 			await this.Context.Session.DisposeAsync();
 			((IDisposable)this.Context).Dispose();
 			await _access.DisposeAsync();
-			Mapping.Entities.Remove(this.Context.Name);
+			Mapping.Default.Entities.Remove(this.Context.Name);
 		}
 	}
 

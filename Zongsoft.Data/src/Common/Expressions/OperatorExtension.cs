@@ -25,7 +25,7 @@ public static class OperatorExtension
 	/// <returns>返回指定指定运算符的优先级值。</returns>
 	public static byte GetPrecedence(this Operator @operator) => @operator switch
 	{
-		Operator.Not => 22,
+		Operator.Not or Operator.BitwiseNot => 22,
 		Operator.Plus => 22,
 		Operator.Negate => 22,
 
@@ -51,13 +51,14 @@ public static class OperatorExtension
 	{
 		OperandType.Negate => Operator.Negate,
 		OperandType.Not => Operator.Not,
+		OperandType.BitwiseNot => Operator.BitwiseNot,
 		OperandType.Add => Operator.Add,
 		OperandType.Subtract => Operator.Subtract,
 		OperandType.Multiply => Operator.Multiply,
 		OperandType.Divide => Operator.Divide,
 		OperandType.Modulo => Operator.Modulo,
-		OperandType.And => type == typeof(bool) ? Operator.AndAlso : Operator.And,
-		OperandType.Or => type == typeof(bool) ? Operator.OrElse : Operator.Or,
+		OperandType.And => type == typeof(bool) || type == typeof(bool?) ? Operator.AndAlso : Operator.And,
+		OperandType.Or => type == typeof(bool) || type == typeof(bool?) ? Operator.OrElse : Operator.Or,
 		OperandType.Xor => Operator.Xor,
 		_ => throw new InvalidOperationException(string.Format(Properties.Resources.Operator_InvalidOperandConversion_Message, operandType)),
 	};

@@ -19,9 +19,10 @@ using System;
 namespace Zongsoft.Data.Metadata;
 
 /// <summary>表示数据命令的元数据类。</summary>
-public class DataCommandBase<TScriptor> : IDataCommand where TScriptor : IDataCommandScriptor
+public class DataCommandBase<TScriptor> : IDataCommand, Mapping.IMember where TScriptor : IDataCommandScriptor
 {
 	#region 成员字段
+	private Mapping _mapping;
 	private string _alias;
 	#endregion
 
@@ -42,6 +43,9 @@ public class DataCommandBase<TScriptor> : IDataCommand where TScriptor : IDataCo
 	#endregion
 
 	#region 公共属性
+	/// <summary>获取登记此定义的映射。</summary>
+	public Mapping Mapping => _mapping;
+
 	/// <summary>获取所属命名空间。</summary>
 	public string Namespace { get; }
 
@@ -70,6 +74,7 @@ public class DataCommandBase<TScriptor> : IDataCommand where TScriptor : IDataCo
 
 	#region 显式实现
 	IDataCommandScriptor IDataCommand.Scriptor => this.Scriptor;
+	void Mapping.IMember.Bind(Mapping mapping) => Mapping.Bind(ref _mapping, mapping);
 	#endregion
 
 	#region 重写方法

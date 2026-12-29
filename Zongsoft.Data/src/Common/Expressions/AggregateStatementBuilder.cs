@@ -14,7 +14,6 @@
  * Licensed under the MIT License (see LICENSE).
  */
 
-using System;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
@@ -28,15 +27,20 @@ public class AggregateStatementBuilder : IStatementBuilder<DataAggregateContext>
 	public async IAsyncEnumerable<IStatementBase> BuildAsync(DataAggregateContext context, [EnumeratorCancellation] CancellationToken cancellation = default)
 	{
 		var statement = this.CreateStatement(context);
-		var argument = (IExpression)null;
+		var aggregate = context.Aggregate;
+		var navigation = AggregateExpression.GetNavigation(aggregate, context.Entity);
 
-		if(string.IsNullOrWhiteSpace(context.Aggregate.Name) || context.Aggregate.Name == "*")
-			argument = Expression.Literal("*");
+		if(navigation != null)
+		{
+			var join = JoinClause.JoinAggregate(statement, context.Aliaser, navigation, grouped: false);
+			statement.Select.Members.Add(AggregateExpression.Aggregate(aggregate, join, navigation));
+		}
 		else
-			argument = statement.From(context.Aggregate.Name, context.Aliaser, null, out var property).CreateField(property);
-
-		//添加返回的聚合函数成员
-		statement.Select.Members.Add(AggregateExpression.Aggregate(context.Aggregate, argument));
+		{
+			IExpression argument = aggregate.HasWildcard ? Expression.Literal("*") :
+				statement.From(aggregate.Name, context.Aliaser, null, out var property).CreateField(property);
+			statement.Select.Members.Add(AggregateExpression.Aggregate(aggregate, argument));
+		}
 
 		//生成条件子句
 		statement.Where = statement.Where(await context.ValidateAsync(cancellation).ConfigureAwait(false), context.Aliaser);

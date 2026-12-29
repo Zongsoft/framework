@@ -30,4 +30,12 @@ public class ClickHouseAggregateStatementVisitor : AggregateStatementVisitor
 	#region 构造函数
 	private ClickHouseAggregateStatementVisitor() { }
 	#endregion
+
+	#region 重写方法
+	protected override void OnVisit(ExpressionVisitorContext context, AggregateStatement statement)
+	{
+		base.OnVisit(context, statement);
+		ClickHouseSelectStatementVisitor.VisitSettings(context, statement);
+	}
+	#endregion
 }

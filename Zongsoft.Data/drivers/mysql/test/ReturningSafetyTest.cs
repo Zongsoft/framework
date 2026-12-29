@@ -29,7 +29,7 @@ public class ReturningSafetyTest(DatabaseFixture database)
 		mapping.SetKey("Id", "Code");
 		var duplicates = new DataEntity(null, $"Returning{Guid.NewGuid():N}");
 		duplicates.Properties.Simplex("Id", DataType.Binary, 4, false);
-		Mapping.Entities.Add(mapping);
+		database.Accessor.Mapping.Entities.Add(mapping);
 		var accessor = database.Accessor;
 		var executor = accessor.Provider.Executor;
 		await using var connection = MySqlDriver.Instance.CreateConnection(database.ConnectionSettings.Value);
@@ -72,7 +72,7 @@ public class ReturningSafetyTest(DatabaseFixture database)
 		finally
 		{
 			accessor.Provider.Executor = executor;
-			Mapping.Entities.Remove(mapping.QualifiedName);
+			database.Accessor.Mapping.Entities.Remove(mapping.QualifiedName);
 			command.CommandText = $"DROP TABLE IF EXISTS `{mapping.Name}`, `{duplicates.Name}`;";
 			await command.ExecuteNonQueryAsync();
 		}
@@ -88,7 +88,7 @@ public class ReturningSafetyTest(DatabaseFixture database)
 		mapping.Properties.Simplex("Id", DataType.Int32, false);
 		mapping.Properties.Simplex("Value", DataType.String, 50, true);
 		mapping.SetKey("Id");
-		Mapping.Entities.Add(mapping);
+		database.Accessor.Mapping.Entities.Add(mapping);
 		await using var connection = MySqlDriver.Instance.CreateConnection(database.ConnectionSettings.Value);
 		await connection.OpenAsync();
 		await using var command = connection.CreateCommand();
@@ -122,7 +122,7 @@ public class ReturningSafetyTest(DatabaseFixture database)
 		}
 		finally
 		{
-			Mapping.Entities.Remove(mapping.QualifiedName);
+			database.Accessor.Mapping.Entities.Remove(mapping.QualifiedName);
 			command.CommandText = $"DROP TABLE IF EXISTS `{mapping.Name}`;";
 			await command.ExecuteNonQueryAsync();
 		}
@@ -190,7 +190,7 @@ public class ReturningSafetyTest(DatabaseFixture database)
 		var user = Model.Build<UserModel>(user => { user.UserId = 1607000; user.Name = "Original"; });
 		var mapping = new DataEntity(null, $"Returning{Guid.NewGuid():N}")
 		{
-			Alias = Mapping.Entities[Model.Naming.Get<UserModel>()].GetTableName(),
+			Alias = database.Accessor.Mapping.Entities[Model.Naming.Get<UserModel>()].GetTableName(),
 		};
 		mapping.Properties.Simplex("Id", DataType.UInt32, false).Alias = "UserId";
 		mapping.Properties.Simplex("Value", DataType.String, 50, true).Alias = "Name";
@@ -198,7 +198,7 @@ public class ReturningSafetyTest(DatabaseFixture database)
 		if(primaryKey)
 			mapping.SetKey("Id");
 
-		Mapping.Entities.Add(mapping);
+		database.Accessor.Mapping.Entities.Add(mapping);
 		var options = DataUpdateOptions.Return(ReturningKind.Newer, "Value").Build();
 		options.Behaviors = UpdateBehaviors.PrimaryKey;
 
@@ -214,7 +214,7 @@ public class ReturningSafetyTest(DatabaseFixture database)
 		}
 		finally
 		{
-			Mapping.Entities.Remove(mapping.Name);
+			database.Accessor.Mapping.Entities.Remove(mapping.Name);
 			await accessor.DeleteAsync<UserModel>(Condition.Equal(nameof(UserModel.UserId), user.UserId));
 		}
 	}
@@ -261,7 +261,7 @@ public class ReturningSafetyTest(DatabaseFixture database)
 		mapping.Properties.Simplex("Id", DataType.Int32, false);
 		mapping.Properties.Simplex("Value", DataType.String, 50, true);
 		mapping.SetKey("Id");
-		Mapping.Entities.Add(mapping);
+		database.Accessor.Mapping.Entities.Add(mapping);
 		await using var connection = MySqlDriver.Instance.CreateConnection(database.ConnectionSettings.Value);
 		await connection.OpenAsync();
 		await using var command = connection.CreateCommand();
@@ -279,7 +279,7 @@ public class ReturningSafetyTest(DatabaseFixture database)
 		}
 		finally
 		{
-			Mapping.Entities.Remove(mapping.Name);
+			database.Accessor.Mapping.Entities.Remove(mapping.Name);
 			command.CommandText = $"DROP TABLE IF EXISTS `{mapping.Name}`;";
 			await command.ExecuteNonQueryAsync();
 		}

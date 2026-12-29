@@ -15,6 +15,7 @@
  */
 
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
@@ -34,9 +35,21 @@ public class SelectStatementBuilder : IStatementBuilder<DataSelectContext>
 		if(statement.Select != null)
 			statement.Select.IsDistinct = context.Options.IsDistinct;
 
-		//生成分组子句
+		//集合字段必须在最终分组中计算，先确定各导航的汇总方式。
+		HashSet<string> collections = null;
 		if(context.Grouping != null)
-			GenerateGrouping(context.Aliaser, statement, context.Grouping);
+		{
+			foreach(var aggregate in context.Grouping.Aggregates)
+			{
+				if(!aggregate.HasWildcard && AggregateExpression.GetNavigation(aggregate, context.Entity) is string navigation)
+					(collections ??= new(StringComparer.OrdinalIgnoreCase)).Add(navigation);
+			}
+
+			if(collections != null)
+				GenerateFilteredSource(context.Aliaser, statement, await context.ValidateAsync(cancellation).ConfigureAwait(false));
+
+			GenerateGrouping(context.Aliaser, statement, context.Grouping, collections);
+		}
 
 		//生成查询成员
 		if(context.Schema != null && !context.Schema.IsEmpty)
@@ -60,7 +73,8 @@ public class SelectStatementBuilder : IStatementBuilder<DataSelectContext>
 		}
 
 		//生成条件子句
-		statement.Where = statement.Where(await context.ValidateAsync(cancellation).ConfigureAwait(false), context.Aliaser);
+		if(collections == null)
+			statement.Where = statement.Where(await context.ValidateAsync(cancellation).ConfigureAwait(false), context.Aliaser);
 
 		//生成排序子句
 		GenerateSortings(context.Aliaser, statement, statement.Table, context.Sortings);
@@ -74,7 +88,26 @@ public class SelectStatementBuilder : IStatementBuilder<DataSelectContext>
 	#endregion
 
 	#region 私有方法
-	private static void GenerateGrouping(Aliaser aliaser, SelectStatement statement, Grouping grouping)
+	private static void GenerateFilteredSource(Aliaser aliaser, SelectStatement statement, ICondition criteria)
+	{
+		if(criteria == null)
+			return;
+
+		//条件及其导航关联只构建一次，参数始终属于外层语句。
+		var rows = new SelectStatement(statement.Table, statement.Table.Alias);
+		rows.Select.Members.Add(Expression.Literal(statement.Table.Alias + ".*"));
+		rows.Where = statement.Where(criteria, aliaser);
+
+		for(int i = 1; i < statement.From.Count; i++)
+			rows.From.Add(statement.From[i]);
+
+		var source = new CommonTableExpression(aliaser.Generate("Filtered"), rows);
+		(statement.With ??= new()).Add(source);
+		statement.From.Clear();
+		statement.From.Add(source);
+	}
+
+	private static void GenerateGrouping(Aliaser aliaser, SelectStatement statement, Grouping grouping, HashSet<string> collections)
 	{
 		if(grouping == null)
 			return;
@@ -85,29 +118,36 @@ public class SelectStatementBuilder : IStatementBuilder<DataSelectContext>
 			statement.GroupBy = new GroupByClause();
 
 			foreach(var key in grouping.Keys)
-			{
-				var source = statement.From(key.Name, aliaser, null, out var property);
-
-				if(property.IsComplex)
-					throw new DataException(string.Format(Properties.Resources.Grouping_ComplexKeyUnsupported_Message, property.Name));
-
-				statement.GroupBy.Keys.Add(source.CreateField(property));
-				statement.Select.Members.Add(source.CreateField(property.GetFieldName(out var alias), key.Alias ?? alias));
-			}
+				GenerateGroupingKey(aliaser, statement, key.Name, key.Alias);
 
 			if(grouping.Filter != null)
 			{
 				statement.GroupBy.Having = statement.Where(grouping.Filter, aliaser, false);
 			}
 		}
+		else if(grouping.Filter != null)
+			throw new DataException(string.Format(Properties.Resources.Operand_Unsupported_Message, nameof(grouping.Filter)));
 
 		foreach(var aggregate in grouping.Aggregates)
 		{
-			if(string.IsNullOrEmpty(aggregate.Name) || aggregate.Name == "*")
+			statement.IsAggregate = true;
+			var navigation = AggregateExpression.GetNavigation(aggregate, statement.Table.Entity);
+
+			if(navigation != null && collections?.Contains(navigation) == true)
+				GenerateNavigationAggregate(aliaser, statement, grouping, navigation, aggregate);
+			else if(navigation != null)
 			{
-				statement.Select.Members.Add(
-					new AggregateExpression(aggregate, Expression.Constant(0)));
+				//仅统计关联行时按外键预汇总，再按主表分组累加。
+				var join = JoinClause.JoinAggregate(statement, aliaser, navigation, grouped: true);
+				var summary = (SelectStatement)join.Target;
+				var quantity = summary.Select.Members.OfType<AggregateExpression>().Single();
+				var sum = new AggregateExpression(DataAggregateFunction.Sum, false, join.CreateField(quantity.Alias));
+				var count = MethodExpression.Function(Functions.Coalesce, sum, Expression.Constant(0));
+				count.Alias = AggregateExpression.GetAlias(aggregate);
+				statement.Select.Members.Add(count);
 			}
+			else if(aggregate.HasWildcard)
+				statement.Select.Members.Add(new AggregateExpression(aggregate, Expression.Constant(0)));
 			else
 			{
 				var source = statement.From(aggregate.Name, aliaser, null, out var property);
@@ -119,6 +159,77 @@ public class SelectStatementBuilder : IStatementBuilder<DataSelectContext>
 					new AggregateExpression(aggregate, source.CreateField(property)));
 			}
 		}
+	}
+
+	private static FieldIdentifier GenerateGroupingKey(Aliaser aliaser, SelectStatement statement, string name, string alias)
+	{
+		var source = statement.From(name, aliaser, null, out var property);
+
+		if(property.IsComplex)
+			throw new DataException(string.Format(Properties.Resources.Grouping_ComplexKeyUnsupported_Message, property.Name));
+
+		var column = source.CreateField(property);
+		column.Alias = null;
+		statement.GroupBy.Keys.Add(column);
+
+		var field = source.CreateField(property);
+		field.Alias = alias ?? field.Alias;
+		statement.Select.Members.Add(field);
+		return field;
+	}
+
+	private static void GenerateNavigationAggregate(Aliaser aliaser, SelectStatement statement, Grouping grouping, string navigation, DataAggregate aggregate)
+	{
+		var join = GetAggregateJoin(aliaser, statement, grouping, navigation);
+		var summary = (SelectStatement)join.Target;
+
+		//每个导航每组只有一行，MAX 取回该值，避免重复计算 AVG 和 DISTINCT。
+		var details = JoinClause.JoinAggregate(summary, aliaser, navigation, grouped: false);
+		var value = AggregateExpression.Aggregate(aggregate, details, navigation);
+		var alias = value.Alias;
+		value.Alias = $"Value{summary.Select.Members.Count}";
+		summary.Select.Members.Add(value);
+		MethodExpression result = new AggregateExpression(DataAggregateFunction.Maximum, false, join.CreateField(value.Alias));
+
+		if(aggregate.Function == DataAggregateFunction.Count)
+			result = MethodExpression.Function(Functions.Coalesce, result, Expression.Constant(0));
+
+		result.Alias = alias;
+		statement.Select.Members.Add(result);
+	}
+
+	private static JoinClause GetAggregateJoin(Aliaser aliaser, SelectStatement statement, Grouping grouping, string navigation)
+	{
+		var name = JoinClause.GetAggregateName(navigation);
+		if(statement.From.TryGetValue(name, out var existing))
+			return (JoinClause)existing;
+
+		var summary = new SelectStatement(statement.Table, aliaser.Generate());
+		summary.From[0] = statement.From[0];
+		var join = new JoinClause(name, summary, JoinType.Left);
+
+		if(statement.GroupBy == null)
+			join.Conditions.Add(Expression.Equal(Expression.Constant(1), Expression.Constant(1)));
+		else
+		{
+			summary.GroupBy = new GroupByClause();
+			int index = 0;
+
+			foreach(var outer in statement.GroupBy.Keys)
+			{
+				var projected = GenerateGroupingKey(aliaser, summary, grouping.Keys[index].Name, $"Key{index}");
+				var inner = join.CreateField(projected.Alias);
+				index++;
+
+				//可选导航会使原本非空的字段也产生空分组。
+				join.Conditions.Add(ConditionExpression.Or(
+					Expression.Equal(outer, inner),
+					ConditionExpression.And(Expression.Equal(outer, null), Expression.Equal(inner, null))));
+			}
+		}
+
+		statement.From.Add(join);
+		return join;
 	}
 
 	private static void GenerateSortings(Aliaser aliaser, SelectStatement statement, TableIdentifier origin, Sorting[] sortings)
@@ -139,10 +250,12 @@ public class SelectStatementBuilder : IStatementBuilder<DataSelectContext>
 				(IDataEntitySimplexProperty)property :
 				throw new DataException(string.Format(Properties.Resources.Sorting_ComplexPropertyUnsupported_Message, property.Entity.Name, property.Name));
 
-			if(simplex.IsPrimaryKey || simplex.Sortable)
-				statement.OrderBy.Add(source.CreateField(property), sorting.Mode);
-			else
+			if(!simplex.IsPrimaryKey && !simplex.Sortable)
 				throw new DataException(string.Format(Properties.Resources.Sorting_PropertyDisabled_Message, property.Entity.Name, property.Name));
+
+			var field = source.CreateField(property);
+			field.Alias = null;
+			statement.OrderBy.Add(field, sorting.Mode);
 		}
 	}
 
@@ -170,14 +283,14 @@ public class SelectStatementBuilder : IStatementBuilder<DataSelectContext>
 			if(complex.Multiplicity == DataAssociationMultiplicity.Many)
 			{
 				var slave = new SelectStatement(complex.Foreign, member.FullPath) { Paging = member.Limit > 0 ? Paging.Limit(member.Limit) : null };
-				var table = slave.Table;
+				ISource target = slave.Table;
 
 				if(complex.ForeignProperty != null)
 				{
 					if(complex.ForeignProperty.IsSimplex)
 						slave.Select.Members.Add(slave.Table.CreateField(complex.ForeignProperty));
 					else
-						table = (TableIdentifier)slave.Join(aliaser, slave.Table, (IDataEntityComplexProperty)complex.ForeignProperty).Target;
+						target = slave.Join(aliaser, slave.Table, (IDataEntityComplexProperty)complex.ForeignProperty);
 				}
 
 				statement.Slaves.Add(slave);
@@ -185,26 +298,25 @@ public class SelectStatementBuilder : IStatementBuilder<DataSelectContext>
 				//为一对多的导航属性增加必须的链接字段及对应的条件参数
 				foreach(var link in complex.Links)
 				{
+					var anchorSource = origin;
 					foreach(var anchor in link.GetAnchors())
 					{
 						if(anchor.IsComplex)
 						{
-							origin = statement.Join(aliaser, origin, (IDataEntityComplexProperty)anchor);
+							anchorSource = statement.Join(aliaser, anchorSource, (IDataEntityComplexProperty)anchor);
 						}
 						else
 						{
-							var principalField = origin.CreateField(anchor);
-							principalField.Alias = "$" + member.FullPath + ":" + anchor.Name;
+							var parameter = slave.Parameters.Add(GetAnchorName(slave, complex, anchor.Name), link.ForeignKey.Type);
+							var principalField = anchorSource.CreateField(anchor);
+							principalField.Alias = "$" + member.FullPath + ":" + parameter.Name;
 							statement.Select.Members.Add(principalField);
 
 							var foreignField = slave.Table.CreateField(link.ForeignKey);
 							foreignField.Alias = null;
 
-							if(slave.Where == null)
-								slave.Where = Expression.Equal(foreignField, slave.Parameters.Add(anchor.Name, link.ForeignKey.Type));
-							else
-								slave.Where = Expression.AndAlso(slave.Where,
-									Expression.Equal(foreignField, slave.Parameters.Add(anchor.Name, link.ForeignKey.Type)));
+							var condition = Expression.Equal(foreignField, parameter);
+							slave.Where = slave.Where == null ? condition : Expression.AndAlso(slave.Where, condition);
 						}
 					}
 				}
@@ -229,13 +341,13 @@ public class SelectStatementBuilder : IStatementBuilder<DataSelectContext>
 				}
 
 				if(member.Sortings != null)
-					GenerateSortings(aliaser, slave, table, member.Sortings);
+					GenerateSortings(aliaser, slave, target is JoinClause join ? (TableIdentifier)join.Target : slave.Table, member.Sortings);
 
 				if(member.HasChildren)
 				{
 					foreach(var child in member.Children)
 					{
-						GenerateSchema(aliaser, slave, table, child);
+						GenerateSchema(aliaser, slave, target, child);
 					}
 				}
 
@@ -258,13 +370,30 @@ public class SelectStatementBuilder : IStatementBuilder<DataSelectContext>
 			//普通查询补齐导航主键，以区分空关联与字段均为空的实体；聚合投影不引入逐行标识。
 			if(!grouped && member.Token.Property is IDataEntityComplexProperty complex)
 			{
-				foreach(var key in complex.Foreign.Key)
+				foreach(var key in complex.GetTarget().Key)
 				{
 					if(!member.Children.Contains(key.Name))
 						GenerateField(statement, origin, key, member.FullPath);
 				}
 			}
 		}
+	}
+
+	private static string GetAnchorName(SelectStatement slave, IDataEntityComplexProperty complex, string name)
+	{
+		if(!slave.Parameters.Contains(name))
+			return name;
+
+		//同名锚点分开传值，避免占用后续锚点的原名。
+		int index = slave.Parameters.Count;
+		do
+		{
+			name = $"link{index++}";
+		}
+		while(slave.Parameters.Contains(name) || Array.Exists(complex.Links, link =>
+			link.Anchor.AsSpan(link.Anchor.LastIndexOf('.') + 1).Equals(name, StringComparison.OrdinalIgnoreCase)));
+
+		return name;
 	}
 
 	private static void GenerateField(SelectStatement statement, ISource origin, IDataEntityProperty property, string path)

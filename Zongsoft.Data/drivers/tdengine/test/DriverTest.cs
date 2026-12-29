@@ -14,9 +14,191 @@ using Zongsoft.Data.Common.Expressions;
 namespace Zongsoft.Data.TDengine.Tests;
 
 [Trait("Category", "Unit")]
-public sealed class DriverTest
+public sealed class DriverTest() : Zongsoft.Data.Tests.ExpressionVisitorTestBase(new TDengineExpressionVisitor(), singleResult: true)
 {
+	[Fact]
+	public void SelectParameters()
+	{
+		var query = new SelectStatement(new DataEntity(null, "Sales")) { GroupBy = new GroupByClause() };
+		var store = query.Table.CreateField("StoreId");
+		query.GroupBy.Keys.Add(store);
+		query.Select.Members.Add(store);
+		var minimum = Expression.Parameter(2);
+		var start = Expression.Parameter(42);
+		query.Parameters.Add(minimum);
+		query.Parameters.Add(start);
+		query.GroupBy.Having = Expression.GreaterThan(new AggregateExpression(DataAggregateFunction.Count, false, Expression.Literal("*")), minimum);
+		query.Where = Expression.GreaterThan(query.Table.CreateField("Id"), start);
+
+		using var command = TDengineDriver.Instance.CreateCommand(null, query);
+		Assert.Equal(2, command.Parameters.Count);
+		Assert.Equal(42, command.Parameters[0].Value);
+		Assert.Equal(2, command.Parameters[1].Value);
+	}
+
+	[Fact]
+	public void InsertParameters_KeepDataAndTagClassification()
+	{
+		var entity = new DataEntity(null, "Sales");
+		var amount = entity.Properties.Simplex("Amount", DataType.Int32, false);
+		var store = entity.Properties.Simplex("StoreId", DataType.Int32, false);
+		store.Hint = "Tag";
+		var insert = new InsertStatement(entity, null);
+		insert.Fields.Add(insert.Table.CreateField(amount));
+		insert.Fields.Add(insert.Table.CreateField(store));
+		var data = Expression.Parameter(insert.Fields[0], 42);
+		var tag = Expression.Parameter(insert.Fields[1], 88);
+		insert.Values.Add(data);
+		insert.Values.Add(tag);
+		insert.Parameters.Add(data);
+		insert.Parameters.Add(tag);
+
+		using var command = TDengineDriver.Instance.CreateCommand(null, insert);
+		Assert.Equal(2, command.Parameters.Count);
+		Assert.Equal("@p1", command.Parameters[0].ParameterName);
+		Assert.Equal("$p2", command.Parameters[1].ParameterName);
+	}
+
+	[Fact]
+	public void RepeatedParameters()
+	{
+		var entity = new DataEntity(null, "Sales");
+
+		foreach(var query in new SelectStatementBase[] { new SelectStatement(entity), new AggregateStatement(entity), new ExistStatement(entity) })
+		{
+			var value = Expression.Parameter(42);
+			query.Parameters.Add(value);
+			query.Where = ConditionExpression.And(
+				Expression.GreaterThan(query.Table.CreateField("Id"), value),
+				Expression.LessThan(query.Table.CreateField("StoreId"), value));
+
+			using var command = TDengineDriver.Instance.CreateCommand(null, query);
+			Assert.Single(query.Parameters);
+			Assert.Equal(2, command.Parameters.Count);
+			Assert.Equal(42, command.Parameters[0].Value);
+			Assert.Equal(42, command.Parameters[1].Value);
+		}
+	}
+
+	[Fact]
+	public async Task SelectParameters_PreserveAnchorAndBindTagAsync()
+	{
+		var entity = new DataEntity(null, "Sales");
+		var property = entity.Properties.Simplex("StoreId", DataType.Int32, false);
+		property.Hint = "Tag";
+		var query = new SelectStatement(entity);
+		var store = query.Table.CreateField(property);
+		var tag = Expression.Parameter(store, 88);
+		var parent = query.Parameters.Add("ParentId", DataType.Int32);
+		query.Parameters.Add(tag);
+		query.Where = ConditionExpression.And(
+			Expression.Equal(store, tag),
+			Expression.Equal(query.Table.CreateField("Id"), parent));
+
+		var rows = SdkProxy.Create<IRowsAsync>(out var rowCalls);
+		rowCalls.Callbacks[nameof(IRowsAsync.ReadAsync)] = _ => Task.FromResult(false);
+		var statement = SdkProxy.Create<IStmtAsync>(out var statementCalls);
+		statementCalls.Callbacks[nameof(IStmtAsync.PrepareAsync)] = _ => Task.CompletedTask;
+		statementCalls.Callbacks[nameof(IStmtAsync.IsInsert)] = _ => false;
+		statementCalls.Callbacks[nameof(IStmtAsync.BindRowAsync)] = args =>
+		{
+			Assert.Equal(new object[] { 88, 42 }, Assert.IsType<object[]>(args[0]));
+			return Task.CompletedTask;
+		};
+		statementCalls.Callbacks[nameof(IStmtAsync.AddBatchAsync)] = _ => Task.CompletedTask;
+		statementCalls.Callbacks[nameof(IStmtAsync.ExecAsync)] = _ => Task.CompletedTask;
+		statementCalls.Callbacks[nameof(IStmtAsync.ResultAsync)] = _ => Task.FromResult(rows);
+		var client = SdkProxy.Create<ITDengineClientAsync>(out var clientCalls);
+		clientCalls.Callbacks[nameof(ITDengineClientAsync.StmtInitAsync)] = _ => Task.FromResult(statement);
+
+		await using var connection = CreateOpenConnection(client);
+		await using var command = TDengineDriver.Instance.CreateCommand(null, query);
+		Assert.Equal("ParentId", parent.Name);
+		Assert.Equal("p1", tag.Name);
+		command.Connection = connection;
+		command.Parameters["ParentId"].Value = 42;
+		await command.ExecuteScalarAsync(TestContext.Current.CancellationToken);
+		Assert.Equal(1, statementCalls.Count(nameof(IStmtAsync.BindRowAsync)));
+		Assert.Equal(0, statementCalls.Count(nameof(IStmtAsync.SetTagsAsync)));
+	}
+
+	public override void CommonTableJoin()
+	{
+		var query = new SelectStatement(new DataEntity(null, "Sales"));
+		var lines = new SelectStatement(new DataEntity(null, "Lines"), "L");
+		var common = new CommonTableExpression("FilteredLines", lines);
+		query.With = new() { common };
+		var join = new JoinClause("Details", common, JoinType.Left);
+		join.Conditions.Add(Expression.Equal(query.Table.CreateField("Id"), join.CreateField("SaleId")));
+		query.From.Add(join);
+		var sql = new TDengineExpressionVisitor().Visit(query);
+		Assert.DoesNotContain("FilteredLines", sql);
+		Assert.Contains("LEFT JOIN (", sql);
+		Assert.Contains(") AS L ON", sql);
+		Assert.Contains("SaleId", sql);
+	}
+
+	[Fact]
+	public void Statistics()
+	{
+		var visitor = new TDengineExpressionVisitor();
+
+		Assert.StartsWith("PERCENTILE(", Render(DataAggregateFunction.Median));
+		Assert.StartsWith("STDDEV_SAMP(", Render(DataAggregateFunction.Deviation));
+		Assert.StartsWith("STDDEV_POP(", Render(DataAggregateFunction.DeviationPopulation));
+		Assert.StartsWith("VAR_SAMP(", Render(DataAggregateFunction.Variance));
+		Assert.StartsWith("VAR_POP(", Render(DataAggregateFunction.VariancePopulation));
+		Assert.EndsWith(",50)", Render(DataAggregateFunction.Median));
+
+		string Render(DataAggregateFunction function) => visitor.Visit(new AggregateExpression(function, false, new FieldIdentifier("Price")));
+	}
+
 	private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(5);
+
+	[Fact]
+	public void Cast()
+	{
+		var visitor = new TDengineExpressionVisitor();
+		var value = Expression.Constant(1);
+		Assert.Equal("CAST(1 AS int)", visitor.Visit(new CastFunctionExpression(value, DataType.Int32)));
+		Assert.Equal("CAST(1 AS tinyint unsigned)", visitor.Visit(new CastFunctionExpression(value, DataType.Byte)));
+		Assert.Equal("CAST(1 AS smallint unsigned)", visitor.Visit(new CastFunctionExpression(value, DataType.UInt16)));
+		Assert.Equal("CAST(1 AS int unsigned)", visitor.Visit(new CastFunctionExpression(value, DataType.UInt32)));
+		Assert.Equal("CAST(1 AS bigint unsigned)", visitor.Visit(new CastFunctionExpression(value, DataType.UInt64)));
+
+		var query = new SelectStatement();
+		query.Select.Members.Add(Expression.Constant(1));
+		var sql = visitor.Visit(new CastFunctionExpression(query, DataType.Int32));
+		Assert.StartsWith("CAST((", sql);
+		Assert.Contains("SELECT 1", sql);
+		Assert.EndsWith(") AS int)", sql);
+	}
+
+	public override void MixedPredicates()
+	{
+		var visitor = new TDengineExpressionVisitor();
+		var value = new FieldIdentifier("Enabled");
+		var predicate = Expression.Equal(value, Expression.Constant(1));
+		Assert.Throws<NotSupportedException>(() => visitor.Visit(Expression.AndAlso(predicate, value)));
+		Assert.Throws<NotSupportedException>(() => visitor.Visit(Expression.AndAlso(value, predicate)));
+		Assert.Throws<NotSupportedException>(() => visitor.Visit(Expression.OrElse(predicate, Expression.Not(value))));
+		Assert.Throws<NotSupportedException>(() => visitor.Visit(Expression.Not(Expression.OrElse(predicate, Expression.AndAlso(predicate, value)))));
+	}
+
+	[Fact]
+	public void UnaryOperators()
+	{
+		var visitor = new TDengineExpressionVisitor();
+		var value = Expression.Constant(1);
+		Assert.Equal("~1", visitor.Visit(Expression.BitwiseNot(value)));
+		Assert.Throws<NotSupportedException>(() => visitor.Visit(Expression.Not(value)));
+		Assert.Throws<NotSupportedException>(() => visitor.Visit(Expression.OrElse(value, value)));
+		Assert.Equal("1 ^ 1", visitor.Visit(Expression.Xor(value, value)));
+		Assert.Equal("1 & 1", visitor.Visit(Expression.And(value, value)));
+		var predicate = Expression.Equal(value, Expression.Constant(0));
+		Assert.Equal("(1=0) OR (1=0)", visitor.Visit(Expression.OrElse(predicate, predicate)));
+		Assert.Equal("NOT (1=0)", visitor.Visit(Expression.Not(Expression.Equal(value, Expression.Constant(0)))).Trim());
+	}
 
 	[Theory]
 	[InlineData(DbType.Int16, (short)0)]

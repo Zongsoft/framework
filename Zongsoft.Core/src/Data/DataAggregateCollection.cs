@@ -14,7 +14,6 @@
  * Licensed under the MIT License (see LICENSE).
  */
 
-using System;
 using System.Collections;
 using System.Collections.Generic;
 
@@ -70,9 +69,6 @@ public class DataAggregateCollection : IEnumerable<DataAggregate>
 	#region 私有方法
 	private DataAggregateCollection Aggregate(DataAggregateFunction function, string name, bool distinct = false, string alias = null)
 	{
-		if(string.IsNullOrEmpty(name) && function != DataAggregateFunction.Count)
-			throw new ArgumentNullException(nameof(name));
-
 		_members.Add(new DataAggregate(function, name, distinct, alias));
 		return this;
 	}

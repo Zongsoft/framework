@@ -16,7 +16,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Collections.Concurrent;
 
 using Zongsoft.Services;
 
@@ -34,7 +33,6 @@ public class DataValidatorProvider : IDataValidatorProvider
 	#endregion
 
 	#region 成员字段
-	private readonly ConcurrentDictionary<string, IDataValidator> _cache = new(StringComparer.OrdinalIgnoreCase);
 	private readonly List<IDataValidator> _validators = new();
 	#endregion
 
@@ -43,12 +41,7 @@ public class DataValidatorProvider : IDataValidatorProvider
 	#endregion
 
 	#region 公共方法
-	public IDataValidator GetValidator(IDataAccessContextBase context) =>
-		_cache.GetOrAdd(context.Name, (key, context) => this.Locate(context), context);
-	#endregion
-
-	#region 私有方法
-	private IDataValidator Locate(IDataAccessContextBase context)
+	public IDataValidator GetValidator(IDataAccessContextBase context)
 	{
 		foreach(var validator in this.Validators)
 		{
@@ -84,7 +77,9 @@ public class DataValidatorProvider : IDataValidatorProvider
 
 		return null;
 	}
+	#endregion
 
+	#region 私有方法
 	private static string GetNamespace(IDataAccessContextBase context) => context switch
 	{
 		DataExistContextBase exist => exist.Entity.Namespace,

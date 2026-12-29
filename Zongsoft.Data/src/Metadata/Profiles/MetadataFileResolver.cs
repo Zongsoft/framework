@@ -126,17 +126,9 @@ public class MetadataFileResolver
 		if(reader.LocalName != XML_SCHEMA_ELEMENT && reader.LocalName != XML_MAPPING_ELEMENT)
 			throw new MetadataFileException(string.Format(Properties.Resources.MetadataFile_InvalidRootElement_Message, XML_SCHEMA_ELEMENT, filePath));
 
-		//获取映射文件所属的应用名
-		var applicationName = reader.GetAttribute(XML_NAME_ATTRIBUTE);
-
-		if(!string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(applicationName))
-		{
-			if(!string.Equals(name, applicationName, StringComparison.OrdinalIgnoreCase))
-				return null;
-		}
-
-		//创建待返回的映射文件描述对象
-		var file = new MetadataFile(filePath, applicationName);
+		var file = new MetadataFile(filePath, reader.GetAttribute(XML_NAME_ATTRIBUTE));
+		if(name != null && !string.Equals(name.Trim(), file.Name, StringComparison.OrdinalIgnoreCase))
+			return null;
 
 		while(reader.Read() && reader.NodeType == XmlNodeType.Element)
 		{
@@ -190,7 +182,7 @@ public class MetadataFileResolver
 		//创建实体元素对象
 		var entity = new DataEntity(@namespace,
 			reader.GetAttribute(XML_NAME_ATTRIBUTE),
-			GetFullName(reader.GetAttribute(XML_INHERITS_ATTRIBUTE), @namespace),
+			reader.GetAttribute(XML_INHERITS_ATTRIBUTE),
 			GetAttributeValue(reader, XML_IMMUTABLE_ATTRIBUTE, false));
 
 		//设置其他属性
@@ -454,15 +446,6 @@ public class MetadataFileResolver
 	#endregion
 
 	#region 私有方法
-	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-	private static string GetFullName(string name, string @namespace)
-	{
-		if(string.IsNullOrEmpty(@namespace) || string.IsNullOrEmpty(name) || name.Contains('.'))
-			return name;
-
-		return $"{@namespace}.{name}";
-	}
-
 	private static T GetAttributeValue<T>(XmlReader reader, string name, T defaultValue = default)
 	{
 		string elementName = reader.NodeType == XmlNodeType.Element ? reader.Name : string.Empty;

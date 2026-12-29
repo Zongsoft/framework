@@ -17,6 +17,8 @@
 
 它的核心思路很简单：用声明式写法描述要访问的数据形状和实体关系，由数据引擎生成 SQL。这样，大多数查询、写入和导航访问都不需要手写 SQL 或类 SQL 字符串。
 
+本页的实例映射 API 适用于开发版 `Zongsoft.Data` 8.5.0 和 `Zongsoft.Core` 8.10.0。宿主和插件应使用配套的程序集，直接使用映射的代码需要重新编译。
+
 `Zongsoft.Data` 8.4.0 需要 `Zongsoft.Core` 8.9.0 或更高版本及配套的数据库驱动。宿主加载的 Core 程序集须提供 `IDataExecuteOptions.Strict`，且事务的 `CommitAsync` 和 `RollbackAsync` 须返回 `Task`。调用这些方法的应用和插件应使用配套的 Core 重新编译。
 
 与 Data 8.4.0 配套的驱动版本如下。按实际使用的数据库选用驱动。宿主与插件应加载同一份 Core 和 Data，混用旧程序集可能在批量写入或提交时触发类型加载或方法缺失错误。
@@ -141,6 +143,26 @@ nuget:Zongsoft.Discussions
 使用模块之前先初始化数据库、站点、用户及身份配置；加载映射文件不会创建表。模块配置和使用方式见 [Discussions 文档](../../discussions/README.zh-Hans.md)。
 
 <a name="schema"></a>
+## 查询条件表达式
+
+Data 8.5.0（开发版）接受 [Core 条件表达式](../Zongsoft.Core/README.zh-Hans.md) 绑定得到的 `ICondition`。可使用 `Amount - Refund >= 100M`、`Details EXISTS (Quantity > 0)`、`CAST(Code AS Int32) = 12`、`CAST(#COUNT(Details.*) AS Int32) > 1` 和 `#SUM(Details.Amount WHERE Canceled = false) >= 100M`。普通函数和类型转换的可用性取决于目标驱动。
+
+查询和更新中，`!Enabled` 表示逻辑非，`~Flags` 表示按位取反。例如 `(~Flags & 7) = 3` 可匹配 `Flags = 4` 的记录。配套的开发版驱动为 MsSql 8.4.0、ClickHouse 3.4.0、Influx 1.4.0 和 TDengine 3.4.0。Influx 驱动不支持按位取反。TDengine 的 `~` 和 `^` 要求服务端 3.4.5.0 或更高版本。TDengine 仅支持谓词上的 `NOT`，布尔字段可直接与 `false` 比较。
+
+在 `WHERE`、`HAVING` 和更新赋值中，`&` 和 `|` 对布尔值执行逻辑运算，对整数执行按位运算。字段映射、常量和 `CAST` 的结果参与类型判断。布尔值和整数混用会引发 `DataException`。例如 `Enabled & Approved = false` 比较两个布尔字段的运算结果，`Flags & 7 = 3` 检查整数的低三位。字符串拼接仅使用 `+`。
+
+普通筛选中的聚合使用独立子查询，支持本实体字段和一层关联字段。关联子查询应用关联键及映射约束。聚合所需的范围限制应写在聚合自身的 `WHERE` 中。`#COUNT(*)` 统计当前实体的全部行，`#COUNT(* WHERE Enabled = true)` 只统计满足条件的行。`#COUNT(Details.*)` 统计每条主记录的关联行数，`#COUNT(Details.* WHERE Canceled = false)` 只统计未取消的明细。明细中的空字段不影响行数。行计数忽略 `DISTINCT`，按字段去重可用 `#COUNT(DISTINCT Details.ProductId)`。分组筛选要求存在分组键。`HAVING` 中的 `#COUNT(*)` 统计当前组的行数，带字段的聚合限当前实体字段，所有聚合均不接受独立过滤条件。
+
+使用 `await accessor.CountAsync<Sale>("Details.*", criteria)` 统计符合条件的销售记录所匹配的明细总行数。使用 `Grouping.Group("StoreId").Count("Details.*")` 按门店统计，默认列名为 `DetailsCount`。可用 `Count("Details.*", "Lines")` 指定别名。每次匹配都计数，明细字段为空也计入。没有匹配明细时返回零。多个导航同时计数不会重复计算主表行数和金额。
+
+关联行计数只接受一层具有有效关联键的直接导航，支持单值、可选和一对多关联。主查询条件筛选主记录，关联键和映射约束决定匹配的明细。空主表在无分组键时返回零，有分组键时不返回分组。
+
+用 `DataAggregate.Sum("Details.Amount")` 或 `Grouping.Group("StoreId").Average("Details.Price")` 聚合一层直接集合导航的字段。默认列名分别为 `DetailsAmountSum`、`DetailsPriceAverage`。`Count("Details.Price")` 只计非空价格，`Count("Details.Price", true)` 统计不同的非空价格。平均值和去重都以整个业务分组为范围。SQL Server 对整数字段求平均值时保留小数部分。无匹配或全为空时，计数为零，求和、平均值和极值为空。主表的 `Details EXISTS (...)` 只筛选主记录，聚合仍统计这些记录的全部符合映射约束的明细。
+
+分页查询使用 `SELECT DISTINCT` 时，总数按所有返回列的不同组合计算，包含空值。仅对某个字段使用 `Count("Details.Price", true)` 时，去重只影响该字段的计数。
+
+统计函数取决于数据库方言。当前 SQLite 驱动不提供中位数、标准差和方差。MySQL、SQL Server 不提供普通中位数聚合。PostgreSQL、TDengine 的中位数采用原生百分位数函数，不接受去重。驱动无法表达的统计函数会抛出 `NotSupportedException`。
+
 ## 数据模式
 
 数据模式(**S**chema)是一种 DSL(**D**omain **S**pecific **L**anguage)，用来描述查询或写入 _(**D**elete/**I**nsert/**U**pdate/**U**psert)_ 时要处理哪些字段。它的写法类似 [GraphQL](https://graphql.cn/)，但不需要预先定义服务端 GraphQL 类型。它可用于选择字段、包含导航属性、控制级联范围等。
@@ -304,7 +326,25 @@ Department.Manager.FullName,
 
 我们提供 [Zongsoft.Data.xsd](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Data/Zongsoft.Data.xsd) 这个 XML Schema 文件，用于给手写映射文件提供智能提示和校验。
 
-映射文件的根节点是 `schema`，每个 `container` 表示一个元数据命名空间。一般一个业务模块定义一个容器，其 `name` 与模块名保持一致。
+根节点 `schema.name` 指定映射名称，省略或空白表示默认映射。`container.name` 指定实体和命令的命名空间。例如，根名称为 `Retail.Orders`、容器名为 `Shop` 时，实体 `Order` 的限定名是 `Shop.Order`。名称去除首尾空白后忽略大小写完整匹配。
+
+数据服务按模块名获取访问器。访问器优先使用 `DataAccessOptions.Mapping` 指定的实例，否则先查找与访问器同名的映射，查无此名才使用所属集合的默认映射。选定后，实体、命令、继承和导航都在该实例中查找。操作时用 `accessor.Schema` 解析模式，已解析的模式只能用于同一根实体。
+
+插件宿主汇集已注册的 `Mapping.Loader`，可注入 `IServiceProvider<Mapping>` 按名查找。独立程序可以按目录创建集合。首次查找会装配全部来源，失败后可重试。成功后同一名称返回同一实例。重新读取文件时请创建新集合。
+
+不同映射应分别创建实体属性。`port` 可以指定实体（含命名空间）或 `实体:属性`。冒号后只能指定该实体直接声明的一个属性。连续跳跃时，每一级分别声明自己的 `port`。到达单值属性后不能继续展开。
+
+导航属性的 `Foreign` 指向直接关联的实体，`GetTarget()` 返回沿跳跃关联到达的最终实体。关联锚点的后续字段、模型和字典的导航字段均按最终实体解析。普通查询为单值导航补齐最终实体的主键，分组查询不自动补键。关联约束必须引用对应主表或从表的单值属性，否则整批映射加载失败。
+
+关联锚点相对于当前实体解析。复合关联的每个锚点各自从该实体出发，例如 `Owner.Id` 和 `Id` 可以分别关联不同的外键。锚点之间不能循环依赖。单表更新和关联集合更新不支持跨跳跃关联写入。多表更新和关联删除要求路径上的每一级导航都可写。
+
+```csharp
+var loaders = new Mapping.LoaderCollection(new MetadataFileLoader(directory));
+var mapping = loaders.GetMapping("Retail.Orders") ?? throw new InvalidOperationException();
+var schema = new SchemaParser(mapping).Parse("Shop.Order", "*", typeof(object));
+```
+
+示例中的 `directory` 是包含映射文件的目录，`MetadataFileLoader` 位于 `Zongsoft.Data.Metadata.Profiles`。无应用上下文时，静态 `Mapping.Loaders` 为空。局部集合中的名称只能通过该集合获取。
 
 以下为 [Discussions 映射](../../discussions/src/Zongsoft.Discussions.mapping)的局部摘录；部署时使用完整原文件，不能以此片段替代。
 
@@ -370,6 +410,8 @@ Department.Manager.FullName,
 指定来源时，可调用 `DataAccessProvider.Instance.TryGetAccessor(name, out var accessor)`。名称匹配不区分大小写，包含以 `名称#` 开头的同组来源。未找到时返回 `false`，配置无效时抛出异常。`GetAccessor` 仍允许回退到默认连接。共享访问器由提供程序管理，配置改变后请重新获取。若需要独立的使用期，传入非空连接设置并使用 `await using var accessor = DataAccessProvider.Instance.Create(name, options);`。
 
 环境事务固定首次选中的可写数据源。后续操作须能复用该来源和驱动。清空或复制 `TransactionContext.Parameters` 不会重置会话或将其转给其他事务。独立访问器或不兼容的操作会在执行前抛出 `DataException`。
+
+未指定访问器名称时使用默认连接组名。请求模块名时，即使连接回退到默认组也保留模块名。只有 `Orders#A` 和 `Orders#B` 时也能选择 `Orders` 组，读写由 `Mode` 决定。分库时可用 `TryGetAccessor(name, out var accessor, mapping)` 指定映射并严格匹配连接组。共享访问器按逻辑名和映射实例区分。
 
 连接名称由 [DataAccessProviderBase](../Zongsoft.Core/src/Data/DataAccessProviderBase.cs) 解析。Discussions 请求自身模块名，应显式配置同名连接，避免意外回退到其他模块的默认连接。
 
@@ -815,9 +857,9 @@ return Condition.Exists("Forum.Users",
 <a name="usage-execute"></a>
 ### 执行操作
 
-`ExecuteAsync` 用于执行映射文件中定义的命名 `command`。适合 SQL 语句、存储过程，以及无法自然归入某个实体 CRUD 操作的命令。声明的 `mutability` 是数据源选择器进行读写路由的依据：`mutability="none"` 选择可读数据源，`insert`、`update`、`delete`、`upsert` 选择可写数据源；选择器不会检查 SQL 脚本来判断读写特性。未声明 `mutability` 的命令会被视为可写命令 _（按 `Delete|Insert|Update` 处理）_。通过代码调用 `Mapping.Commands.Add(name)` 时默认为 `None`，写入命令须指定相应的 `DataCommandMutability`。
+`ExecuteAsync` 用于执行映射文件中定义的命名 `command`。适合 SQL 语句、存储过程，以及无法自然归入某个实体 CRUD 操作的命令。声明的 `mutability` 是数据源选择器进行读写路由的依据：`mutability="none"` 选择可读数据源，`insert`、`update`、`delete`、`upsert` 选择可写数据源；选择器不会检查 SQL 脚本来判断读写特性。未声明 `mutability` 的命令会被视为可写命令 _（按 `Delete|Insert|Update` 处理）_。通过代码调用 `accessor.Mapping.Commands.Add(name)` 时默认为 `None`，写入命令须指定相应的 `DataCommandMutability`。
 
-通过 `Mapping.Commands.Script(driver, mutability, script)` 注册匿名命令时，相同驱动和脚本按 `mutability` 分别缓存。省略该参数默认为只读，写入脚本须显式声明可变性。请使用返回命令的 `QualifiedName` 调用。
+通过 `accessor.Mapping.Commands.Script(driver, mutability, script)` 注册匿名命令时，相同驱动和脚本按 `mutability` 分别缓存。省略该参数默认为只读，写入脚本须显式声明可变性。请使用返回命令的 `QualifiedName` 调用。
 
 省略参数声明或传入空集合可取回已登记的命令。传入非空声明时，参数的数量、顺序、名称、类型、长度、方向、别名和默认值必须一致。SQL 占位符按原样比较。有别名时，别名区分大小写，逻辑名称忽略大小写。无别名时，声明名就是占位符，须与首次登记的拼写一致。执行时仍按逻辑名称忽略大小写匹配实参。`DateTime` 默认值的刻度和 `Kind` 必须相同，`DateTimeOffset` 还要求偏移量相同。`Single` 和 `Double` 按位比较，`Decimal` 的数值、小数位数和符号必须相同。其他默认值按 `object.Equals` 比较。如果两个相等对象转换为数据库参数后有不同表示，请通过执行参数传值。声明集合中含有 `null` 元素时抛出 `ArgumentException`。
 

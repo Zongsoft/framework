@@ -21,7 +21,7 @@ public class DriverErrorTest(DatabaseFixture database)
 		mapping.Properties.Simplex("First", DataType.Int32, false);
 		mapping.Properties.Simplex("Second", DataType.Int32, false);
 		mapping.SetKey("Id");
-		Mapping.Entities.Add(mapping);
+		database.Accessor.Mapping.Entities.Add(mapping);
 		await using var connection = MySqlDriver.Instance.CreateConnection(database.ConnectionSettings.Value);
 		await connection.OpenAsync();
 		await using var command = connection.CreateCommand();
@@ -47,7 +47,7 @@ public class DriverErrorTest(DatabaseFixture database)
 		}
 		finally
 		{
-			Mapping.Entities.Remove(mapping.QualifiedName);
+			database.Accessor.Mapping.Entities.Remove(mapping.QualifiedName);
 			command.CommandText = $"DROP TABLE IF EXISTS `{mapping.Name}`;";
 			await command.ExecuteNonQueryAsync();
 		}

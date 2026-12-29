@@ -49,7 +49,7 @@ public class ImporterTest
 
 		var failure = new InvalidOperationException();
 		var cancellation = TestContext.Current.CancellationToken;
-		Mapping.Entities.Add(entity);
+		Mapping.Default.Entities.Add(entity);
 
 		try
 		{
@@ -67,7 +67,7 @@ public class ImporterTest
 		}
 		finally
 		{
-			Mapping.Entities.Remove(entity.QualifiedName);
+			Mapping.Default.Entities.Remove(entity.QualifiedName);
 		}
 
 		IEnumerable<TemporalRow> GetRows()
@@ -106,7 +106,7 @@ public class ImporterTest
 		var validations = 0;
 		using var cancellation = new CancellationTokenSource();
 		var accessor = new DataAccess(entity.Name);
-		Mapping.Entities.Add(entity);
+		Mapping.Default.Entities.Add(entity);
 
 		try
 		{
@@ -178,7 +178,7 @@ public class ImporterTest
 			}
 			finally
 			{
-				Mapping.Entities.Remove(entity.QualifiedName);
+				Mapping.Default.Entities.Remove(entity.QualifiedName);
 			}
 		}
 	}
@@ -193,7 +193,7 @@ public class ImporterTest
 		var enumerated = 0;
 		var disposed = false;
 		var accessor = new DataAccess(entity.Name);
-		Mapping.Entities.Add(entity);
+		Mapping.Default.Entities.Add(entity);
 
 		try
 		{
@@ -235,7 +235,7 @@ public class ImporterTest
 			}
 			finally
 			{
-				Mapping.Entities.Remove(entity.QualifiedName);
+				Mapping.Default.Entities.Remove(entity.QualifiedName);
 			}
 		}
 

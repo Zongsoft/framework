@@ -28,13 +28,30 @@ public readonly struct DataAggregate
 		this.Function = function;
 		this.Name = name?.Trim();
 		this.Alias = alias;
-		this.Distinct = distinct && !string.IsNullOrEmpty(this.Name) && this.Name != "*";
+
+		if(function != DataAggregateFunction.Count && string.IsNullOrEmpty(this.Name))
+			throw new ArgumentNullException(nameof(name));
+
+		if(this.Name?.Contains('*') == true)
+		{
+			var parts = this.Name.Split('.');
+			var index = Array.IndexOf(parts, "*");
+
+			if(index >= 0 && (function != DataAggregateFunction.Count || index != parts.Length - 1 ||
+				parts.Length > 2 || index == 1 && (parts[0].Contains('*') || string.IsNullOrWhiteSpace(parts[0]))))
+				throw new ArgumentException(null, nameof(name));
+		}
+
+		this.Distinct = distinct && !this.HasWildcard;
 	}
 	#endregion
 
 	#region 公共属性
 	/// <summary>获取聚合元素的成员名(字段名或通配符)。</summary>
 	public string Name { get; }
+
+	/// <summary>获取一个值，指示当前聚合是否使用通配符统计当前实体或直接关联实体的行数。</summary>
+	public bool HasWildcard => this.Name is null or "" or "*" || this.Name.EndsWith(".*", StringComparison.Ordinal);
 
 	/// <summary>获取聚合元素的别称。</summary>
 	public string Alias { get; }
@@ -47,9 +64,11 @@ public readonly struct DataAggregate
 	#endregion
 
 	#region 重写方法
-	public override string ToString() => string.IsNullOrEmpty(this.Alias) ?
-		$"{this.Function}({(string.IsNullOrEmpty(this.Name) ? "*" : this.Name)})" :
-		$"{this.Function}({(string.IsNullOrEmpty(this.Name) ? "*" : this.Name)})@{this.Alias}";
+	public override string ToString()
+	{
+		var name = string.IsNullOrEmpty(this.Name) ? "*" : this.Name;
+		return string.IsNullOrEmpty(this.Alias) ? $"{this.Function}({name})" : $"{this.Function}({name})@{this.Alias}";
+	}
 	#endregion
 
 	#region 静态方法

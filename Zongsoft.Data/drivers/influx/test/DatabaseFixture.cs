@@ -5,10 +5,6 @@ namespace Zongsoft.Data.Influx.Tests;
 
 public class DatabaseFixture : IAsyncDisposable
 {
-	#region 私有变量
-	private readonly Mapping.Loader _loader;
-	#endregion
-
 	#region 构造函数
 	public DatabaseFixture()
 	{
@@ -23,10 +19,10 @@ public class DatabaseFixture : IAsyncDisposable
 			Token = token,
 		});
 
-		Mapping.Loaders.Add(_loader = new Metadata.Profiles.MetadataFileLoader(AppContext.BaseDirectory));
+		var mapping = new Mapping.LoaderCollection(Metadata.Profiles.MetadataFileLoader.Default).GetMapping();
 		DataEnvironment.Drivers.Add(InfluxDriver.Instance);
 
-		this.Accessor = DataAccessProvider.Instance.GetAccessor("Test", new DataAccessOptions([this.ConnectionSettings]));
+		this.Accessor = DataAccessProvider.Instance.GetAccessor("Test", new DataAccessOptions([this.ConnectionSettings], mapping: mapping));
 	}
 	#endregion
 
@@ -45,9 +41,8 @@ public class DatabaseFixture : IAsyncDisposable
 		}
 		finally
 		{
-			if(_loader != null)
+			if(this.Accessor != null)
 			{
-				Mapping.Loaders.Remove(_loader);
 				DataEnvironment.Drivers.Remove(InfluxDriver.Instance);
 			}
 		}

@@ -150,6 +150,12 @@
   <data name="MetadataFile.InvalidMultiplicity.Message" xml:space="preserve">
     <value>Invalid &apos;{0}&apos; value of the multiplicity attribute.</value>
   </data>
+  <data name="Paging.MissingResult.Message" xml:space="preserve">
+    <value>The query did not return the requested page after its total count.</value>
+  </data>
+  <data name="Aggregate.InvalidAssociation.Message" xml:space="preserve">
+    <value>Counting rows of {0} requires a direct navigation with valid association keys.</value>
+  </data>
   <data name="Aggregate.InvalidNavigationDepth.Message" xml:space="preserve">
     <value>Invalid aggregate member ‘{0}’ because its navigation level is too deep.</value>
   </data>
@@ -221,6 +227,9 @@
   </data>
   <data name="InsertStatement.ImmutableProperty.Message" xml:space="preserve">
     <value>The &apos;{0}&apos; is an immutable complex(navigation) property and does not support the insert operation.</value>
+  </data>
+  <data name="UpdateStatement.IndirectNavigationUnsupported.Message" xml:space="preserve">
+    <value>This update does not support the indirect navigation property &apos;{0}&apos;.</value>
   </data>
   <data name="UpdateStatement.ImmutableProperty.Message" xml:space="preserve">
     <value>The &apos;{0}&apos; is an immutable complex(navigation) property and does not support the update operation.</value>
@@ -377,6 +386,9 @@
   </data>
   <data name="TableIdentifier.FieldRequiresSimplex.Message" xml:space="preserve">
     <value>The specified &apos;{0}&apos; property is not a simplex property, so you cannot create a field identifier for it.</value>
+  </data>
+  <data name="JoinClause.CircularAnchor.Message" xml:space="preserve">
+    <value>A circular anchor dependency was detected on the &apos;{0}&apos; navigation property.</value>
   </data>
   <data name="JoinClause.SourceTableNotFound.Message" xml:space="preserve">
     <value>The specified &apos;{0}&apos; source does not have a corresponding table, so you cannot create an inheritance table association based on it.</value>

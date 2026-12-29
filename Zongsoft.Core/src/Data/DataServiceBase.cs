@@ -302,6 +302,8 @@ public abstract partial class DataServiceBase<TModel> : IDataService<TModel>, IM
 				throw new ArgumentNullException();
 
 			_name = value.Trim();
+			_descriptor = null;
+			_defaultSortings = null;
 		}
 	}
 
@@ -327,7 +329,12 @@ public abstract partial class DataServiceBase<TModel> : IDataService<TModel>, IM
 
 			return _dataAccess;
 		}
-		set => _dataAccess = value ?? throw new ArgumentNullException();
+		set
+		{
+			_dataAccess = value ?? throw new ArgumentNullException();
+			_descriptor = null;
+			_defaultSortings = null;
+		}
 	}
 
 	public IDataSearcher<TModel> Searcher
@@ -488,7 +495,7 @@ public abstract partial class DataServiceBase<TModel> : IDataService<TModel>, IM
 		//如果没有定义 DataServiceAttribute 且是主服务，则默认主键倒序
 		if((sortings == null || sortings.Length == 0) && this.Service == null)
 		{
-			var keys = Mapping.Entities[this.Name].Key;
+			var keys = this.DataAccess.Mapping.Entities[this.Name].Key;
 
 			if(keys != null && keys.Length > 0)
 			{
@@ -772,7 +779,7 @@ public abstract partial class DataServiceBase<TModel> : IDataService<TModel>, IM
 		singular = false;
 
 		//获取当前数据服务对应的主键
-		var primaryKey = Mapping.Entities[this.Name].Key;
+		var primaryKey = this.DataAccess.Mapping.Entities[this.Name].Key;
 
 		//如果主键获取失败或主键未定义或主键项数量小于传入的数组元素个数则返回空
 		if(primaryKey == null || primaryKey.Length == 0 || primaryKey.Length < values.Length)
@@ -876,7 +883,7 @@ public abstract partial class DataServiceBase<TModel> : IDataService<TModel>, IM
 	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
 	private ICondition GetUpdateKey(IDataDictionary dictionary)
 	{
-		var keys = Mapping.Entities[this.Name].Key;
+		var keys = this.DataAccess.Mapping.Entities[this.Name].Key;
 
 		if(keys == null || keys.Length == 0)
 			return null;

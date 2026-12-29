@@ -397,7 +397,7 @@ public sealed class DataEngineTest
 		// 独立连接无需保护，共享会话及环境事务每行最多写入一次执行上下文。
 		await using var root = guards == 2 ? new Transaction() : null;
 		var metadata = new DataCommand(null, scope.Name);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -467,7 +467,7 @@ public sealed class DataEngineTest
 
 			Assert.Equal(1, Assert.Single(scope.Driver.Commands).Reader.DisposeCount);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	private static async Task AssertStreamingAllocationsAsync(IAsyncEnumerator<int> iterator, bool shared)
@@ -509,6 +509,8 @@ public sealed class DataEngineTest
 	public async Task Paginated_ForeignDatabaseErrorDoesNotInvalidateReaderTransaction()
 	{
 		await using var scope = new Scope();
+		var sets = 0;
+		scope.Driver.NextResult = _ => Task.FromResult(++sets == 1);
 		scope.Driver.Features.Set<Func<System.Data.Common.DbTransaction, System.Data.Common.DbException, bool>>(static (_, _) => true);
 		await using var root = new Transaction();
 		using var context = new DataSelectContext(scope.Access, scope.Name, typeof(int), null, null, null, new Paging(1, 20), null);
@@ -524,6 +526,19 @@ public sealed class DataEngineTest
 		await root.CommitAsync();
 		Assert.Equal(Transactions.TransactionStatus.Committed, session.Completion.Status);
 		Assert.Equal(Transactions.TransactionStatus.Committed, root.Context.Status);
+	}
+
+	[Fact]
+	public async Task Paginated_RejectsMissingPageResult()
+	{
+		await using var scope = new Scope();
+		using var context = new DataSelectContext(scope.Access, scope.Name, typeof(int), null, null, null, Paging.Page(1, 20), null);
+		await using var session = context.Session;
+		await new DataSelectExecutor().ExecuteAsync(context, new SelectStatement(scope.Entity), CancellationToken.None);
+		var result = Assert.IsAssignableFrom<IAsyncEnumerable<int>>(context.Result);
+		await using var iterator = result.GetAsyncEnumerator();
+		await Assert.ThrowsAsync<DataException>(() => iterator.MoveNextAsync().AsTask());
+		Assert.Equal(1, Assert.Single(scope.Driver.Commands).Reader.DisposeCount);
 	}
 
 	[Fact]
@@ -559,6 +574,8 @@ public sealed class DataEngineTest
 	public async Task Paginated_RejectsRollbackWhileHoldingSharedReader()
 	{
 		await using var scope = new Scope();
+		var sets = 0;
+		scope.Driver.NextResult = _ => Task.FromResult(++sets == 1);
 		await using var root = new Transaction();
 		using var context = new DataSelectContext(scope.Access, scope.Name, typeof(int), null, null, null, new Paging(1, 20), null);
 		await using var session = context.Session;
@@ -610,6 +627,8 @@ public sealed class DataEngineTest
 
 		if(exit == 3)
 		{
+			var sets = 0;
+			scope.Driver.NextResult = _ => Task.FromResult(++sets == 1);
 			Assert.IsAssignableFrom<IPageable>(result).Paginated += async (_, args, token) =>
 			{
 				Assert.Equal(1, args.Paging.Total);
@@ -692,7 +711,7 @@ public sealed class DataEngineTest
 	{
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -701,7 +720,7 @@ public sealed class DataEngineTest
 			await new DataExecuteExecutor().ExecuteAsync(context, new ExecutionStatement(metadata), CancellationToken.None);
 			await AssertBufferedResultCancellationAsync(scope, Assert.IsAssignableFrom<IAsyncEnumerable<int>>(context.Result));
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -1091,7 +1110,7 @@ public sealed class DataEngineTest
 			scope.Driver.CommandDispose = async () => { await Task.Yield(); throw command; };
 
 		var metadata = new DataCommand(null, scope.Name);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1113,7 +1132,7 @@ public sealed class DataEngineTest
 			Assert.Equal(1, Assert.Single(scope.Driver.Commands).Reader.DisposeCount);
 			Assert.Equal(1, Assert.Single(scope.Driver.Connections).DisposeCount);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -1125,7 +1144,7 @@ public sealed class DataEngineTest
 	{
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1174,7 +1193,7 @@ public sealed class DataEngineTest
 			Assert.Equal(failMapping ? new Exception[] { original, connection, command, mapping } : [mapped, connection, command], failure.InnerExceptions);
 			Assert.Same(original, mapped.InnerException);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Fact]
@@ -1182,7 +1201,7 @@ public sealed class DataEngineTest
 	{
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1197,7 +1216,7 @@ public sealed class DataEngineTest
 			Assert.Same(original, await Assert.ThrowsAsync<ProviderException>(() => iterator.MoveNextAsync().AsTask()));
 			await session.RollbackAsync().AsTask().WaitAsync(Timeout);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -1207,7 +1226,7 @@ public sealed class DataEngineTest
 	{
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1235,7 +1254,7 @@ public sealed class DataEngineTest
 			Assert.Equal(1, Assert.Single(scope.Driver.Commands).Reader.DisposeCount);
 			Assert.Equal(1, Assert.Single(scope.Driver.Commands).DisposeCount);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -1248,7 +1267,7 @@ public sealed class DataEngineTest
 		await using var scope = new Scope();
 		scope.Driver.Features.Set<Func<System.Data.Common.DbTransaction, System.Data.Common.DbException, bool>>(static (_, _) => false);
 		var metadata = new DataCommand(null, scope.Name);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1295,7 +1314,7 @@ public sealed class DataEngineTest
 
 			Assert.Equal(failMapping ? new Exception[] { original, cleanup, command, mapping } : [mapped, cleanup, command], errors.Skip(cancel ? 1 : 0));
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Fact]
@@ -1304,7 +1323,7 @@ public sealed class DataEngineTest
 		await using var scope = new Scope();
 		scope.Driver.Features.Set<Func<System.Data.Common.DbTransaction, System.Data.Common.DbException, bool>>(static (_, _) => false);
 		var metadata = new DataCommand(null, scope.Name);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1318,7 +1337,7 @@ public sealed class DataEngineTest
 			scope.Driver.Error = (_, _, _) => throw new InvalidOperationException();
 			Assert.Same(close, await Assert.ThrowsAsync<ProviderException>(() => iterator.DisposeAsync().AsTask()));
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	private sealed class ProviderException : System.Data.Common.DbException;
@@ -1330,7 +1349,7 @@ public sealed class DataEngineTest
 	{
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1361,7 +1380,7 @@ public sealed class DataEngineTest
 			Assert.Equal(1, Assert.Single(scope.Driver.Commands).DisposeCount);
 			await session.RollbackAsync().AsTask().WaitAsync(Timeout);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -1371,7 +1390,7 @@ public sealed class DataEngineTest
 	{
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1402,7 +1421,7 @@ public sealed class DataEngineTest
 			Assert.Equal(1, Assert.Single(scope.Driver.Connections).DisposeCount);
 			Assert.Equal(1, Assert.Single(scope.Driver.Commands).DisposeCount);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -1444,7 +1463,7 @@ public sealed class DataEngineTest
 		const int ROWS = 512;
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name, DataCommandMutability.Insert);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1489,7 +1508,7 @@ public sealed class DataEngineTest
 			Assert.Equal(1, Assert.Single(scope.Driver.Connections).DisposeCount);
 			Assert.Equal(64, locals[^1].Value);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -1500,7 +1519,7 @@ public sealed class DataEngineTest
 		await using var scope = new Scope();
 		using var cancellation = new CancellationTokenSource();
 		var metadata = new DataCommand(null, scope.Name, DataCommandMutability.Update);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1529,7 +1548,7 @@ public sealed class DataEngineTest
 			Assert.Equal(1, command.DisposeCount);
 			Assert.Equal(1, Assert.Single(scope.Driver.Connections).Transaction.RollbackCount);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Fact]
@@ -1537,7 +1556,7 @@ public sealed class DataEngineTest
 	{
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name, DataCommandMutability.Insert);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1549,7 +1568,7 @@ public sealed class DataEngineTest
 			await Assert.ThrowsAsync<DataException>(() => command.ExecuteReaderAsync(TestContext.Current.CancellationToken));
 			Assert.Empty(scope.Driver.Connections);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -1561,7 +1580,7 @@ public sealed class DataEngineTest
 	{
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name, DataCommandMutability.Insert);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1578,7 +1597,7 @@ public sealed class DataEngineTest
 			Assert.Same(cause, failure);
 			Assert.Empty(scope.Driver.Connections);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -1596,7 +1615,7 @@ public sealed class DataEngineTest
 		await using var scope = new Scope();
 		scope.Driver.Features.Set<Func<System.Data.Common.DbTransaction, System.Data.Common.DbException, bool>>(static (_, _) => false);
 		var metadata = new DataCommand(null, scope.Name, DataCommandMutability.Update);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1636,7 +1655,7 @@ public sealed class DataEngineTest
 			Assert.Equal(0, calls);
 			Assert.Equal(Transactions.TransactionStatus.Aborted, context.Session.Completion.Status);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -1649,7 +1668,7 @@ public sealed class DataEngineTest
 		await using var scope = new Scope();
 		scope.Driver.Features.Set<Func<System.Data.Common.DbTransaction, System.Data.Common.DbException, bool>>(static (_, _) => false);
 		var metadata = new DataCommand(null, scope.Name, DataCommandMutability.Update);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1679,7 +1698,7 @@ public sealed class DataEngineTest
 			Assert.Equal(repeated ? 0 : 1, calls);
 			Assert.Equal(repeated ? new Exception[] { canceled, cleanup, command, statement } : [canceled, mapped, cleanup, command, statement], failure.InnerExceptions);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -1692,7 +1711,7 @@ public sealed class DataEngineTest
 		await using var scope = new Scope();
 		await using var transaction = deferred ? new Transaction() : null;
 		var metadata = new DataCommand(null, scope.Name, deferred ? DataCommandMutability.None : DataCommandMutability.Update);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1735,7 +1754,7 @@ public sealed class DataEngineTest
 			Assert.Equal(drain ? 1 : 0, calls);
 			Assert.Equal(1, Assert.Single(scope.Driver.Commands).Reader.DisposeCount);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	private sealed class FailingResult
@@ -1755,7 +1774,7 @@ public sealed class DataEngineTest
 	{
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name, DataCommandMutability.Insert);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1792,7 +1811,7 @@ public sealed class DataEngineTest
 			Assert.Equal(new Exception[] { mapped, cleanup, statement }, failure.InnerExceptions);
 			Assert.Same(original, mapped.InnerException);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -1805,7 +1824,7 @@ public sealed class DataEngineTest
 		await using var scope = new Scope();
 		scope.Driver.Features.Set<Func<System.Data.Common.DbTransaction, System.Data.Common.DbException, bool>>(static (_, _) => false);
 		var metadata = new DataCommand(null, scope.Name, DataCommandMutability.Update);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1839,7 +1858,7 @@ public sealed class DataEngineTest
 			Assert.Equal(1, calls);
 			Assert.Equal(failCommand ? new Exception[] { mapped, cleanup, command } : [mapped, cleanup], failure.InnerExceptions);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -1851,7 +1870,7 @@ public sealed class DataEngineTest
 	{
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name, DataCommandMutability.Insert);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1894,7 +1913,7 @@ public sealed class DataEngineTest
 				throw notification;
 			}
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -1906,7 +1925,7 @@ public sealed class DataEngineTest
 	{
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name, DataCommandMutability.Insert);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1930,7 +1949,7 @@ public sealed class DataEngineTest
 			Assert.Same(reported, failure);
 			Assert.Equal(new Exception[] { map ? mapped : original, cleanup }, failure.InnerExceptions);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -1941,7 +1960,7 @@ public sealed class DataEngineTest
 	{
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name, DataCommandMutability.Insert);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -1973,7 +1992,7 @@ public sealed class DataEngineTest
 			Assert.Same(replacement, failure.InnerException);
 			Assert.Equal(1, Assert.Single(scope.Driver.Connections).Transaction.RollbackCount);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -1983,7 +2002,7 @@ public sealed class DataEngineTest
 	{
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name, DataCommandMutability.Update);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -2003,7 +2022,7 @@ public sealed class DataEngineTest
 			Assert.Equal(1, Assert.Single(scope.Driver.Connections).Transaction.RollbackCount);
 			Assert.Equal(1, Assert.Single(scope.Driver.Commands).Reader.DisposeCount);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -2015,7 +2034,7 @@ public sealed class DataEngineTest
 	{
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name, deferred ? DataCommandMutability.None : DataCommandMutability.Update);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -2036,7 +2055,7 @@ public sealed class DataEngineTest
 			Assert.Equal(1, calls);
 			Assert.Equal(new Exception[] { original, cleanup }, failure.InnerExceptions);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Fact]
@@ -2044,7 +2063,7 @@ public sealed class DataEngineTest
 	{
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name, DataCommandMutability.Insert);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -2062,7 +2081,7 @@ public sealed class DataEngineTest
 			Assert.False(await iterator.MoveNextAsync().AsTask().WaitAsync(Timeout));
 			Assert.Equal(1, Assert.Single(scope.Driver.Connections).Transaction.RollbackCount);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -2072,7 +2091,7 @@ public sealed class DataEngineTest
 	{
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -2089,7 +2108,7 @@ public sealed class DataEngineTest
 			Assert.Equal(1, Assert.Single(scope.Driver.Commands).DisposeCount);
 			await session.RollbackAsync().AsTask().WaitAsync(Timeout);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Theory]
@@ -2225,7 +2244,7 @@ public sealed class DataEngineTest
 	{
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -2254,7 +2273,7 @@ public sealed class DataEngineTest
 			Assert.Equal(1, Assert.Single(scope.Driver.Connections).DisposeCount);
 			Assert.Equal(1, Assert.Single(scope.Driver.Commands).DisposeCount);
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Fact]
@@ -2536,7 +2555,7 @@ public sealed class DataEngineTest
 		await using var scope = new Scope();
 		var metadata = new DataCommand(null, scope.Name, DataCommandMutability.Insert);
 		metadata.Parameters.Add("Value", DataType.Int32);
-		Mapping.Commands.Add(metadata);
+		Mapping.Default.Commands.Add(metadata);
 
 		try
 		{
@@ -2566,7 +2585,7 @@ public sealed class DataEngineTest
 					throw new TimeoutException();
 			}
 		}
-		finally { Mapping.Commands.Remove(metadata.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(metadata.QualifiedName); }
 	}
 
 	[Fact]
@@ -3033,12 +3052,12 @@ public sealed class DataEngineTest
 		scope.Driver.Features.Set<Features.IConnectionSharingFeature>(new SharedConnectionFeature());
 		var child = new DataEntity(null, $"Child{Guid.NewGuid():N}");
 		child.Properties.Simplex(nameof(Parent.Value), DataType.Int32, false);
-		Mapping.Entities.Add(child);
+		Mapping.Default.Entities.Add(child);
 
 		try
 		{
 			scope.Entity.Properties.Complex(nameof(Parent.Children), child.Name, false, DataAssociationMultiplicity.Many);
-			var schema = SchemaParser.Instance.Parse(scope.Name, "Value,Children{Value}", typeof(Parent));
+			var schema = new SchemaParser(Mapping.Default).Parse(scope.Name, "Value,Children{Value}", typeof(Parent));
 			using var context = new DataSelectContext(scope.Access, scope.Name, typeof(Parent), null, null, schema, null, null);
 			await using var session = context.Session;
 			var statement = new SelectStatement(scope.Entity);
@@ -3090,7 +3109,7 @@ public sealed class DataEngineTest
 			Assert.False(root.Context.IsCompletionRequested);
 			await root.RollbackAsync().WaitAsync(Timeout);
 		}
-		finally { Mapping.Entities.Remove(child.Name); }
+		finally { Mapping.Default.Entities.Remove(child.Name); }
 	}
 
 	private sealed class SharedConnectionFeature : Features.ConnectionSharingFeature
@@ -3104,7 +3123,7 @@ public sealed class DataEngineTest
 		await using var scope = new Scope();
 		var child = new DataEntity(null, $"Child{Guid.NewGuid():N}");
 		child.Properties.Simplex(nameof(Parent.Value), DataType.Int32, false);
-		Mapping.Entities.Add(child);
+		Mapping.Default.Entities.Add(child);
 		scope.Entity.Properties.Complex(nameof(Parent.Children), child.Name, false, DataAssociationMultiplicity.Many);
 		var failure = new InvalidOperationException();
 		var entered = new Gate();
@@ -3119,7 +3138,7 @@ public sealed class DataEngineTest
 
 		try
 		{
-			var schema = SchemaParser.Instance.Parse(scope.Name, "Value,Children{Value}", typeof(Parent));
+			var schema = new SchemaParser(Mapping.Default).Parse(scope.Name, "Value,Children{Value}", typeof(Parent));
 			using var context = new DataSelectContext(scope.Access, scope.Name, typeof(Parent), null, null, schema, null, null);
 			await using var session = context.Session;
 			var statement = new SelectStatement(scope.Entity);
@@ -3148,7 +3167,7 @@ public sealed class DataEngineTest
 		finally
 		{
 			entered.Release.TrySetResult();
-			Mapping.Entities.Remove(child.Name);
+			Mapping.Default.Entities.Remove(child.Name);
 		}
 	}
 
@@ -3165,7 +3184,7 @@ public sealed class DataEngineTest
 			this.Driver = new Driver(open);
 			this.Entity = new DataEntity(null, $"Engine{Guid.NewGuid():N}");
 			this.Entity.Properties.Simplex(nameof(Row.Value), DataType.Int32, false);
-			Mapping.Entities.Add(this.Entity);
+			Mapping.Default.Entities.Add(this.Entity);
 			this.Access = new DataAccess("Engine");
 			this.Provider = (DataProvider)this.Access.Provider;
 			this.Provider.Multiplexer = new Multiplexer(new DataConnectorTest.DataSourceMocker(this.Driver));
@@ -3184,7 +3203,7 @@ public sealed class DataEngineTest
 			}
 			finally
 			{
-				Mapping.Entities.Remove(this.Entity.Name);
+				Mapping.Default.Entities.Remove(this.Entity.Name);
 			}
 		}
 	}

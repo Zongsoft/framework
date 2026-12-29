@@ -597,13 +597,13 @@ public sealed class DataAsyncPipelineTest
 		public string Name { get; } = $"Pipeline_{Guid.NewGuid():N}";
 		public ModelScope()
 		{
-			Mapping.Entities.Add(new DataEntity(null, this.Name));
-			Mapping.Commands.Add(new DataCommand(null, this.Name));
+			Mapping.Default.Entities.Add(new DataEntity(null, this.Name));
+			Mapping.Default.Commands.Add(new DataCommand(null, this.Name));
 		}
 		public void Dispose()
 		{
-			Mapping.Entities.Remove(this.Name);
-			Mapping.Commands.Remove(this.Name);
+			Mapping.Default.Entities.Remove(this.Name);
+			Mapping.Default.Commands.Remove(this.Name);
 		}
 	}
 

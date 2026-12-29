@@ -119,6 +119,11 @@ public abstract class Expression : IExpression
 	/// <returns>返回的求非后的逻辑表达式。</returns>
 	public static UnaryExpression Not(IExpression operand) => new(Operator.Not, operand);
 
+	/// <summary>创建一个表示按位取反运算的单目表达式。</summary>
+	/// <param name="operand">指定要按位取反的表达式。</param>
+	/// <returns>返回按位取反后的表达式。</returns>
+	public static UnaryExpression BitwiseNot(IExpression operand) => new(Operator.BitwiseNot, operand);
+
 	/// <summary>创建一个赋值的二元表达式。</summary>
 	/// <param name="left">指定的赋值表达式的左路部分，即赋值目标。</param>
 	/// <param name="right">指定的赋值表达式的右路部分，即取值来源。</param>

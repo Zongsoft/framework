@@ -205,6 +205,37 @@ Each event has one descriptor: use `EventDescriptor<TArgument>` for a single arg
 
 Explicitly register `DataServiceBase<TModel>.EventFilterBase` to reuse event data preparation and single/collection callbacks for insert, update, delete, upsert, and import. Business modules retain event declarations and publication; reads are excluded. See [data service write events](docs/data-service-events.md) for usage, Returning requirements, and input lifetime.
 
+## Condition expressions
+
+In Core 8.10.0 (in development), parse a filter once with `Zongsoft.Data.Condition.Expression` and bind a separate set of values for each query.
+
+```csharp
+var expression = Condition.Expression.Parse(
+	"StoreId IN @Stores AND Amount BETWEEN (@Min~@Max)",
+	ConditionBehaviors.IgnoreNullOrEmpty);
+
+var criteria = expression.Bind(new Zongsoft.Collections.Parameters
+{
+	["Stores"] = new[] { 1, 3 },
+	["Min"] = 100M,
+	["Max"] = null,
+});
+
+var text = criteria.ToString("X");
+var restored = Condition.Expression.Parse(text).Bind();
+```
+
+This produces `StoreId IN [1, 3] AND Amount >= 100M`. Parameter names are case insensitive. Supply every parameter even when ignoring null values. Missing parameters and incompatible values raise `DataArgumentException`. If all terms are omitted, `Bind()` returns `null`. Enforce mandatory access restrictions independently.
+
+- `Parse` defaults to `ConditionBehaviors.None`. Pass a common behavior or a delegate that selects one per `Term`. Inspect `Terms` for fields, parameters and source spans. For diagnostics, call `ToString()` on `Term`, `Field` or `Parameter` to see a term summary, a full field path or a parameter reference. On failure, use the `Error.Offset`, `Length` and `Code` returned by `TryParse`.
+- `IgnoreNull` skips null and `DBNull`. `IgnoreEmpty` skips blank strings and empty collections. Bind `IN` to a collection or supply individual values in `[@A, @B]`. If filtering removes every element, the term is omitted. Literal constants and parameters inside calculations and functions retain their values.
+- With `IgnoreNull` disabled and `@Value` null, both `@Value = Approved` and `Approved = @Value` bind to `Approved = null`. The same rule applies to `!=`. Direct parameters on either side of `<`, `<=`, `>` or `>=` must have non-null values.
+- `!Enabled` is logical NOT. `~Flags` is the bitwise complement. When upgrading to Core 8.10.0, change any C# use of `~Operand` for logical NOT to `!Operand`. In `BETWEEN (100~500)`, `~` separates the bounds. The X format writes `==` as `=` and `*=` as `LIKE`.
+- `Operand.Count()` and `Operand.Count("*")` both count rows and format as `#COUNT(*)`. `Operand.Count("Details.*")` formats as `#COUNT(Details.*)`. Use `#COUNT(Details.* WHERE Canceled = false)` to filter related rows. `HasWildcard` is `true` for these row counts and `false` for aggregates over a field. Only row counts accept `*` in an aggregate. Backticks cannot turn it into a field name in an aggregate. Row counts ignore `DISTINCT`, so `#COUNT(DISTINCT Details.*)` formats as `#COUNT(Details.*)` after binding. A distinct count requires a field, as in `#COUNT(DISTINCT Id)`.
+- Standalone aggregates and grouped projections use `DataAggregate`. A `null` or empty name and `*` count parent rows. `Details.*` counts directly related rows. All these forms set `HasWildcard` to `true`, require `Count` and ignore `distinct`. Specify a field to count distinct values, as in `DataAggregate.Count("Details.ProductId", true)`.
+- `AND` binds more tightly than `OR`. Use `AND(Id = 17)` or `OR(Id = 17)` to preserve a single-item group. `LIKE` uses the supplied pattern. Escape special field names with backticks. Numeric suffixes such as `U`, `UL`, `L`, `F`, `D` and `M` and aliases such as `Date'2026-06-30'` specify the type of a literal.
+- The framework JSON serializer writes `ICondition`, `Condition` and `ConditionCollection` as bound X-format strings. An empty root collection becomes JSON `null`. Unbound parameters, JSON objects and arrays are rejected on read. Keep the original template text for rebinding.
+
 ## Condition lookup
 
 `Criteria.Transform` resolves each path segment against property names and aliases on the criteria model. Conditions on the same nested model accumulate. Non-strict mode skips unknown paths and keeps the remaining conditions. Strict mode throws a `DataArgumentException` for an unknown condition field. Its `Name` preserves the requested field path. Zongsoft.Web maps this exception to HTTP 400.
@@ -224,6 +255,8 @@ criteria.TryGetValue<uint>("BuildingId", out var buildingId); // false: multiple
 ```
 
 ## Asynchronous data operations
+
+In Core 8.10.0 (in development), `IDataAccess.Mapping` exposes the mapping selected for the accessor. Create `new Mapping("Orders")` to register entities and commands directly. Each registered entity’s properties belong to its mapping. Import `Zongsoft.Data.Metadata` and call `property.GetTarget()` to resolve the final entity of a navigation property. Use `Mapping.Default` for the current environment’s unnamed mapping. `Mapping.Get("Orders")` returns `null` for an unknown name. See [Data mapping files](../Zongsoft.Data/README.md#mapping) for mapping and connection group selection.
 
 IDataAccess and IDataService expose asynchronous database methods. Scalar and write operations return ValueTask; queries return IAsyncEnumerable<T>, with cancellation tokens last. Consume queries with await foreach; leaving enumeration early still releases reader resources. Use await using for accessors you own, and leave shared accessors to their owner.
 

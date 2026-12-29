@@ -99,11 +99,24 @@ public class MySqlExpressionVisitor : ExpressionVisitorBase
 	{
 		if(expression is CastFunctionExpression casting)
 		{
-			context.Write("CONVERT(");
-			this.OnVisit(context, casting.Value);
-			context.Write(",");
-			context.Write(this.Dialect.GetDataType(casting.Type, casting.Length, casting.Precision, casting.Scale));
-			context.Write(")");
+			var type = casting.Type.DbType switch
+			{
+				DbType.SByte or DbType.Int16 or DbType.Int32 or DbType.Int64 => "signed",
+				DbType.Boolean or DbType.Byte or DbType.UInt16 or DbType.UInt32 or DbType.UInt64 => "unsigned",
+				DbType.AnsiString or DbType.AnsiStringFixedLength or DbType.String or DbType.StringFixedLength => casting.Length > 0 ? $"char({casting.Length})" : "char",
+				DbType.Binary => casting.Length > 0 ? $"binary({casting.Length})" : "binary",
+				DbType.Decimal or DbType.VarNumeric => casting.Precision > 0 ? $"decimal({casting.Precision},{casting.Scale})" : "decimal",
+				DbType.Double => "double",
+				DbType.Single => "float",
+				_ => this.Dialect.GetDataType(casting.Type, casting.Length, casting.Precision, casting.Scale),
+			};
+
+			context.Write("CAST(");
+			VisitArgument(context, casting.Value);
+			context.Write($" AS {type})");
+
+			if(!string.IsNullOrEmpty(casting.Alias))
+				context.Write(" AS " + this.Dialect.GetAlias(casting.Alias));
 
 			return;
 		}
@@ -216,9 +229,9 @@ public class MySqlExpressionVisitor : ExpressionVisitorBase
 			DataAggregateFunction.Average => "AVG",
 			DataAggregateFunction.Maximum => "MAX",
 			DataAggregateFunction.Minimum => "MIN",
-			DataAggregateFunction.Deviation => "STDEV",
-			DataAggregateFunction.DeviationPopulation => "STDEV_POP",
-			DataAggregateFunction.Variance => "VARIANCE",
+			DataAggregateFunction.Deviation => "STDDEV_SAMP",
+			DataAggregateFunction.DeviationPopulation => "STDDEV_POP",
+			DataAggregateFunction.Variance => "VAR_SAMP",
 			DataAggregateFunction.VariancePopulation => "VAR_POP",
 			_ => throw new NotSupportedException(string.Format(Properties.Resources.ExpressionVisitor_AggregateInvalid_Message, function)),
 		};

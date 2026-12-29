@@ -55,13 +55,22 @@ public ref struct TokenScanner
 	#endregion
 
 	#region 公共方法
+	/// <summary>读取下一个词素。</summary>
+	/// <returns>返回当前词素，当到达原文末尾时返回空。</returns>
 	public Token Scan() => this.Scan(out _, out _);
 
 	/// <summary>读取下一个词素，并返回其在原文中的起始位置与长度。</summary>
 	/// <param name="position">当前词素在原文中的起始位置。</param>
 	/// <param name="length">当前词素占用的字符数。</param>
 	/// <returns>返回当前词素，当到达原文末尾时返回空。</returns>
-	public Token Scan(out int position, out int length)
+	public Token Scan(out int position, out int length) => this.Scan(out position, out length, null);
+
+	/// <summary>读取下一个词素，并返回其在原文中的起始位置与长度，可指定优先使用的分词器。</summary>
+	/// <param name="position">当前词素在原文中的起始位置。</param>
+	/// <param name="length">当前词素占用的字符数。</param>
+	/// <param name="first">优先使用的分词器。</param>
+	/// <returns>返回当前词素，当到达原文末尾时返回空。</returns>
+	internal Token Scan(out int position, out int length, ITokenizer first)
 	{
 		ObjectDisposedException.ThrowIf(_lexer == null, typeof(TokenScanner));
 
@@ -76,9 +85,9 @@ public ref struct TokenScanner
 
 		var remaining = _text[_position..];
 
-		for(int i = 0; i < _lexer.Tokenizers.Count; i++)
+		for(int i = first == null ? 0 : -1; i < _lexer.Tokenizers.Count; i++)
 		{
-			var result = _lexer.Tokenizers[i].Tokenize(remaining);
+			var result = (i < 0 ? first : _lexer.Tokenizers[i]).Tokenize(remaining);
 
 			if(result.Token != null)
 			{

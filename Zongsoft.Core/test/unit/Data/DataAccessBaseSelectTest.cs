@@ -14,8 +14,8 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 {
 	private readonly string _entityName = $"P0_Select_{Guid.NewGuid():N}";
 
-	public DataAccessBaseSelectTest() => Mapping.Entities.Add(new DataEntity(null, _entityName));
-	public void Dispose() => Mapping.Entities.Remove(_entityName);
+	public DataAccessBaseSelectTest() => Mapping.Default.Entities.Add(new DataEntity(null, _entityName));
+	public void Dispose() => Mapping.Default.Entities.Remove(_entityName);
 
 	[Fact]
 	public async Task SelectAsync_ContextCreatedBeforeDisposalFinishesOnce()
@@ -42,7 +42,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 	public async Task SequencerAsync_DefaultIntervalAndTokenReachProvider(bool byProperty)
 	{
 		var property = new DataEntitySimplexProperty("Id", System.Data.DbType.Int64, false);
-		Mapping.Entities[_entityName].Properties.Add(property);
+		Mapping.Default.Entities[_entityName].Properties.Add(property);
 		await using var accessor = new TestDataAccess();
 		using var cancellation = new CancellationTokenSource();
 		var sequencer = accessor.Sequencer;

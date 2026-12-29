@@ -205,6 +205,37 @@ if(options.CanCompress(data.Length) && Compressor.IsSupported(options.Name, bloc
 
 通过显式挂载 `DataServiceBase<TModel>.EventFilterBase`，可以复用新增、更新、删除、增改和导入的事件数据准备与单条/集合回调。业务模块保留事件声明及发布入口；读取操作不参与。用法、Returning 要求和输入生命周期见[数据服务写入事件](docs/data-service-events.zh-Hans.md)。
 
+## 条件表达式
+
+Core 8.10.0（开发版）可用 `Zongsoft.Data.Condition.Expression` 解析一次筛选条件，再为每次查询绑定独立参数。
+
+```csharp
+var expression = Condition.Expression.Parse(
+	"StoreId IN @Stores AND Amount BETWEEN (@Min~@Max)",
+	ConditionBehaviors.IgnoreNullOrEmpty);
+
+var criteria = expression.Bind(new Zongsoft.Collections.Parameters
+{
+	["Stores"] = new[] { 1, 3 },
+	["Min"] = 100M,
+	["Max"] = null,
+});
+
+var text = criteria.ToString("X");
+var restored = Condition.Expression.Parse(text).Bind();
+```
+
+示例得到 `StoreId IN [1, 3] AND Amount >= 100M`。参数名忽略大小写。即使允许忽略空值，调用方也须提供所有参数。缺失参数或值的形态不符会引发 `DataArgumentException`。所有条件均被忽略时，`Bind()` 返回 `null`。应用须单独保留必要的访问限制。
+
+- `Parse` 默认使用 `ConditionBehaviors.None`。可传入统一行为或按 `Term` 选择行为的委托。解析成功后可从 `Terms` 读取每项的字段、参数和原文位置。调试时可调用 `Term`、`Field`、`Parameter` 的 `ToString()` 查看条件项摘要、字段全名和参数引用。语法错误可由 `TryParse` 返回的 `Error.Offset`、`Length` 和 `Code` 定位。
+- `IgnoreNull` 忽略空引用和 `DBNull`，`IgnoreEmpty` 忽略空白字符串和空集合。`IN` 可绑定集合或逐项绑定 `[@A, @B]`，过滤后没有元素的条件会被忽略。直接书写的常量及运算和函数内部的参数保留原值。
+- 未启用 `IgnoreNull` 时，若 `@Value` 为空，`@Value = Approved` 与 `Approved = @Value` 均绑定为 `Approved = null`，`!=` 同理。`<`、`<=`、`>`、`>=` 两侧的直接参数都不能绑定空值。
+- `!Enabled` 表示逻辑非，`~Flags` 表示按位取反。升级到 Core 8.10.0 时，若原有 C# 代码用 `~Operand` 表示逻辑非，请改用 `!Operand`。`BETWEEN (100~500)` 中的 `~` 分隔范围边界。`==` 和 `*=` 在 X 格式中分别写为 `=` 和 `LIKE`。
+- `Operand.Count()` 和 `Operand.Count("*")` 均按行计数，写为 `#COUNT(*)`。`Operand.Count("Details.*")` 写为 `#COUNT(Details.*)`，可用 `#COUNT(Details.* WHERE Canceled = false)` 筛选关联行。以上行计数的 `HasWildcard` 均为 `true`，按字段聚合时为 `false`。聚合中的 `*` 只用于行计数，不能用反引号将其作为字段名。行计数忽略 `DISTINCT`，例如 `#COUNT(DISTINCT Details.*)` 绑定后写为 `#COUNT(Details.*)`。去重计数须指定字段，如 `#COUNT(DISTINCT Id)`。
+- 独立聚合和分组投影使用 `DataAggregate`。`null`、空名称和 `*` 统计主记录，`Details.*` 统计直接关联的明细行。以上写法的 `HasWildcard` 均为 `true`，只允许 `Count`，并忽略 `distinct`。按字段去重时请指定具体字段，例如 `DataAggregate.Count("Details.ProductId", true)`。
+- `AND` 优先于 `OR`。单项条件集合用 `AND(Id = 17)` 或 `OR(Id = 17)` 保留组合方式。`LIKE` 使用传入的匹配模式。特殊字段名使用反引号。数值后缀如 `U`、`UL`、`L`、`F`、`D`、`M` 和类型别名如 `Date'2026-06-30'` 指明常量类型。
+- 框架 JSON 序列化器将 `ICondition`、`Condition` 和 `ConditionCollection` 写为已绑定的 X 格式字符串，根空集合写为 JSON `null`。读取时拒绝未绑定的参数、对象及数组。保存可重复绑定的模板时请保留原文。
+
 ## 条件查找
 
 `Criteria.Transform` 按条件模型的属性名或别名逐级解析字段路径。同一嵌套模型的多个条件会合并。非严格模式忽略未定义的路径并保留其余条件。严格模式遇到未定义的路径会抛出 `DataArgumentException`，其 `Name` 保留请求中的字段路径。Zongsoft.Web 将此异常映射为 HTTP 400。
@@ -224,6 +255,8 @@ criteria.TryGetValue<uint>("BuildingId", out var buildingId); // false：多个�
 ```
 
 ## 异步数据操作
+
+在 Core 8.10.0（开发版）中，`IDataAccess.Mapping` 是访问器使用的映射。直接构造 `new Mapping("Orders")` 可手工登记实体与命令。已登记实体的属性不能跨映射复用。在 `Zongsoft.Data.Metadata` 命名空间中，可用 `property.GetTarget()` 获取导航属性的最终目标实体。使用 `Mapping.Default` 获取当前环境的无名映射，`Mapping.Get("Orders")` 在名称不存在时返回 `null`。选择映射和连接组的规则见 [Data 映射文件](../Zongsoft.Data/README.zh-Hans.md#mapping)。
 
 IDataAccess 和 IDataService 使用异步数据库方法。标量和写入操作返回 ValueTask，查询返回 IAsyncEnumerable<T>；取消令牌位于参数末尾。查询用 await foreach 消费，提前结束也会释放读取资源。自建数据访问器使用 await using，共享访问器由其所有者释放。
 

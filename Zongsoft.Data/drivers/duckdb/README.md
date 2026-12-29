@@ -14,7 +14,7 @@
 
 [**Z**ongsoft.**D**ata.**D**uckDB](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/duckdb) is a low-level data engine driver in the [_**Z**ongsoft_](https://github.com/Zongsoft/framework) open-source framework. It provides access to [_**D**uckDB_](https://duckdb.org) and is transparent to upper-layer applications; deploy this plugin library to the application plugin directory to enable it.
 
-The host must provide `Zongsoft.Core` 8.9.0 or later and load `Zongsoft.Data` 8.4.0 or later.
+The host must provide `Zongsoft.Core` 8.10.0 or later and load `Zongsoft.Data` 8.5.0 or later.
 
 ## Bulk Imports
 
@@ -68,6 +68,8 @@ Console.WriteLine(await command.ExecuteScalarAsync());
 The result is 42. This low-level example deliberately owns its connection; engine-managed operations instead own sessions and transactions.
 
 ## Limits and Troubleshooting
+
+With Data 8.5.0 (in development), the integer expression `Flags ^ 3` maps to `xor(Flags, 3)` in DuckDB.
 
 Use asynchronous data APIs for queries and imports, consume results with `await foreach`, and await transaction completion and disposal. DuckDB execution and bulk appends remain synchronous underneath these APIs.
 

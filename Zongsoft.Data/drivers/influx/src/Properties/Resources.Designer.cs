@@ -79,6 +79,15 @@ namespace Zongsoft.Data.Influx.Properties {
         }
 
         /// <summary>
+        ///   查找类似 The Influx driver does not support the &apos;{0}&apos; operator. 的本地化字符串。
+        /// </summary>
+        internal static string ExpressionVisitor_OperatorUnsupported_Message {
+            get {
+                return ResourceManager.GetString("ExpressionVisitor.OperatorUnsupported.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 The Influx driver does not support the &apos;{0}&apos; sequence function. 的本地化字符串。
         /// </summary>
         internal static string ExpressionVisitor_SequenceUnsupported_Message {

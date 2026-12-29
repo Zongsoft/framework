@@ -42,15 +42,34 @@ public class TDengineExpressionVisitor : ExpressionVisitorBase
 			return;
 		}
 
-		/*
-		 * 注意：TDengine 对参数名的首字符有不同的含义：
-		 *    $ 打头表示标签字段对应的参数；
-		 *    @ 打头表示数据字段对应的参数。
-		 */
+		//查询保留原名以便按锚点回填。
+		if(context.Find<IStatementBase>(-1) is ISelectStatementBase)
+		{
+			WritePositionalParameter(context, parameter);
+			return;
+		}
+
+		//写入以 $ 和 @ 区分标签与数据。
 		var prefix = parameter.Field.IsTagField() ? '$' : '@';
 		parameter.Name = prefix + parameter.Name.TrimStart('$', '@');
-
 		context.Write('?');
+	}
+
+	protected override void VisitUnary(ExpressionVisitorContext context, UnaryExpression unary)
+	{
+		//逻辑非仅用于谓词。
+		if(unary.Operator == Operator.Not && !IsPredicate(unary.Operand))
+			throw new NotSupportedException(string.Format(Properties.Resources.ExpressionVisitor_OperatorUnsupported_Message, unary.Operator));
+
+		base.VisitUnary(context, unary);
+	}
+
+	protected override void VisitBinary(ExpressionVisitorContext context, BinaryExpression expression)
+	{
+		if(expression.Operator is Operator.AndAlso or Operator.OrElse && !IsPredicate(expression))
+			throw new NotSupportedException(string.Format(Properties.Resources.ExpressionVisitor_OperatorUnsupported_Message, expression.Operator));
+
+		base.VisitBinary(context, expression);
 	}
 
 	protected override void VisitStatement(ExpressionVisitorContext context, IStatementBase statement)
@@ -90,14 +109,14 @@ public class TDengineExpressionVisitor : ExpressionVisitorBase
 
 	protected override void VisitFunction(ExpressionVisitorContext context, MethodExpression expression)
 	{
-		if(expression is CastFunctionExpression casting)
+		if(expression is AggregateExpression { Function: DataAggregateFunction.Median } median)
 		{
-			context.Write("CONVERT(");
-			this.OnVisit(context, casting.Value);
-			context.Write(",");
-			context.Write(this.Dialect.GetDataType(casting.Type, casting.Length, casting.Precision, casting.Scale));
-			context.Write(")");
+			if(median.Distinct)
+				throw new NotSupportedException(string.Format(Properties.Resources.ExpressionVisitor_AggregateInvalid_Message, median.Function));
 
+			var percentile = MethodExpression.Function(this.Dialect.GetMethodName(median), median.Arguments[0], Expression.Constant(50));
+			percentile.Alias = median.Alias;
+			base.VisitFunction(context, percentile);
 			return;
 		}
 
@@ -168,7 +187,7 @@ public class TDengineExpressionVisitor : ExpressionVisitorBase
 			DbType.StringFixedLength => length > 0 ? $"nchar({length})" : "nchar(4096)",
 			DbType.Binary => length > 0 ? $"varbinary({length})" : "varbinary(16382)",
 			DbType.Boolean => "bool",
-			DbType.Byte => "unsigned tinyint",
+			DbType.Byte => "tinyint unsigned",
 			DbType.SByte => "tinyint",
 			DbType.Date => "timestamp",
 			DbType.DateTime => "timestamp",
@@ -180,9 +199,9 @@ public class TDengineExpressionVisitor : ExpressionVisitorBase
 			DbType.Int64 => "bigint",
 			DbType.Object => "json",
 			DbType.Time => "timestamp",
-			DbType.UInt16 => "unsigned smallint",
-			DbType.UInt32 => "unsigned int",
-			DbType.UInt64 => "unsigned bigint",
+			DbType.UInt16 => "smallint unsigned",
+			DbType.UInt32 => "int unsigned",
+			DbType.UInt64 => "bigint unsigned",
 			DbType.Currency => "double",
 			DbType.Decimal => "double",
 			DbType.Double => "double",
@@ -229,9 +248,10 @@ public class TDengineExpressionVisitor : ExpressionVisitorBase
 			DataAggregateFunction.Average => "AVG",
 			DataAggregateFunction.Maximum => "MAX",
 			DataAggregateFunction.Minimum => "MIN",
-			DataAggregateFunction.Deviation => "STDEV",
-			DataAggregateFunction.DeviationPopulation => "STDEV_POP",
-			DataAggregateFunction.Variance => "VARIANCE",
+			DataAggregateFunction.Median => "PERCENTILE",
+			DataAggregateFunction.Deviation => "STDDEV_SAMP",
+			DataAggregateFunction.DeviationPopulation => "STDDEV_POP",
+			DataAggregateFunction.Variance => "VAR_SAMP",
 			DataAggregateFunction.VariancePopulation => "VAR_POP",
 			_ => throw new NotSupportedException(string.Format(Properties.Resources.ExpressionVisitor_AggregateInvalid_Message, function)),
 		};

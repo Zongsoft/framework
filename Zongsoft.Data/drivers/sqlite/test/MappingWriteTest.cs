@@ -28,9 +28,9 @@ public class MappingWriteTest(DatabaseFixture database)
 			</schema>
 			""");
 		var accessor = database.Accessor;
-		Mapping.Entities.Add(MetadataFile.Load(reader).Entities[name]);
-		var command = Mapping.Commands.Add($"Setup{name}");
-		var check = Mapping.Commands.Add($"Check{name}");
+		database.Accessor.Mapping.Entities.Add(MetadataFile.Load(reader).Entities[name]);
+		var command = database.Accessor.Mapping.Commands.Add($"Setup{name}");
+		var check = database.Accessor.Mapping.Commands.Add($"Check{name}");
 
 		try
 		{
@@ -53,9 +53,9 @@ public class MappingWriteTest(DatabaseFixture database)
 		finally
 		{
 			await accessor.ExecuteAsync(command.Script(SQLiteDriver.NAME, $"DROP TABLE IF EXISTS {name}").QualifiedName);
-			Mapping.Entities.Remove(name);
-			Mapping.Commands.Remove(command.QualifiedName);
-			Mapping.Commands.Remove(check.QualifiedName);
+			database.Accessor.Mapping.Entities.Remove(name);
+			database.Accessor.Mapping.Commands.Remove(command.QualifiedName);
+			database.Accessor.Mapping.Commands.Remove(check.QualifiedName);
 		}
 
 		async Task CheckAsync(int id, int owner, int value)

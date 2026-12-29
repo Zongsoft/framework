@@ -22,10 +22,16 @@ using System.Collections.Generic;
 
 namespace Zongsoft.Data.Metadata;
 
-public class DataCommandCollection() : ICollection<IDataCommand>
+public class DataCommandCollection : ICollection<IDataCommand>
 {
 	#region 成员字段
+	private readonly Mapping _mapping;
 	private readonly Collections.SynchronizedDictionary<string, IDataCommand> _dictionary = new(StringComparer.OrdinalIgnoreCase);
+	#endregion
+
+	#region 构造函数
+	public DataCommandCollection() { }
+	internal DataCommandCollection(Mapping mapping) => _mapping = mapping;
 	#endregion
 
 	#region 公共属性
@@ -38,12 +44,40 @@ public class DataCommandCollection() : ICollection<IDataCommand>
 	public void Add(IDataCommand command)
 	{
 		ArgumentNullException.ThrowIfNull(command);
-		if(!_dictionary.TryAdd(command.QualifiedName, command))
+		if(!this.TryAdd(command))
 			throw new InvalidOperationException(string.Format(Properties.Resources.DataCommand_Duplicate_Message, command.QualifiedName));
 	}
 
-	public bool TryAdd(IDataCommand command) => command != null && _dictionary.TryAdd(command.QualifiedName, command);
-	public IDataCommand GetOrAdd(IDataCommand command) => command == null ? null : _dictionary.GetOrAdd(command.QualifiedName, command);
+	public bool TryAdd(IDataCommand command)
+	{
+		if(command == null)
+			return false;
+
+		this.Register(command, out var added);
+		return added;
+	}
+
+	public IDataCommand GetOrAdd(IDataCommand command) => command == null ? null : this.Register(command, out _);
+	private IDataCommand Register(IDataCommand command, out bool added)
+	{
+		bool inserted = false;
+		var result = _dictionary.GetOrAdd(command.QualifiedName, _ =>
+		{
+			if(_mapping != null)
+			{
+				if(command is Mapping.IMember member)
+					member.Bind(_mapping);
+				else if(command.Mapping != _mapping)
+					throw new InvalidOperationException(Properties.Resources.Mapping_OwnerReadOnly_Message);
+			}
+
+			inserted = true;
+			return command;
+		});
+
+		added = inserted;
+		return result;
+	}
 
 	public bool Contains(string qualifiedName) => qualifiedName != null && _dictionary.ContainsKey(qualifiedName);
 	public bool Contains(string name, string @namespace) => name != null && _dictionary.ContainsKey(DataUtility.Qualify(name, @namespace));
@@ -93,7 +127,7 @@ public class DataCommandCollection() : ICollection<IDataCommand>
 		{
 			// 在锁外登记参数。若已有其他调用率先登记，使用候选命令的参数核对，避免再次枚举输入。
 			var candidate = new DataCommand(null, key, mutability).Script(driver, script, parameters);
-			command = _dictionary.GetOrAdd(key, candidate);
+			command = this.GetOrAdd(candidate);
 
 			if(ReferenceEquals(command, candidate))
 				return command;

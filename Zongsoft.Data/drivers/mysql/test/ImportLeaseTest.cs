@@ -25,10 +25,10 @@ public sealed class ImportLeaseTest : IDisposable
 	public ImportLeaseTest()
 	{
 		_entity.Properties.Simplex(nameof(Row.Balance), DataType.Int32, false);
-		Mapping.Entities.Add(_entity);
+		Mapping.Default.Entities.Add(_entity);
 	}
 
-	public void Dispose() => Mapping.Entities.Remove(_entity.QualifiedName);
+	public void Dispose() => Mapping.Default.Entities.Remove(_entity.QualifiedName);
 
 	[Theory]
 	[InlineData(1213, false)]
@@ -43,7 +43,7 @@ public sealed class ImportLeaseTest : IDisposable
 			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			var options = new DataImportOptions();
-			var command = Mapping.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, $"UPDATE {_entity.Name} SET Balance=Balance+1");
+			var command = Mapping.Default.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, $"UPDATE {_entity.Name} SET Balance=Balance+1");
 			MySqlException error = null;
 			var enumerations = 0;
 
@@ -72,7 +72,7 @@ public sealed class ImportLeaseTest : IDisposable
 
 				Assert.Equal(code, error.Number);
 			}
-			finally { Mapping.Commands.Remove(command.QualifiedName); }
+			finally { Mapping.Default.Commands.Remove(command.QualifiedName); }
 
 			async IAsyncEnumerable<Row> Rows()
 			{

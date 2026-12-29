@@ -28,6 +28,16 @@ public abstract class DataAccessProviderBase<TDataAccess> : IDataAccessProvider,
 {
 	#region 成员字段
 	private readonly MemoryCache _accesses = new();
+	private readonly IApplicationContext _application;
+	private readonly IServiceProvider<Mapping> _mappings;
+	#endregion
+
+	#region 构造函数
+	protected DataAccessProviderBase(IApplicationContext application = null, IServiceProvider<Mapping> mappings = null)
+	{
+		_application = application;
+		_mappings = mappings;
+	}
 	#endregion
 
 	#region 公共属性
@@ -42,40 +52,44 @@ public abstract class DataAccessProviderBase<TDataAccess> : IDataAccessProvider,
 
 	/// <summary>根据名称和访问选项获取共享数据访问器。</summary>
 	/// <param name="name">访问器名称。未提供显式连接设置时，找不到指定名称则使用默认连接。</param>
-	/// <param name="options">包含连接设置和过滤器的访问选项。</param>
-	/// <returns>返回与连接设置、模块服务和过滤器匹配的共享访问器。</returns>
+	/// <param name="options">包含映射、连接设置和过滤器的访问选项。</param>
+	/// <returns>返回与映射、连接设置、模块服务和过滤器匹配的共享访问器。</returns>
 	public TDataAccess GetAccessor(string name, IDataAccessOptions options = null)
 	{
+		var mapping = options?.Mapping;
 		var settings = options?.Settings?.ToArray();
+		name = name?.Trim();
 
 		if(string.IsNullOrEmpty(name) || settings is null or { Length: 0 })
 		{
-			var connections = GetConnectionSettings() ?? throw new DataException(Properties.Resources.DataAccess_MissingConnections_Message);
-			name = GetName(name, connections);
+			var connections = this.GetConnectionSettings() ?? throw new DataException(Properties.Resources.DataAccess_MissingConnections_Message);
+			if(string.IsNullOrEmpty(name))
+				name = GetGroupName(connections.Default);
 
 			if(settings is null or { Length: 0 })
 			{
-				var prefix = $"{name}#";
-				settings = connections.Where(setting =>
-					setting.Name.Equals(name, StringComparison.OrdinalIgnoreCase) ||
-					setting.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToArray();
+				settings = GetSettings(connections, name);
+				if(settings.Length == 0)
+					settings = GetSettings(connections, GetGroupName(connections.Default));
 			}
+
+			if(string.IsNullOrEmpty(name) || settings.Length == 0)
+				throw new DataException(Properties.Resources.DataAccess_MissingConnections_Message);
 		}
 
-		var application = ApplicationContext.Current;
-		var services = application != null && application.Modules.TryGetValue(name, out var module) ? module.Services : application?.Services;
-
-		var key = name.ToUpperInvariant();
+		mapping ??= this.GetMapping(name);
+		var services = this.GetServices(name);
+		var key = (name.ToUpperInvariant(), mapping);
 		var filters = options?.Filters?.ToArray() ?? [];
 		var sources = settings.Select(setting => new SourceSnapshot(setting.Name, setting.Driver, setting.Value)).ToArray();
 
-		//每个名称只保留当前配置。替换缓存项时，已有调用方仍可继续使用原访问器。
+		//每个名称与映射组合只保留当前配置。替换缓存项时，已有调用方仍可继续使用原访问器。
 		lock(_accesses)
 		{
 			if(_accesses.TryGetValue<Entry>(key, out var entry) && entry.Matches(services, sources, filters))
 				return entry.Accessor;
 
-			var accessor = this.CreateAccessor(name, new DataAccessOptions(settings, filters));
+			var accessor = this.CreateAccessor(name, new DataAccessOptions(settings, filters, mapping));
 			_accesses.SetValue(key, new Entry(accessor, services, sources, filters), accessor.Disposed);
 			return accessor;
 		}
@@ -86,24 +100,26 @@ public abstract class DataAccessProviderBase<TDataAccess> : IDataAccessProvider,
 	protected abstract TDataAccess CreateAccessor(string name, IDataAccessOptions options);
 	#endregion
 
-	#region 私有方法
-	private static string GetName(string name, ConnectionSettingsCollection connectionSettings)
+	#region 保护方法
+	protected Mapping GetMapping(string name) => Mapping.Select(name, _mappings);
+	protected IServiceProvider GetServices(string name)
 	{
-		if(!string.IsNullOrEmpty(name) && connectionSettings.TryGetValue(name, out var setting))
-			return setting.Name;
-
-		var defaultSetting = connectionSettings.GetDefault();
-		if(defaultSetting != null)
-			return defaultSetting.Name;
-
-		throw new DataException(
-			string.IsNullOrEmpty(name) ?
-			$"Missing the default database connection setting." :
-			$"The specified '{name}' database connection setting does not exist and the default database connection setting is not defined."
-		);
+		var application = _application ?? ApplicationContext.Current;
+		return application != null && application.Modules.TryGetValue(name, out var module) ? module.Services : application?.Services;
 	}
 
-	private static ConnectionSettingsCollection GetConnectionSettings() => ApplicationContext.Current?.Configuration?.GetOption<ConnectionSettingsCollection>("/Data/ConnectionSettings");
+	protected ConnectionSettingsCollection GetConnectionSettings() => (_application ?? ApplicationContext.Current)?.Configuration?.GetOption<ConnectionSettingsCollection>("/Data/ConnectionSettings");
+	protected static IConnectionSettings[] GetSettings(ConnectionSettingsCollection connections, string name)
+	{
+		if(connections == null || string.IsNullOrEmpty(name))
+			return [];
+
+		var prefix = $"{name}#";
+		return connections.Where(setting => setting.Name.Equals(name, StringComparison.OrdinalIgnoreCase) ||
+			setting.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToArray();
+	}
+
+	protected static string GetGroupName(string name) => name?.IndexOf('#') is int index && index >= 0 ? name[..index] : name;
 	#endregion
 
 	#region 嵌套子类

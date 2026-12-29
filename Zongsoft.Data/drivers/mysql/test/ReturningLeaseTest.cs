@@ -16,7 +16,7 @@ public sealed class ReturningLeaseTest : IDisposable
 {
 	private const string WRITE = "UPDATE Accounts SET Value=84 WHERE Id=1";
 	private readonly DataEntity _entity = new(null, $"Returning{Guid.NewGuid():N}") { Alias = "Accounts" };
-	private readonly IDataCommand _write = Mapping.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, WRITE);
+	private readonly IDataCommand _write = Mapping.Default.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, WRITE);
 	private readonly DataUpdateOptions _options = DataUpdateOptions.Return(ReturningKind.Newer, "Value").Build();
 	private readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
 	private TaskCompletionSource _resumeEngine;
@@ -28,13 +28,13 @@ public sealed class ReturningLeaseTest : IDisposable
 		_entity.Properties.Simplex("Id", DataType.Int32, false);
 		_entity.Properties.Simplex("Value", DataType.Int32, false);
 		_entity.SetKey("Id");
-		Mapping.Entities.Add(_entity);
+		Mapping.Default.Entities.Add(_entity);
 	}
 
 	public void Dispose()
 	{
-		Mapping.Entities.Remove(_entity.Name);
-		Mapping.Commands.Remove(_write.QualifiedName);
+		Mapping.Default.Entities.Remove(_entity.Name);
+		Mapping.Default.Commands.Remove(_write.QualifiedName);
 	}
 
 	[Theory]

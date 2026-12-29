@@ -122,6 +122,7 @@ public sealed partial class DataType : IEquatable<DataType>
 		{ "date", Date },
 		{ "time", Time },
 		{ "datetime", DateTime },
+		{ "datetime2", DateTime2 },
 		{ "timestamp", DateTime },
 		{ "datetimeoffset", DateTimeOffset },
 
@@ -161,6 +162,13 @@ public sealed partial class DataType : IEquatable<DataType>
 	#endregion
 
 	#region 静态方法
+	internal static bool TryGetScalar(string name, out DataType type)
+	{
+		// 只接受内置的标量类型，不将表达式中的未知名称登记到类型表。
+		type = GetDbType(name);
+		return type != Object;
+	}
+
 	/// <summary>获取指定名称的数据类型，该方法确保同名(不区分大小写)数据类型为相同实例。</summary>
 	/// <param name="name">指定的数据类型名称，如果是数组类型则以“<c>[]</c>”结尾。</param>
 	/// <returns>返回的数据类型。</returns>
@@ -317,6 +325,7 @@ public sealed partial class DataType : IEquatable<DataType>
 		"date" => System.Data.DbType.Date,
 		"time" => System.Data.DbType.Time,
 		"datetime" or "timestamp" => System.Data.DbType.DateTime,
+		"datetime2" => System.Data.DbType.DateTime2,
 		"datetimeoffset" => System.Data.DbType.DateTimeOffset,
 		"guid" or "uuid" => System.Data.DbType.Guid,
 		"xml" => System.Data.DbType.Xml,

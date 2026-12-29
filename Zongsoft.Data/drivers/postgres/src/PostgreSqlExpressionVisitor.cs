@@ -73,12 +73,18 @@ public class PostgreSqlExpressionVisitor : ExpressionVisitorBase
 	{
 		switch(expression)
 		{
-			case CastFunctionExpression casting:
-				context.Write("CONVERT(");
-				this.OnVisit(context, casting.Value);
-				context.Write(",");
-				context.Write(this.Dialect.GetDataType(casting.Type, casting.Length, casting.Precision, casting.Scale));
+			case AggregateExpression { Function: DataAggregateFunction.Median } median:
+				if(median.Distinct)
+					throw new NotSupportedException(string.Format(Properties.Resources.ExpressionVisitor_AggregateInvalid_Message, median.Function));
+
+				context.Write(this.Dialect.GetMethodName(median));
+				context.Write("(0.5) WITHIN GROUP (ORDER BY ");
+				this.OnVisit(context, median.Arguments[0]);
 				context.Write(")");
+
+				if(!string.IsNullOrEmpty(median.Alias))
+					context.Write(" AS " + this.Dialect.GetAlias(median.Alias));
+
 				return;
 			case SequenceExpression sequence:
 				var serial = sequence.Arguments != null && sequence.Arguments.Count > 0 ? sequence.Arguments[0]?.ToString() : null;
@@ -119,7 +125,7 @@ public class PostgreSqlExpressionVisitor : ExpressionVisitorBase
 
 		#region 公共方法
 		public string GetAlias(string alias) => $"\"{alias}\"";
-		public string GetSymbol(Operator @operator) => null;
+		public string GetSymbol(Operator @operator) => @operator == Operator.Xor ? "#" : null;
 		public string GetIdentifier(string name) => $"\"{name}\"";
 		public string GetIdentifier(IIdentifier identifier) => this.GetIdentifier(identifier.Name);
 		public string GetIdentifier(ReturningKind kind) => kind switch
@@ -152,10 +158,10 @@ public class PostgreSqlExpressionVisitor : ExpressionVisitorBase
 			DbType.UInt32 => "int",
 			DbType.UInt64 => "bigint",
 			DbType.Currency => precision > 0 ? $"numeric({precision},{scale})" : "numeric(12,2)",
-			DbType.Decimal => $"numeric({precision},{scale})",
-			DbType.Double => $"double({precision},{scale})",
-			DbType.Single => $"real({precision},{scale})",
-			DbType.VarNumeric => $"numeric({precision},{scale})",
+			DbType.Decimal => precision > 0 ? $"numeric({precision},{scale})" : "numeric",
+			DbType.Double => "double precision",
+			DbType.Single => "real",
+			DbType.VarNumeric => precision > 0 ? $"numeric({precision},{scale})" : "numeric",
 			DbType.Xml => "xml",
 			DbType.Object => type.Name,
 			_ => throw new DataException(string.Format(Properties.Resources.ExpressionVisitor_DataTypeUnsupported_Message, type)),
@@ -197,9 +203,10 @@ public class PostgreSqlExpressionVisitor : ExpressionVisitorBase
 			DataAggregateFunction.Average => "AVG",
 			DataAggregateFunction.Maximum => "MAX",
 			DataAggregateFunction.Minimum => "MIN",
-			DataAggregateFunction.Deviation => "STDEV",
-			DataAggregateFunction.DeviationPopulation => "STDEV_POP",
-			DataAggregateFunction.Variance => "VARIANCE",
+			DataAggregateFunction.Median => "PERCENTILE_CONT",
+			DataAggregateFunction.Deviation => "STDDEV_SAMP",
+			DataAggregateFunction.DeviationPopulation => "STDDEV_POP",
+			DataAggregateFunction.Variance => "VAR_SAMP",
 			DataAggregateFunction.VariancePopulation => "VAR_POP",
 			_ => throw new NotSupportedException(string.Format(Properties.Resources.ExpressionVisitor_AggregateInvalid_Message, function)),
 		};

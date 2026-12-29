@@ -23,7 +23,7 @@ using System.Linq.Expressions;
 namespace Zongsoft.Data;
 
 /// <summary>表示数据过滤条件的设置项。</summary>
-public class Condition : ICondition, IEquatable<Condition>
+public partial class Condition : ICondition, IEquatable<Condition>, IFormattable
 {
 	#region 构造函数
 	public Condition(string name, object value, ConditionOperator @operator = ConditionOperator.Equal)
@@ -419,6 +419,12 @@ public class Condition : ICondition, IEquatable<Condition>
 		else
 			return HashCode.Combine(this.Operator, this.Field, value);
 	}
+
+	/// <summary>使用 X 格式生成可解析的条件表达式。</summary>
+	/// <param name="format">格式说明符。</param>
+	/// <returns>格式化后的文本。</returns>
+	public string ToString(string format) => this.ToString(format, null);
+	public string ToString(string format, IFormatProvider provider) => Formatter.Format(this, format);
 
 	public override string ToString()
 	{

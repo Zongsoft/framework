@@ -39,7 +39,7 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
 		var cancellation = TestContext.Current.CancellationToken;
-		var command = Mapping.Commands.Add($"Duplicate{Guid.NewGuid():N}", DataCommandMutability.Insert)
+		var command = _database.Accessor.Mapping.Commands.Add($"Duplicate{Guid.NewGuid():N}", DataCommandMutability.Insert)
 			.Script(DuckDBDriver.NAME, """INSERT INTO "Security_User" ("UserId", "Name") VALUES (900005, 'First'), (900005, 'Second')""");
 
 		try
@@ -64,7 +64,7 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 			Assert.Equal(Transactions.TransactionStatus.Aborted, root.Context.Status);
 			Assert.Equal(Transactions.TransactionStatus.Aborted, context.Session.Completion.Status);
 		}
-		finally { Mapping.Commands.Remove(command.QualifiedName); }
+		finally { _database.Accessor.Mapping.Commands.Remove(command.QualifiedName); }
 	}
 
 	[Fact]
@@ -97,7 +97,7 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 		var entity = new DataEntity(null, $"Import{Guid.NewGuid():N}") { Alias = "Security_User" };
 		entity.Properties.Simplex(nameof(User.UserId), DataType.Object, false);
 		entity.Properties.Simplex(nameof(User.Name), DataType.String, false);
-		Mapping.Entities.Add(entity);
+		_database.Accessor.Mapping.Entities.Add(entity);
 		var failure = new ApplicationException();
 
 		try
@@ -111,7 +111,7 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 			Assert.Equal(0, context.Count);
 			await root.RollbackAsync();
 		}
-		finally { Mapping.Entities.Remove(entity.QualifiedName); }
+		finally { _database.Accessor.Mapping.Entities.Remove(entity.QualifiedName); }
 
 		async IAsyncEnumerable<User> Rows()
 		{

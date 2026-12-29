@@ -16,16 +16,18 @@ description: 开发、重构、测试或审查 Zongsoft.Data ORM 数据引擎及
 
 ## 插件、容器与首次数据访问
 
-- [DataAccessProvider](src/DataAccessProvider.cs) 通过 ServiceAttribute 的 Members 注册静态 Instance；其基类 `DataAccessProviderBase<TDataAccess>` 还声明了 `IDataAccessProvider` 与 `IServiceProvider<IDataAccess>` 契约，服务扫描会读取继承的特性，因此不能仅看派生类特性推断注册契约。创建具名访问器后优先使用同名模块容器注入，缺少模块时回到应用容器。
-- `DataAccessProvider.TryGetAccessor` 只选择精确名称及其 `#` 分组，独立访问器通过 `Create` 创建并由调用者释放。缓存按名称保留当前连接设置、模块服务和过滤器对应的访问器。环境事务只登记一个会话，复用时核对来源实例、驱动和访问模式。
+- [DataAccessProvider](src/DataAccessProvider.cs) 由宿主服务容器按单例装配，沿用基类服务契约。优先使用逻辑名称对应的模块容器注入。显式映射优先，其次按访问器名查找，缺名时取所属集合的默认映射。默认连接回退不改变模块名。
+- `DataAccessProvider.TryGetAccessor` 只选择精确名称及其 `#` 分组，独立访问器通过 `Create` 创建并由调用者释放。缓存按名称与映射实例引用保留当前连接设置、模块服务和过滤器对应的访问器。环境事务只登记一个会话，复用时核对来源实例、驱动和访问模式。
 - 命名命令通过 `IDataExecuteOptions.Strict` 启用严格绑定，默认关闭。选项构建器将 `Strict` 复制到执行选项，`Parameters` 只保存自定义参数。严格模式下，执行上下文保留参数对象供绑定与输出回填使用。未提供输入时使用声明的默认值，显式空值以数据库空值绑定。
 - 命令的逻辑参数名和物理参数名分别按忽略大小写的规则匹配。`ExecutionStatement.GetParameterName` 从构建器预置参数之后的声明起点解析 `?` 对应的物理参数名。预置参数不接受未声明的输入。非集合输入在绑定时保留需要回填的参数对象，避免执行后再次枚举一次性序列。参数枚举和释放抛出同一异常实例时保留一次。
 - SQL Server、PostgreSQL、SQLite 和 DuckDB 按需使用 [DataUtility.ConvertValue](../Zongsoft.Core/src/Data/DataUtility.cs) 转换参数或导入值。驱动用 `value is null or DBNull` 识别空值，并按提供程序要求写入。方言特有的精度、时区和时长规则保留在驱动中。
-- [MetadataFileLoader](src/Metadata/Profiles/MetadataFileLoader.cs) 默认递归搜索 ApplicationPath 的 `.mapping`；别把部署了映射等同于创建物理表。命名命令由 container 与 name 组成限定名，mutability 控制读写源选择。
+- [DataEnvironment.Registration](src/DataEnvironment.cs) 在最终容器中注册同一份 Mapping.LoaderCollection 和 IServiceProvider<Mapping>，文件加载器读取宿主 ApplicationPath。独立 [MetadataFileLoader](src/Metadata/Profiles/MetadataFileLoader.cs) 默认递归搜索 AppContext.BaseDirectory。schema.name 指定映射，container.name 指定命名空间。首次完整装配之前不解析跨来源的关联。
 - 驱动清单分别注册数据驱动与连接设置驱动；两者之一缺失都会影响首次查询。README 的[真实插件用例](README.zh-Hans.md#plugin-quickstart)以 Discussions 模块说明公共接口与数据服务的消费方式，不代表全新部署已经通过集成验证。
 - 手工调试部署要核对最终 SDK/原生依赖。Windows x64 SQLite 在插件内仅保留嵌套 runtimes 时可能找不到 e_sqlite3，隔离验证采用匹配架构原生 DLL 与托管包装器同目录。不要把构建输出复制成功作为原生库可加载的证明。
 
 ## 数据模式(Schema)
+
+访问器持有绑定当前映射的 SchemaParser。上下文构造和执行前均按引用核对已解析模式的根实体，允许分组查询省略模式。实体成员标记和模型填充器按实体引用弱缓存，校验器按每次操作上下文匹配。
 
 数据模式是数据引擎的核心 DSL：数据访问方法的 `schema` 文本参数描述要读取或写入的字段形状，引擎解析后生成 SQL。重构 Schema 子系统前先通读本节。
 
@@ -49,7 +51,7 @@ Schema 代码分两层，改动前先确认所属层：
 ### 解析流程
 
 1. `DataAccessBase` 的每个数据访问方法（`SelectAsync/InsertAsync/UpdateAsync/UpsertAsync/DeleteAsync`）在创建上下文时调用 `this.Schema.Parse(name, schemaText, modelType)` 把文本解析为 `ISchema`；空文本默认解析为 `"*"`（`SchemaParser.Parse` 中处理）。
-2. `SchemaParser.Parse` 从 `Mapping.Entities[name]` 取实体，用 `new SchemaData(entity, modelType)` 作为回调数据，调用 `SchemaParserBase.Parse`。
+2. `SchemaParser.Parse` 从解析器绑定的 `this.Mapping.Entities[name]` 取实体，用 `new SchemaData(entity, modelType)` 作为回调数据，调用 `SchemaParserBase.Parse`。
 3. `Resolve(token)` 先按元素名在实体元数据中查找属性：
    - 父级为导航属性时切换到外部实体（`complex.Foreign`），并沿 `ForeignProperty` 链继续切换（导航跳板）。
    - 目标类型（`ModelType`）非标量时用 `entity.GetTokens(modelType)`（按模型成员裁剪）查找；标量类型时按 `entity.Properties` 查找。
@@ -107,7 +109,7 @@ sorting ::= "(" { ["~"|"-"|"+"]identifier } [,...n] ")"
 ## 删除引用检查
 
 - DeleteStatementBuilder 按显式 Schema 准备级联删除，并在两种多表能力分支之前检查整个导航树的 immutable；完整构建后输出一个 StatementGroup，组内保留原语句顺序。DeleteStatement 在构造时注册共享组合，依次应用 StatementExecutionFeature.Mutability.Delete 和私有嵌套 RestrictionFeature，由通用 DataExecutorUtility 驱动；DataProvider 不判断删除类型。
-- DeleteStatement.RestrictionFeature 在每个执行单元中按当前 Mapping.Entities 建立一次临时反向索引，检查声明该特性的每个 DeleteStatement.Tables 中的目标（包括从属语句）。检查复用该删除语句的 From、Where、参数和插槽，并按关联 links 与两端 constraints 生成 EXISTS 查询；使用映射的实际表名、字段名及复合关联键。不得退化为逐主键调用公开 ExistsAsync，也不应用引用实体的数据服务筛选或校验器。
+- DeleteStatement.RestrictionFeature 在每个执行单元中按 context.DataAccess.Mapping.Entities 建立一次临时反向索引，检查声明该特性的每个 DeleteStatement.Tables 中的目标（包括从属语句）。检查复用该删除语句的 From、Where、参数和插槽，并按关联 links 与两端 constraints 生成 EXISTS 查询；使用映射的实际表名、字段名及复合关联键。不得退化为逐主键调用公开 ExistsAsync，也不应用引用实体的数据服务筛选或校验器。
 - 检查使用当前删除的写入会话和事务，关联各端须可由该数据源查询。所有检查先于第一条删除，待级联删除的引用记录仍会阻止目标删除；Schema、SuppressValidator 和导航 immutable 不关闭 Restricts。命名 SQL、Import 或数据库外部写入不由该检查拦截。
 - 引用存在时抛出 DataConstraintException(ForeignKey)，Principal 为待删表，Foreigner 为引用表，直接锚点字段使用物理列名，多级锚点保留属性路径，Name 为引用实体限定名加导航名。批量检查不承诺返回单条冲突键值。数据库执行失败沿用驱动错误传播及会话回滚；外层事务的终结由其调用者负责。
 - 不为此提高隔离级别、加锁或增加新增/更新/导入的引用存在性检查。数据库外键及事务负责并发一致性和原子性；Restricts 用于复用应用层删除规则。
@@ -297,7 +299,7 @@ rg --files Zongsoft.Data/drivers | rg -- "-pod\.yaml$|Tests\.csproj$"
 - MySQL 须支持本地导入和创建触发器，PostgreSQL 保留测试时区并使用 `ON_ERROR_STOP`。两者用 TCP 探测最终服务。SQL Server 用 `sqlcmd -b` 执行初始化，保留读已提交快照和筛选索引所需的会话选项。三者均以测试账号核对目标表。
 - [TDengine 初始化](drivers/tdengine/test/script/init.sh)须同时等待 taosAdapter 的 `/-/ping` 和 `SHOW DNODES` 返回就绪节点。执行 [init.sql](drivers/tdengine/test/script/init.sql) 后检查 SQL 错误和实际超级表，不能只依据 `taos` 的退出码。
 - 六个容器驱动的测试项目链接 [Global.cs](drivers/Global.cs) 和 [TestPod.cs](drivers/TestPod.cs)。显式设置 `ZONGSOFT_DATA_TESTS=1`，夹具优先使用 `ZONGSOFT_<驱动目录名大写>_TEST_CONNECTION_STRING`（如 `ZONGSOFT_POSTGRES_TEST_CONNECTION_STRING`）。只允许已初始化的可丢弃测试数据库。没有连接覆盖时从本机测试容器读取临时凭据，关闭数据库测试时不调用 Podman。
-- 五个关系型驱动通过链接共享的 `DeleteRestrictionTestBase` 统一验证引用限制、显式级联、关系过滤、不可变性和数据库失败回滚；驱动测试类只提供方言和数据库失败适配。`DriverFeatureTestBase` 统一验证离线执行特性回调、失败与取消传播，以及执行前拒绝时不访问数据库。
+- 五个关系型驱动通过链接共享的 `DeleteRestrictionTestBase` 统一验证引用限制、显式级联、多级与跳跃锚点、自关联、关系过滤、不可变性和数据库失败回滚；驱动测试类只提供方言和数据库失败适配。`DriverFeatureTestBase` 统一验证离线执行特性回调、失败与取消传播，以及执行前拒绝时不访问数据库。
 - 本机容器不豁免凭据规则。真实用户名、密码及完整连接串不写入源码、文档、测试输出摘要或提交记录；通过本地环境配置注入，使用唯一测试数据库/表或键前缀，清理仅限本次测试数据。
 - 先运行与改动直接相关的测试，再运行对应驱动项目的完整测试。使用 `--blame-hang` 和合理的 `--blame-hang-timeout` 防止连接失败测试无限挂起。
 - 多目标框架项目按 `net10.0`、`net11.0` 分别还原和测试。发生 NU1605 时先检查项目的 `VersionOverride`、`Directory.Packages.props` 中对应目标框架的第三方包版本和数据库提供程序的传递依赖约束。
@@ -310,6 +312,20 @@ rg --files Zongsoft.Data/drivers | rg -- "-pod\.yaml$|Tests\.csproj$"
 3. 并发执行查询、新增和数据导入，并在明确时限内全部快速拒绝。
 4. 并发完成后运行线程池哨兵任务，确认进程仍能调度工作。
 5. 将 `CircuitBreaker.Duration` 等设置写入连接字符串，并断言未知设置已进入 `settings.Properties`。
+
+## 条件操作元
+
+导航目标通过 Core 的 `DataEntityPropertyUtility.GetTarget` 解析，模型和字典填充及普通查询的单值导航补键共用最终实体。直接关联的外键、约束及从查询根表仍使用 `Foreign`。
+
+`GetAssociations` 枚举每级导航。创建关联时逐级复用已有来源并返回末端。相对锚点使用所属来源的路径，跳跃中间表与逻辑终点分开命名。仅在当前展开链检测锚点循环。每条链接重新从主来源出发，从查询参数重名时，隐藏列与参数使用同一个唯一名称。多表更新沿实际父关联定位，附加匹配条件使用末端导航的外键。单表更新和关联集合更新拒绝跨跳跃写入。更新和删除逐级检查不可变属性。核对 `JoinClauseTest`、`TableIdentifierExtensionTest`、`SelectStatementBuilderTest` 和 `UpdateStatementBuilderTest`。
+
+`StatementExtension` 将绑定的条件翻译成查询表达式。`OperandConverter` 转换更新值，两条路径共用 `StatementExtension` 的一元和二元转换方法，按字段、常量、转换及子表达式类型调用 `OperatorExtension.GetOperator`。`HAVING` 将分组投影别名解析为带来源的原字段，分页总数查询与当页查询共用该条件。布尔 `&`、`|` 对应 `AndAlso`、`OrElse`，整数对应 `And`、`Or`，`^` 对应 `Xor`。仅字符串加法生成 `Functions.Concat`，ClickHouse 方言映射为 `concat`。保留比较中的逻辑运算及混合位运算的括号，运行 `test/OperandTest.cs` 核对查询和更新的一致性。MsSql 对标量和谓词分别处理逻辑非，ClickHouse 使用位运算函数，Influx 拒绝按位取反。SQLite 和 DuckDB 用内存库验证执行结果，TDengine 测试镜像为 `tdengine/tsdb:3.4.4.2`，驱动保留谓词上的 `NOT`，拒绝布尔标量逻辑运算。按位取反和异或使用公共访问器生成的 `~` 和 `^`，需要 TDengine 服务端 3.4.5.0 或更高版本。函数、转换和聚合入口与 `OperandConverter` 共用。关联聚合与存在判断共用子查询构造，关联键和约束须在正确的主从表上取字段。子查询复用宿主参数集合。当前实体的独立计数使用 `COUNT(*)`，分组投影使用 `COUNT(0)`。`AggregateExpression.GetNavigation` 从 `DataAggregate` 识别一层直接导航计数，默认别名由 `GetAlias` 生成。`JoinClause.JoinAggregate` 为独立计数和集合字段聚合创建内关联。聚合关联的锚点路径不得经过集合或跳跃关联。分组中仅计行数的导航按全部外键预聚合，按导航在 `SourceCollection` 复用左关联。从表约束进入内层 WHERE，主表约束进入 ON，主查询条件和验证器留在外层。预汇总计数使用 `DataAggregate.Count("*")` 的默认别名。外层通过 `JoinClause.CreateField` 引用该计数表达式的 `Alias`，并用 `COALESCE(SUM(...), 0)` 补零。同一导航涉及集合字段时，`SelectStatementBuilder.GenerateNavigationAggregate` 通过 `GetAggregateJoin` 对每个导航按最终分组键汇总一次，行计数和字段聚合共用。按全部键逐一匹配相等或双空值，外层 MAX 取回组值，只有计数补零。筛选条件和验证器只处理一次，`GenerateFilteredSource` 用公共表共享主记录，TDengine 用派生表。TDengine 通过 `ExpressionVisitorBase.WritePositionalParameter` 在输出参数时登记位置，`ISelectStatementBase` 的查询、聚合和存在判断按出现顺序绑定，重复引用逐次绑定。保留查询参数原名，锚点按名称回填。标签筛选与普通筛选一同交给 `BindRowAsync`，写入和手工命令保留原前缀规则。独立聚合的 BigInteger 结果由 `DataAggregateContextBase.GetValue<T>()` 按目标数值类型检查转换。
+
+普通函数和类型转换用 `ExpressionVisitorBase.VisitArgument` 为标量子查询加括号。公共访问器使用方言类型名生成 `CAST`，MySQL 区分转换目标与字段类型，SQL Server 保留带样式参数的 `CONVERT`。逻辑组合用 `IsPredicate` 检查两侧。SQL Server 对已知整数字段先转换再求平均值。ClickHouse 对非计数聚合使用 `OrNull`，带左关联的汇总查询在最外层启用 `join_use_nulls`。内外层共用 `GenerateGroupingKey`，按 `JoinClause.GetAggregateName` 复用聚合关联，`VisitSource` 统一输出 FROM 和 JOIN 的来源。
+
+`SelectStatement.CreateCount` 为分页复用查询范围，按分组行计数，无键汇总的结果总数为一。`SELECT DISTINCT` 保留完整投影并对去重后的派生表计数。SQL Server 未指定排序时按去重投影的列序号排序。ClickHouse、InfluxDB 和 TDengine 的构建器将分页转为限制，执行器在请求分页且语句为限制模式时先单独取总数。其他驱动分别为总数与当页输出 WITH，执行器读取第二个结果集。核对 `test/SelectStatementBuilderTest.cs` 和 SQLite、DuckDB 共用的 `test/NavigationAggregateTest.cs`。八个驱动均链接 `test/ExpressionVisitorTestBase.cs`，同类 SQL 生成问题在共享测试中覆盖，方言限制和特殊输出在驱动测试中单独断言。
+
+`GetAggregateExpression` 通过 `AggregateOperand.HasWildcard` 识别 `#COUNT(*)` 和 `#COUNT(Details.*)`，使用 `Expression.Literal("*")`，跳过星号的字段解析。普通筛选用独立子查询统计本实体行数，关联计数沿用一层关联的键、约束及内部筛选，不设置存在判断的行数限制。分组筛选直接统计当前组，拒绝关联聚合及聚合内部的过滤条件。核对表达式时检查 `drivers/sqlite/test/ConditionExpressionTest.cs` 的内存数据库结果及原条件是否保持稳定。
 
 ## 数据映射
 
@@ -399,7 +415,7 @@ rg --files Zongsoft.Data/drivers | rg -- "-pod\.yaml$|Tests\.csproj$"
 使用 `complexProperty` 定义导航属性。必填属性是 `name` 和 `port`。
 
 - `port` 通常命名目标实体。
-- `port="JoinEntity:TargetNavigation"` 表示通过中间实体路由到该实体上的导航/属性。
+- `port="JoinEntity:TargetNavigation"` 引用中间实体直接声明的一个属性。每级单独声明跳跃，单值属性结束路径。`TableIdentifierExtension.Reduce` 复用 `Foreign`、`ForeignProperty`，普通路径仍可查找父实体成员。
 - `multiplicity` 默认为 `?`（零或一）。使用 `!` 表示恰好一个，使用 `*` 表示集合。
 - 复合属性 `immutable` 缺省为 `false`；`true` 表示只读导航，禁止通过该导航新增、更新、增改和删除关联记录。实体自身的不可变性也适用于级联删除目标。
 - `behaviors="principal"` 标记目标为主控端，参与单表级联删除语句的组织；它不自动开启级联更新或删除。`restricts` 表示当前实体存在匹配引用时，禁止直接或级联删除目标；多个标志使用逗号分隔，如 `principal,restricts`。

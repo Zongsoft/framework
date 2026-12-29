@@ -33,7 +33,7 @@ public class DataSourceSelectorTest
 		}
 		finally
 		{
-			Mapping.Commands.Remove(command.QualifiedName);
+			Mapping.Default.Commands.Remove(command.QualifiedName);
 		}
 	}
 
@@ -57,14 +57,14 @@ public class DataSourceSelectorTest
 		}
 		finally
 		{
-			Mapping.Commands.Remove(command.QualifiedName);
+			Mapping.Default.Commands.Remove(command.QualifiedName);
 		}
 	}
 
 	private static DataCommand CreateCommand()
 	{
 		var command = new DataCommand("SelectorTests", $"Command{Guid.NewGuid():N}");
-		Mapping.Commands.Add(command);
+		Mapping.Default.Commands.Add(command);
 		return command;
 	}
 

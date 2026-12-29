@@ -44,37 +44,8 @@ public class SelectStatementVisitor : SelectStatementVisitorBase<SelectStatement
 		//如果需要分页，则首先生成分页查询
 		if(statement.Paging != null && statement.Paging.IsPaged())
 		{
-			/*
-			 * 注意：有分组子句的分页和没有分组子句的分页查询是不同的。
-			 */
-
-			if(statement.GroupBy == null)
-			{
-				context.Write("SELECT COUNT(*)");
-				this.VisitFrom(context, statement.From);
-				this.VisitWhere(context, statement.Where);
-				context.WriteLine(";");
-			}
-			else
-			{
-				context.WriteLine("SELECT COUNT(*) FROM (");
-				context.WriteLine("SELECT ");
-
-				int index = 0;
-
-				foreach(var key in statement.GroupBy.Keys)
-				{
-					if(index++ > 0)
-						context.Write(",");
-
-					context.Visit(key);
-				}
-
-				this.VisitFrom(context, statement.From);
-				this.VisitWhere(context, statement.Where);
-				this.VisitGroupBy(context, statement.GroupBy);
-				context.WriteLine(") AS __wrapping__;");
-			}
+			context.Visit(statement.CreateCount());
+			context.WriteLine(";");
 		}
 
 		//调用基类同名方法

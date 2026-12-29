@@ -21,7 +21,7 @@ public class StatementGroupTest
 	public async Task InsertBindsGroupedNavigationParameters(int grouping)
 	{
 		await using var scope = new Scope();
-		var schema = SchemaParser.Instance.Parse(scope.Root.Name, "Value,Children{Value}", typeof(Row));
+		var schema = new SchemaParser(Mapping.Default).Parse(scope.Root.Name, "Value,Children{Value}", typeof(Row));
 		var data = new Row { Value = 17, Children = [new()] };
 		using var context = new DataInsertContext(scope.Access, scope.Root.Name, false, data, schema);
 		await using var session = context.Session;
@@ -43,7 +43,7 @@ public class StatementGroupTest
 	public async Task SelectPopulatesGroupedNavigation(int grouping)
 	{
 		await using var scope = new Scope();
-		var schema = SchemaParser.Instance.Parse(scope.Root.Name, "Value,Children{Value}", typeof(Row));
+		var schema = new SchemaParser(Mapping.Default).Parse(scope.Root.Name, "Value,Children{Value}", typeof(Row));
 		using var context = new DataSelectContext(scope.Access, scope.Root.Name, typeof(Row), null, null, schema, null, null);
 		await using var session = context.Session;
 		var statement = new SelectStatement(scope.Root);
@@ -76,7 +76,7 @@ public class StatementGroupTest
 	public async Task UpdateRetainsCollectedKeysForGroupedNavigation(int grouping, bool dynamic)
 	{
 		await using var scope = new Scope();
-		var schema = SchemaParser.Instance.Parse(scope.Root.Name, nameof(Row.Value), typeof(Row));
+		var schema = new SchemaParser(Mapping.Default).Parse(scope.Root.Name, nameof(Row.Value), typeof(Row));
 		using var context = new DataUpdateContext(scope.Access, scope.Root.Name, new Row { Value = 17 }, null, schema);
 		await using var session = context.Session;
 		var statement = new UpdateStatement(scope.Root) { Returning = new() };
@@ -128,7 +128,7 @@ public class StatementGroupTest
 	{
 		await using var scope = new Scope();
 		scope.Child.Immutable = true;
-		var schema = SchemaParser.Instance.Parse(scope.Root.Name, nameof(Row.Value), typeof(Row));
+		var schema = new SchemaParser(Mapping.Default).Parse(scope.Root.Name, nameof(Row.Value), typeof(Row));
 		using var context = new DataInsertContext(scope.Access, scope.Root.Name, false, new Row(), schema);
 		await using var session = context.Session;
 		IMutateStatement statement = method switch
@@ -159,7 +159,7 @@ public class StatementGroupTest
 	{
 		await using var scope = new Scope();
 		scope.Child.Immutable = true;
-		var schema = SchemaParser.Instance.Parse(scope.Root.Name, nameof(Row.Value), typeof(Row));
+		var schema = new SchemaParser(Mapping.Default).Parse(scope.Root.Name, nameof(Row.Value), typeof(Row));
 		using var context = new DataUpdateContext(scope.Access, scope.Root.Name, new Row(), null, schema);
 		await using var session = context.Session;
 		var update = new UpdateStatement(scope.Root);
@@ -175,7 +175,7 @@ public class StatementGroupTest
 	{
 		await using var scope = new Scope();
 		scope.Root.Immutable = true;
-		var schema = SchemaParser.Instance.Parse(scope.Root.Name, nameof(Row.Value), typeof(Row));
+		var schema = new SchemaParser(Mapping.Default).Parse(scope.Root.Name, nameof(Row.Value), typeof(Row));
 		using var context = new DataUpdateContext(scope.Access, scope.Root.Name, new Row(), null, schema);
 		await using var session = context.Session;
 		await DataExecutor.Instance.ExecuteAsync(context, new StatementGroup([new InsertStatement(scope.Root, null), new UpdateStatement(scope.Child)]));
@@ -192,7 +192,7 @@ public class StatementGroupTest
 		scope.Root.SetKey(nameof(Row.Value));
 		var sequence = (IDataEntitySimplexProperty)scope.Child.Properties[nameof(Row.Value)];
 		sequence.Sequence = DataEntityPropertySequence.Create(sequence, new DataPropertySequence("*"));
-		var schema = SchemaParser.Instance.Parse(scope.Root.Name, "Value,Children{Value}", typeof(Row));
+		var schema = new SchemaParser(Mapping.Default).Parse(scope.Root.Name, "Value,Children{Value}", typeof(Row));
 		var data = new Row { Value = 17, Children = [new()] };
 		using var context = new DataInsertContext(scope.Access, scope.Root.Name, false, data, schema);
 		await using var session = context.Session;
@@ -220,7 +220,7 @@ public class StatementGroupTest
 	public async Task MutationExecutorPreservesContinuationAndFeatureCallbacks(bool continued, bool dispatched)
 	{
 		await using var scope = new Scope();
-		var schema = SchemaParser.Instance.Parse(scope.Root.Name, nameof(Row.Value), typeof(Row));
+		var schema = new SchemaParser(Mapping.Default).Parse(scope.Root.Name, nameof(Row.Value), typeof(Row));
 		using var context = new DataInsertContext(scope.Access, scope.Root.Name, false, new Row(), schema);
 		await using var session = context.Session;
 		var parent = new InsertStatement(scope.Root, null);
@@ -300,8 +300,8 @@ public class StatementGroupTest
 			this.Child = new DataEntity(null, $"GroupChild{Guid.NewGuid():N}");
 			this.Root.Properties.Simplex(nameof(Row.Value), DataType.Int32, false);
 			this.Child.Properties.Simplex(nameof(Row.Value), DataType.Int32, false);
-			Mapping.Entities.Add(this.Root);
-			Mapping.Entities.Add(this.Child);
+			Mapping.Default.Entities.Add(this.Root);
+			Mapping.Default.Entities.Add(this.Child);
 			var navigation = this.Root.Properties.Complex(nameof(Row.Children), this.Child.Name, false, DataAssociationMultiplicity.Many);
 			navigation.Links = [new DataAssociationLink(navigation, nameof(Row.Value))];
 			this.Access = new DataAccess("Groups");
@@ -316,8 +316,8 @@ public class StatementGroupTest
 			try { await this.Access.DisposeAsync(); }
 			finally
 			{
-				Mapping.Entities.Remove(this.Root.Name);
-				Mapping.Entities.Remove(this.Child.Name);
+				Mapping.Default.Entities.Remove(this.Root.Name);
+				Mapping.Default.Entities.Remove(this.Child.Name);
 			}
 		}
 	}

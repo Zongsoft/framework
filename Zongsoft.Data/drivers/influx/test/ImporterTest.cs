@@ -21,9 +21,9 @@ public class ImporterTest(DatabaseFixture database)
 		IDataAccess accessor = _database.Accessor;
 
 		Assert.NotNull(accessor);
-		Assert.NotNull(Mapping.Entities);
-		Assert.NotEmpty(Mapping.Entities);
-		Assert.True(Mapping.Entities.Contains("MachineHistory"));
+		Assert.NotNull(_database.Accessor.Mapping.Entities);
+		Assert.NotEmpty(_database.Accessor.Mapping.Entities);
+		Assert.True(_database.Accessor.Mapping.Entities.Contains("MachineHistory"));
 
 		var count = await accessor.ImportAsync(Generate(COUNT));
 		Assert.Equal(COUNT, count);
@@ -40,9 +40,9 @@ public class ImporterTest(DatabaseFixture database)
 		IDataAccess accessor = _database.Accessor;
 
 		Assert.NotNull(accessor);
-		Assert.NotNull(Mapping.Entities);
-		Assert.NotEmpty(Mapping.Entities);
-		Assert.True(Mapping.Entities.Contains("MachineHistory"));
+		Assert.NotNull(_database.Accessor.Mapping.Entities);
+		Assert.NotEmpty(_database.Accessor.Mapping.Entities);
+		Assert.True(_database.Accessor.Mapping.Entities.Contains("MachineHistory"));
 
 		var count = await accessor.ImportAsync(Generate(COUNT));
 		Assert.Equal(COUNT, count);

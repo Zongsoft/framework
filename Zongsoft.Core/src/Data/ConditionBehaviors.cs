@@ -27,9 +27,9 @@ public enum ConditionBehaviors
 	/// <summary>忽略值为空(<c>null</c>)的查询项</summary>
 	IgnoreNull = 1,
 
-	/// <summary>忽略值为空字符串或全空白字符串的查询项</summary>
+	/// <summary>忽略值为空字符串、全空白字符串或空集合的查询项</summary>
 	IgnoreEmpty = 2,
 
-	/// <summary>忽略值为空或全空白字符串的查询项</summary>
+	/// <summary>忽略值为空、空白字符串或空集合的查询项</summary>
 	IgnoreNullOrEmpty = 3,
 }

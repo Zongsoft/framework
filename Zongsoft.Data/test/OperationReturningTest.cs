@@ -217,11 +217,11 @@ public class OperationReturningTest
 			var entity = new DataEntity(null, $"OperationReturning{Guid.NewGuid():N}");
 			entity.Properties.Simplex("Value", DataType.Int32, false);
 			entity.Properties.Simplex("Extra", DataType.String, true);
-			Mapping.Entities.Add(entity);
+			Mapping.Default.Entities.Add(entity);
 			this.Source = new(this.Driver);
 			this.Source.Features.Set<IReturningFeature>(ReturningFeature.Instance);
 			_access.Provider.Multiplexer = new Multiplexer(this.Source);
-			this.Context = new(_access, entity.Name, new Row { Value = 2 }, Condition.Equal("Value", 1), SchemaParser.Instance.Parse(entity.Name, "Value", typeof(Row)), options);
+			this.Context = new(_access, entity.Name, new Row { Value = 2 }, Condition.Equal("Value", 1), new SchemaParser(Mapping.Default).Parse(entity.Name, "Value", typeof(Row)), options);
 		}
 		public DataConnectorTest.DataDriverMocker Driver { get; } = new();
 		public DataConnectorTest.DataSourceMocker Source { get; }
@@ -232,7 +232,7 @@ public class OperationReturningTest
 			await this.Context.Session.DisposeAsync();
 			this.Context.Dispose();
 			await _access.DisposeAsync();
-			Mapping.Entities.Remove(this.Context.Name);
+			Mapping.Default.Entities.Remove(this.Context.Name);
 		}
 	}
 	private sealed class Row

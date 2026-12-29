@@ -15,6 +15,7 @@
  */
 
 using System;
+using System.Collections.Generic;
 
 using Zongsoft.Services;
 using Zongsoft.Resources;
@@ -47,6 +48,27 @@ public static class DataEntityPropertyUtility
 
 		complex = null;
 		return false;
+	}
+
+	/// <summary>获取指定导航属性指向的最终实体。</summary>
+	/// <param name="property">指定的导航属性。</param>
+	/// <returns>直接关联的外部实体，或沿复合属性逐级跳转后到达的外部实体。</returns>
+	/// <exception cref="ArgumentNullException">指定的 <paramref name="property"/> 参数为空。</exception>
+	/// <exception cref="DataException">导航属性之间存在循环引用。</exception>
+	public static IDataEntity GetTarget(this IDataEntityComplexProperty property)
+	{
+		ArgumentNullException.ThrowIfNull(property);
+
+		HashSet<IDataEntityComplexProperty> path = null;
+		while(property.ForeignProperty is IDataEntityComplexProperty next)
+		{
+			if(!(path ??= new(ReferenceEqualityComparer.Instance)).Add(property))
+				throw new DataException(Properties.Resources.Mapping_CircularReference_Message);
+
+			property = next;
+		}
+
+		return property.Foreign;
 	}
 
 	public static string GetLabel(this IDataEntityProperty property)

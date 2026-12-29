@@ -26,4 +26,8 @@ public class ClickHouseSelectStatementBuilder : SelectStatementBuilder
 	#region 构造函数
 	public ClickHouseSelectStatementBuilder() { }
 	#endregion
+
+	#region 重写方法
+	protected override SelectStatement CreateStatement(DataSelectContext context) => new(context.Entity) { Paging = context.Paging?.ToLimited() };
+	#endregion
 }

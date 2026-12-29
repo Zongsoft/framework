@@ -23,7 +23,7 @@ public class ExecuteTest(DatabaseFixture database) : IAsyncDisposable
 		var timestamp = DateTime.Today.AddSeconds(Random.Shared.Next(1, 86399));
 
 		var script = "INSERT INTO \"Log\" (\"UserId\", \"Target\", \"Action\", \"TenantId\", \"BranchId\", \"Severity\", \"Timestamp\") VALUES (@UserId, @Target, @Action, @TenantId, @BranchId, @Severity, @Timestamp)";
-		var command = Mapping.Commands.Script(SQLiteDriver.NAME, DataCommandMutability.Insert, script)
+		var command = _database.Accessor.Mapping.Commands.Script(SQLiteDriver.NAME, DataCommandMutability.Insert, script)
 			.Parameter("@UserId", DataType.UInt32)
 			.Parameter("@TenantId", DataType.UInt32)
 			.Parameter("@BranchId", DataType.UInt32)
@@ -43,7 +43,7 @@ public class ExecuteTest(DatabaseFixture database) : IAsyncDisposable
 		Assert.Equal(1, count);
 
 		script = "SELECT COUNT(*) FROM \"Log\" WHERE \"Severity\"=@Severity AND \"Timestamp\" BETWEEN @Timestamp1 AND @Timestamp2";
-		command = Mapping.Commands.Script(SQLiteDriver.NAME, script)
+		command = _database.Accessor.Mapping.Commands.Script(SQLiteDriver.NAME, script)
 			.Parameter("@Severity", DataType.Byte)
 			.Parameter("@Timestamp1", DataType.DateTime)
 			.Parameter("@Timestamp2", DataType.DateTime);
@@ -56,7 +56,7 @@ public class ExecuteTest(DatabaseFixture database) : IAsyncDisposable
 		Assert.NotNull(value);
 		Assert.Equal(1L, value);
 
-		command = Mapping.Commands.Script(SQLiteDriver.NAME, "SELECT * FROM \"Log\"");
+		command = _database.Accessor.Mapping.Commands.Script(SQLiteDriver.NAME, "SELECT * FROM \"Log\"");
 		var logs = accessor.ExecuteAsync<Log>(command.QualifiedName);
 
 		#if NET10_0_OR_GREATER

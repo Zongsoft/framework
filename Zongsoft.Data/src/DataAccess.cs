@@ -33,7 +33,7 @@ public class DataAccess : DataAccessBase
 	#endregion
 
 	#region 构造函数
-	public DataAccess(string name, IDataAccessOptions options = null) : base(name)
+	public DataAccess(string name, IDataAccessOptions options = null) : base(string.IsNullOrWhiteSpace(name) ? DataAccessProvider.GetDefaultName() : name, options?.Mapping)
 	{
 		foreach(var filter in DataEnvironment.Filters)
 			this.Filters.Add(filter);
@@ -44,7 +44,7 @@ public class DataAccess : DataAccessBase
 				this.Filters.Add(filter);
 		}
 
-		_provider = new DataProvider(name, options?.Settings);
+		_provider = new DataProvider(this.Name, options?.Settings);
 		_provider.Error += this.Provider_ErrorAsync;
 	}
 	#endregion
@@ -94,7 +94,7 @@ public class DataAccess : DataAccessBase
 	#endregion
 
 	#region 模式解析
-	protected override ISchemaParser CreateSchema() => SchemaParser.Instance;
+	protected override ISchemaParser CreateSchema() => new SchemaParser(this.Mapping);
 	#endregion
 
 	#region 序号构建
@@ -228,7 +228,7 @@ public class DataAccess : DataAccessBase
 
 		async ValueTask<long> ISequenceBase.IncreaseAsync(string key, int interval, int seed, CancellationToken cancellation)
 		{
-			var sequence = ParseSequenceKey(key, out var data);
+			var sequence = this.ParseSequenceKey(key, out var data);
 			key = await GetSequenceKeyAsync(null, sequence, data, cancellation);
 
 			return await this.Sequence.IncreaseAsync(key,
@@ -239,7 +239,7 @@ public class DataAccess : DataAccessBase
 
 		async ValueTask<long> ISequenceBase.DecreaseAsync(string key, int interval, int seed, CancellationToken cancellation)
 		{
-			var sequence = ParseSequenceKey(key, out var data);
+			var sequence = this.ParseSequenceKey(key, out var data);
 			key = await GetSequenceKeyAsync(null, sequence, data, cancellation);
 
 			return await this.Sequence.DecreaseAsync(key,
@@ -252,14 +252,14 @@ public class DataAccess : DataAccessBase
 
 		async ValueTask ISequenceBase.ResetAsync(string key, int value, CancellationToken cancellation)
 		{
-			var sequence = ParseSequenceKey(key, out var data);
+			var sequence = this.ParseSequenceKey(key, out var data);
 			key = await GetSequenceKeyAsync(null, sequence, data, cancellation);
 			await this.Sequence.ResetAsync(key, value == 0 ? sequence.Seed : value, cancellation);
 		}
 		#endregion
 
 		#region 私有方法
-		private static IDataEntityPropertySequence ParseSequenceKey(string key, out object data)
+		private IDataEntityPropertySequence ParseSequenceKey(string key, out object data)
 		{
 			if(string.IsNullOrEmpty(key))
 				throw new ArgumentNullException(nameof(key));
@@ -277,7 +277,7 @@ public class DataAccess : DataAccessBase
 			if(index < 0)
 				throw new ArgumentException(Properties.Resources.Sequence_InvalidKey_Message);
 
-			if(!Mapping.Entities.TryGetValue(key[..index], out var entity))
+			if(!this.Accessor.Mapping.Entities.TryGetValue(key[..index], out var entity))
 				throw new ArgumentException(string.Format(Properties.Resources.Sequence_EntityNotFound_Message, key[..index]));
 
 			if(!entity.Properties.TryGetValue(key[(index + 1)..], out var found) || found.IsComplex)

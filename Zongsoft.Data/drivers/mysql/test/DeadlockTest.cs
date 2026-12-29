@@ -28,7 +28,7 @@ public class DeadlockTest
 		{
 			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
-			var command = Mapping.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, UPDATE);
+			var command = Mapping.Default.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, UPDATE);
 			MySqlException cause = null;
 
 			try
@@ -54,7 +54,7 @@ public class DeadlockTest
 
 				await AssertCompletionAsync(root, session, code == 1205 ? 0 : code, cause, cancellation);
 			}
-			finally { Mapping.Commands.Remove(command.QualifiedName); }
+			finally { Mapping.Default.Commands.Remove(command.QualifiedName); }
 
 			ValueTask OnError(object sender, DataAccessErrorEventArgs args, CancellationToken token)
 			{
@@ -115,8 +115,8 @@ public class DeadlockTest
 		{
 			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
-			var write = Mapping.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, UPDATE);
-			var read = Mapping.Commands.Script(MySqlDriver.NAME, "SELECT 1; SELECT test_error()");
+			var write = Mapping.Default.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, UPDATE);
+			var read = Mapping.Default.Commands.Script(MySqlDriver.NAME, "SELECT 1; SELECT test_error()");
 
 			try
 			{
@@ -145,8 +145,8 @@ public class DeadlockTest
 			}
 			finally
 			{
-				Mapping.Commands.Remove(read.QualifiedName);
-				Mapping.Commands.Remove(write.QualifiedName);
+				Mapping.Default.Commands.Remove(read.QualifiedName);
+				Mapping.Default.Commands.Remove(write.QualifiedName);
 			}
 		});
 
@@ -204,7 +204,7 @@ public class DeadlockTest
 		{
 			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
-			var command = Mapping.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, "SELECT Balance FROM Accounts FOR UPDATE");
+			var command = Mapping.Default.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, "SELECT Balance FROM Accounts FOR UPDATE");
 
 			try
 			{
@@ -215,7 +215,7 @@ public class DeadlockTest
 				var session = root.GetSession();
 				await AssertCompletionAsync(root, session, 1213, failure, cancellation);
 			}
-			finally { Mapping.Commands.Remove(command.QualifiedName); }
+			finally { Mapping.Default.Commands.Remove(command.QualifiedName); }
 		});
 
 	[Theory]
@@ -226,9 +226,9 @@ public class DeadlockTest
 		{
 			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
-			var write = Mapping.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, UPDATE);
+			var write = Mapping.Default.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, UPDATE);
 			var select = scalar ? "SELECT CAST(REPEAT('9',40) AS DECIMAL(40,0))" : "SELECT 1";
-			var batch = Mapping.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, select + "; " + UPDATE);
+			var batch = Mapping.Default.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, select + "; " + UPDATE);
 
 			try
 			{
@@ -245,8 +245,8 @@ public class DeadlockTest
 			}
 			finally
 			{
-				Mapping.Commands.Remove(batch.QualifiedName);
-				Mapping.Commands.Remove(write.QualifiedName);
+				Mapping.Default.Commands.Remove(batch.QualifiedName);
+				Mapping.Default.Commands.Remove(write.QualifiedName);
 			}
 		});
 
@@ -258,7 +258,7 @@ public class DeadlockTest
 		{
 			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
-			var command = Mapping.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, UPDATE);
+			var command = Mapping.Default.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, UPDATE);
 
 			try
 			{
@@ -302,7 +302,7 @@ public class DeadlockTest
 				var session = root.GetSession();
 				await AssertCompletionAsync(root, session, 1213, deadlock, cancellation);
 			}
-			finally { Mapping.Commands.Remove(command.QualifiedName); }
+			finally { Mapping.Default.Commands.Remove(command.QualifiedName); }
 		});
 
 	[Fact]
@@ -315,7 +315,7 @@ public class DeadlockTest
 		{
 			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
-			var command = Mapping.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, UPDATE);
+			var command = Mapping.Default.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, UPDATE);
 
 			try
 			{
@@ -334,7 +334,7 @@ public class DeadlockTest
 				Assert.Same(error, failure);
 				Assert.Equal(TransactionStatus.Aborted, root.Context.Status);
 			}
-			finally { Mapping.Commands.Remove(command.QualifiedName); }
+			finally { Mapping.Default.Commands.Remove(command.QualifiedName); }
 		}, cancellation =>
 		{
 			sent.SetResult();

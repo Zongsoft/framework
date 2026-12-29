@@ -56,6 +56,30 @@ public class ClickHouseExpressionVisitor : ExpressionVisitorBase
 		context.Write("}");
 	}
 
+	protected override void VisitUnary(ExpressionVisitorContext context, UnaryExpression unary)
+	{
+		if(unary.Operator == Operator.BitwiseNot)
+			this.VisitFunction(context, MethodExpression.Function("bitNot", unary.Operand));
+		else
+			base.VisitUnary(context, unary);
+	}
+
+	protected override void VisitBinary(ExpressionVisitorContext context, BinaryExpression expression)
+	{
+		var function = expression.Operator switch
+		{
+			Operator.And => "bitAnd",
+			Operator.Or => "bitOr",
+			Operator.Xor => "bitXor",
+			_ => null,
+		};
+
+		if(function == null)
+			base.VisitBinary(context, expression);
+		else
+			this.VisitFunction(context, MethodExpression.Function(function, expression.Left, expression.Right));
+	}
+
 	protected override void VisitExists(ExpressionVisitorContext context, IExpression expression)
 	{
 		//查找当前表达式所属的语句
@@ -108,22 +132,6 @@ public class ClickHouseExpressionVisitor : ExpressionVisitorBase
 				throw new DataException(string.Format(Properties.Resources.ExpressionVisitor_StatementUnsupported_Message, statement));
 		}
 	}
-
-	protected override void VisitFunction(ExpressionVisitorContext context, MethodExpression expression)
-	{
-		if(expression is CastFunctionExpression casting)
-		{
-			context.Write("CONVERT(");
-			this.OnVisit(context, casting.Value);
-			context.Write(",");
-			context.Write(this.Dialect.GetDataType(casting.Type, casting.Length, casting.Precision, casting.Scale));
-			context.Write(")");
-
-			return;
-		}
-
-		base.VisitFunction(context, expression);
-	}
 	#endregion
 
 	#region 嵌套子类
@@ -150,38 +158,19 @@ public class ClickHouseExpressionVisitor : ExpressionVisitorBase
 
 		public string GetDataType(DataType type, int length, byte precision, byte scale) => type.DbType switch
 		{
-			DbType.AnsiString => length > 0 ? $"varchar({length})" : "text",
-			DbType.AnsiStringFixedLength => length > 0 ? $"char({length})" : "text",
-			DbType.String => length > 0 ? $"nvarchar({length})" : "text",
-			DbType.StringFixedLength => length > 0 ? $"nchar({length})" : "text",
-			DbType.Binary => length > 0 ? $"varbinary({length})" : "blob",
-			DbType.Boolean => "tinyint(1)",
-			DbType.Byte => "unsigned tinyint",
-			DbType.SByte => "tinyint",
-			DbType.Date => "date",
-			DbType.DateTime => "datetime",
-			DbType.DateTime2 => "datetime",
-			DbType.DateTimeOffset => "datetime",
-			DbType.Guid => "binary(16)",
-			DbType.Int16 => "smallint",
-			DbType.Int32 => "int",
-			DbType.Int64 => "bigint",
-			DbType.Time => "time",
-			DbType.UInt16 => "unsigned smallint",
-			DbType.UInt32 => "unsigned int",
-			DbType.UInt64 => "unsigned bigint",
-			DbType.Currency => precision > 0 ? $"decimal({precision},{scale})" : "decimal(12,2)",
-			DbType.Decimal => $"decimal({precision},{scale})",
-			DbType.Double => $"double({precision},{scale})",
-			DbType.Single => $"float({precision},{scale})",
-			DbType.VarNumeric => $"numeric({precision},{scale})",
-			DbType.Xml => "text",
 			DbType.Object => type.ToString(),
-			_ => throw new DataException(string.Format(Properties.Resources.ExpressionVisitor_DataTypeUnsupported_Message, type)),
+			DbType.Decimal or DbType.Currency when precision == 0 => "Decimal(18,2)",
+			DbType.VarNumeric => ClickHouseUtility.GetDataType(DbType.Decimal, length, precision > 0 ? precision : 18, scale, false),
+			DbType.StringFixedLength or DbType.AnsiStringFixedLength when length <= 0 => "String",
+			_ => ClickHouseUtility.GetDataType(type.DbType, length, precision, scale, false),
 		};
 
 		public string GetMethodName(MethodExpression method)
 		{
+			if(method.Name.Equals(Functions.Concat, StringComparison.OrdinalIgnoreCase))
+				return "concat";
+			if(method.Name.Equals(Functions.Coalesce, StringComparison.OrdinalIgnoreCase))
+				return "coalesce";
 			if(method.Name.Equals(Functions.IsNull, StringComparison.OrdinalIgnoreCase))
 				return "IFNULL";
 			if(method.Name.Equals(Functions.Stuff, StringComparison.OrdinalIgnoreCase))
@@ -216,14 +205,15 @@ public class ClickHouseExpressionVisitor : ExpressionVisitorBase
 		private static string GetAggregateName(DataAggregateFunction function) => function switch
 		{
 			DataAggregateFunction.Count => "COUNT",
-			DataAggregateFunction.Sum => "SUM",
-			DataAggregateFunction.Average => "AVG",
-			DataAggregateFunction.Maximum => "MAX",
-			DataAggregateFunction.Minimum => "MIN",
-			DataAggregateFunction.Deviation => "STDEV",
-			DataAggregateFunction.DeviationPopulation => "STDEV_POP",
-			DataAggregateFunction.Variance => "VARIANCE",
-			DataAggregateFunction.VariancePopulation => "VAR_POP",
+			DataAggregateFunction.Sum => "sumOrNull",
+			DataAggregateFunction.Average => "avgOrNull",
+			DataAggregateFunction.Maximum => "maxOrNull",
+			DataAggregateFunction.Minimum => "minOrNull",
+			DataAggregateFunction.Median => "medianOrNull",
+			DataAggregateFunction.Deviation => "stddevSampOrNull",
+			DataAggregateFunction.DeviationPopulation => "stddevPopOrNull",
+			DataAggregateFunction.Variance => "varSampOrNull",
+			DataAggregateFunction.VariancePopulation => "varPopOrNull",
 			_ => throw new NotSupportedException(string.Format(Properties.Resources.ExpressionVisitor_AggregateInvalid_Message, function)),
 		};
 

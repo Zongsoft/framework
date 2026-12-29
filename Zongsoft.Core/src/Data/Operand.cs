@@ -1,4 +1,4 @@
-﻿/*
+/*
  *   _____                                ______
  *  /_   /  ____  ____  ____  _________  / __/ /_
  *    / /  / __ \/ __ \/ __ \/ ___/ __ \/ /_/ __/
@@ -20,31 +20,68 @@ using System.Linq;
 namespace Zongsoft.Data;
 
 /// <summary>表示操作元的基类。</summary>
-public abstract class Operand
+public abstract class Operand : IFormattable
 {
+	#region 静态字段
+	private static readonly (OperandType Type, string Symbol, int Arity, int Precedence)[] _operators =
+	[
+		(OperandType.Add, "+", 2, 4),
+		(OperandType.Subtract, "-", 2, 4),
+		(OperandType.Multiply, "*", 2, 5),
+		(OperandType.Divide, "/", 2, 5),
+		(OperandType.Modulo, "%", 2, 5),
+		(OperandType.And, "&", 2, 3),
+		(OperandType.Or, "|", 2, 1),
+		(OperandType.Xor, "^", 2, 2),
+		(OperandType.Negate, "-", 1, 6),
+		(OperandType.Not, "!", 1, 6),
+		(OperandType.BitwiseNot, "~", 1, 6),
+	];
+	#endregion
+
 	#region 构造函数
 	protected Operand(OperandType type) => this.Type = type;
 	#endregion
 
 	#region 公共属性
 	public OperandType Type { get; }
+
+	/// <summary>使用 X 格式生成可解析的条件表达式。</summary>
+	/// <param name="format">格式说明符。</param>
+	/// <returns>格式化后的文本。</returns>
+	public string ToString(string format) => this.ToString(format, null);
+	public string ToString(string format, IFormatProvider provider) => Condition.Formatter.Format(this, format);
 	#endregion
 
 	#region 静态方法
-	public static string GetSymbol(OperandType type) => type switch
+	public static string GetSymbol(OperandType type) => GetOperator(type).Symbol;
+	internal static (string Symbol, int Arity, int Precedence) GetOperator(OperandType type)
 	{
-		OperandType.Add => "+",
-		OperandType.Subtract => "-",
-		OperandType.Multiply => "*",
-		OperandType.Divide => "/",
-		OperandType.Modulo => "%",
-		OperandType.And => "&",
-		OperandType.Or => "|",
-		OperandType.Xor => "^",
-		OperandType.Not => "!",
-		OperandType.Negate => "-",
-		_ => string.Empty,
-	};
+		foreach(var item in _operators)
+		{
+			if(item.Type == type)
+				return (item.Symbol, item.Arity, item.Precedence);
+		}
+
+		return (string.Empty, 0, 0);
+	}
+
+	internal static bool TryGetOperator(string symbol, int arity, out OperandType type, out int precedence)
+	{
+		foreach(var item in _operators)
+		{
+			if(item.Arity == arity && item.Symbol == symbol)
+			{
+				type = item.Type;
+				precedence = item.Precedence;
+				return true;
+			}
+		}
+
+		type = default;
+		precedence = 0;
+		return false;
+	}
 
 	public static FieldOperand Field(string name) => new(name);
 	public static ConstantOperand<T> Constant<T>(T value) => new(value);
@@ -131,7 +168,7 @@ public abstract class Operand
 
 	#region 符号重写
 	public static Operand operator !(Operand operand) => new UnaryOperand(OperandType.Not, operand);
-	public static Operand operator ~(Operand operand) => new UnaryOperand(OperandType.Not, operand);
+	public static Operand operator ~(Operand operand) => new UnaryOperand(OperandType.BitwiseNot, operand);
 	public static Operand operator -(Operand operand) => new UnaryOperand(OperandType.Negate, operand);
 
 	public static Operand operator +(Operand a, Operand b) => new BinaryOperand(OperandType.Add, a, b);
@@ -181,26 +218,12 @@ public abstract class Operand
 		#endregion
 
 		#region 重写方法
-		public bool Equals(BinaryOperand other)
-		{
-			if(other is null)
-				return false;
-
-			if(object.ReferenceEquals(this, other))
-				return true;
-
-			return
-			(
-				(this.Left is null && other.Left is null) || (this.Left is not null && this.Left.Equals(other.Left))
-			) &&
-			(
-				(this.Right is null && other.Right is null) || (this.Right is not null && this.Right.Equals(other.Right))
-			);
-		}
+		public bool Equals(BinaryOperand other) => other is not null && this.Type == other.Type &&
+			object.Equals(this.Left, other.Left) && object.Equals(this.Right, other.Right);
 
 		public bool Equals(Operand other) => other is BinaryOperand binary && this.Equals(binary);
 		public override bool Equals(object obj) => obj is BinaryOperand other && this.Equals(other);
-		public override int GetHashCode() => HashCode.Combine(this.Left, this.Right);
+		public override int GetHashCode() => HashCode.Combine(this.Type, this.Left, this.Right);
 		public override string ToString() => $"{this.Left} {GetSymbol(this.Type)} {this.Right}";
 		#endregion
 	}
@@ -219,18 +242,7 @@ public abstract class Operand
 		#endregion
 
 		#region 重写方法
-		public bool Equals(UnaryOperand other)
-		{
-			if(object.ReferenceEquals(this, other))
-				return true;
-
-			return other is not null && this.Type == other.Type &&
-			(
-				(this.Operand is null && other.Operand is null) ||
-				(this.Operand is not null && this.Operand.Equals(other.Operand))
-			);
-		}
-
+		public bool Equals(UnaryOperand other) => other is not null && this.Type == other.Type && object.Equals(this.Operand, other.Operand);
 		public bool Equals(Operand other) => other is UnaryOperand unary && this.Equals(unary);
 		public override bool Equals(object obj) => obj is UnaryOperand other && this.Equals(other);
 		public override int GetHashCode() => HashCode.Combine(this.Type, this.Operand);
@@ -262,11 +274,16 @@ public abstract class Operand
 			if(object.ReferenceEquals(this, other))
 				return true;
 
+			if(this is CastFunction || other is CastFunction)
+				return this is CastFunction first && other is CastFunction second &&
+					object.Equals(first.Value, second.Value) && object.Equals(first.ConversionType, second.ConversionType) &&
+					first.Length == second.Length &&
+					first.Precision == second.Precision &&
+					first.Scale == second.Scale &&
+					first.Style == second.Style;
+
 			if(other != null && string.Equals(this.Name, other.Name))
 			{
-				if((this.Arguments == null || this.Arguments.Length == 0) && (other.Arguments == null || other.Arguments.Length == 0))
-					return true;
-
 				if(this.Arguments.Length != other.Arguments.Length)
 					return false;
 
@@ -301,7 +318,7 @@ public abstract class Operand
 		public override bool Equals(object obj) => obj is FunctionOperand other && this.Equals(other);
 		public override int GetHashCode()
 		{
-			if(this.Arguments == null || this.Arguments.Length == 0)
+			if(this.Arguments.Length == 0)
 				return HashCode.Combine(this.Name);
 
 			int code = 0;
@@ -310,7 +327,7 @@ public abstract class Operand
 
 			return HashCode.Combine(this.Name, code);
 		}
-		public override string ToString() => this.Arguments == null || this.Arguments.Length == 0 ? $"{this.Name}()" : $"{this.Name}(...)";
+		public override string ToString() => this.Arguments.Length == 0 ? $"{this.Name}()" : $"{this.Name}(...)";
 		#endregion
 
 		#region 嵌套子类
@@ -339,6 +356,8 @@ public abstract class Operand
 			public byte Precision { get; }
 			public byte Scale { get; }
 			public string Style { get; }
+
+			public override int GetHashCode() => HashCode.Combine(this.Value, this.ConversionType, this.Length, this.Precision, this.Scale, this.Style);
 		}
 		#endregion
 	}
@@ -348,12 +367,22 @@ public abstract class Operand
 		#region 构造函数
 		public AggregateOperand(DataAggregateFunction function, string member, ICondition filter = null, bool distinct = false) : base(OperandType.Function)
 		{
-			if(string.IsNullOrWhiteSpace(member))
+			if(function == DataAggregateFunction.Count && (string.IsNullOrEmpty(member) || member == "*"))
+				member = string.Empty;
+			else if(string.IsNullOrWhiteSpace(member))
 				throw new ArgumentNullException(nameof(member));
+			else if(member.Contains('*'))
+			{
+				var parts = member.Split('.');
+				int index = Array.IndexOf(parts, "*");
+
+				if(index >= 0 && (function != DataAggregateFunction.Count || index != parts.Length - 1 || Array.Exists(parts, string.IsNullOrWhiteSpace)))
+					throw new ArgumentException(null, nameof(member));
+			}
 
 			this.Function = function;
-			this.Member = member ?? string.Empty;
-			this.Distinct = distinct;
+			this.Member = member;
+			this.Distinct = distinct && !this.HasWildcard;
 			this.Filter = filter;
 		}
 		#endregion
@@ -363,6 +392,9 @@ public abstract class Operand
 		public string Member { get; }
 		public bool Distinct { get; }
 		public ICondition Filter { get; set; }
+
+		/// <summary>获取一个值，指示当前聚合是否使用通配符统计当前实体或关联实体的行数。</summary>
+		public bool HasWildcard => this.Member.Length == 0 || this.Member.EndsWith(".*", StringComparison.Ordinal);
 		#endregion
 
 		#region 重写方法
@@ -378,10 +410,7 @@ public abstract class Operand
 					(string.IsNullOrEmpty(this.Member) && string.IsNullOrEmpty(other.Member)) ||
 					string.Equals(this.Member, other.Member, StringComparison.OrdinalIgnoreCase)
 				) &&
-				(
-					(this.Filter is null && other.Filter is null) ||
-					(this.Filter is not null && this.Filter.Equals(other.Filter))
-				);
+				object.Equals(this.Filter, other.Filter);
 		}
 
 		public bool Equals(Operand operand) => operand is AggregateOperand aggregate && this.Equals(aggregate);

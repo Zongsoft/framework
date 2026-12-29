@@ -107,7 +107,7 @@ MySQL 的 `DATE` 和日内 `TIME` 分别对应 `DateOnly` 和 `TimeOnly`。批�
 
 ## 兼容性与测试
 
-宿主需提供 `Zongsoft.Core` 8.9.0 或更高版本，并加载 `Zongsoft.Data` 8.4.0 或更高版本。
+宿主需提供 `Zongsoft.Core` 8.10.0 或更高版本，并加载 `Zongsoft.Data` 8.5.0 或更高版本。
 
 `ReturningSafetyTest` 包含触发器场景，测试账号需要创建触发器的权限。启用二进制日志时，还需允许非管理员创建触发器；随附测试配置设置了 `log_bin_trust_function_creators=1`。
 

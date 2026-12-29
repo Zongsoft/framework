@@ -7,10 +7,6 @@ namespace Zongsoft.Data.MySql.Tests;
 
 public class DatabaseFixture : IAsyncDisposable
 {
-	#region 私有变量
-	private readonly Mapping.Loader _loader;
-	#endregion
-
 	#region 构造函数
 	public DatabaseFixture()
 	{
@@ -28,14 +24,14 @@ public class DatabaseFixture : IAsyncDisposable
 			AllowPublicKeyRetrieval = true,
 		});
 
-		Mapping.Commands
+		var mapping = new Mapping.LoaderCollection(Metadata.Profiles.MetadataFileLoader.Default).GetMapping();
+		mapping.Commands
 			.Add("TruncateLog", DataCommandMutability.Delete)
 			.Script(MySqlDriver.NAME, "TRUNCATE TABLE `Log`");
 
-		Mapping.Loaders.Add(_loader = new Metadata.Profiles.MetadataFileLoader(AppContext.BaseDirectory));
 		DataEnvironment.Drivers.Add(MySqlDriver.Instance);
 
-		this.Accessor = DataAccessProvider.Instance.GetAccessor("Zongsoft.Data.MySql.Tests", new DataAccessOptions([this.ConnectionSettings]));
+		this.Accessor = DataAccessProvider.Instance.GetAccessor("Zongsoft.Data.MySql.Tests", new DataAccessOptions([this.ConnectionSettings], mapping: mapping));
 		this.Accessor.Sequencer.Sequence = new Zongsoft.Data.Tests.SequenceMocker(TimeSpan.FromMilliseconds(10));
 	}
 	#endregion
@@ -54,7 +50,6 @@ public class DatabaseFixture : IAsyncDisposable
 		}
 		finally
 		{
-			Mapping.Loaders.Remove(_loader);
 			DataEnvironment.Drivers.Remove(MySqlDriver.Instance);
 		}
 	}

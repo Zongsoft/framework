@@ -78,9 +78,11 @@ Use the asynchronous methods on `IDataAccess` / `IDataService<T>` and consume qu
 
 🚨 Never commit production connection strings. Use deployment-time configuration or a secret provider, grant the database identity only the required permissions, and verify destructive mutations against a disposable database first.
 
+The Influx 1.4.0 driver (in development) supports logical `!`. In InfluxDB 3 SQL, `~` matches a regular expression. The driver throws `NotSupportedException` when translating the bitwise complement `~Operand` to SQL.
+
 ## Compatibility and Testing
 
-The host must provide `Zongsoft.Core` 8.9.0 or later and load `Zongsoft.Data` 8.4.0 or later.
+The host must provide `Zongsoft.Core` 8.10.0 or later and load `Zongsoft.Data` 8.5.0 or later.
 
 Database behavior is not completely portable. Verify identifier casing, null and comparison rules, date/time precision, generated values, transaction semantics, and bulk-import constraints on the same server/provider versions used in production. Repository tests require an explicitly configured disposable database and are not ordinary offline unit tests.
 

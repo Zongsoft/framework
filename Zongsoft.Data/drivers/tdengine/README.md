@@ -78,9 +78,11 @@ Use the asynchronous methods on `IDataAccess` / `IDataService<T>` and consume qu
 
 🚨 Never commit production connection strings. Use deployment-time configuration or a secret provider, grant the database identity only the required permissions, and verify destructive mutations against a disposable database first.
 
+The TDengine 3.4.0 driver (in development) uses `tdengine/tsdb:3.4.4.2` for tests. Integers support `&` and `|`. [Bitwise complement `~` and XOR `^`](https://docs.taosdata.com/tdengine-sql/data-query/operators/) require TDengine server 3.4.5.0 or later. The driver throws `NotSupportedException` for the Boolean scalar operators `!`, `&` and `|`. Combine predicates to filter Boolean fields, as in `Enabled = true AND Approved = false`.
+
 ## Compatibility and Testing
 
-The host must provide `Zongsoft.Core` 8.9.0 or later and load `Zongsoft.Data` 8.4.0 or later.
+The host must provide `Zongsoft.Core` 8.10.0 or later and load `Zongsoft.Data` 8.5.0 or later.
 
 The connector dependency is the community-maintained [TDengine.Connector.Async 3.2.1.7](https://www.nuget.org/packages/TDengine.Connector.Async/3.2.1.7). Deploy the dependency version matching this driver.
 

@@ -412,6 +412,51 @@ namespace Zongsoft.Properties {
         }
         
         /// <summary>
+        ///   查找类似 The condition value is invalid for operator “{0}”. 的本地化字符串。
+        /// </summary>
+        internal static string ConditionExpression_Invalid_Message {
+            get {
+                return ResourceManager.GetString("ConditionExpression.Invalid.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Expected a bound condition expression of type “{0}”. 的本地化字符串。
+        /// </summary>
+        internal static string ConditionExpression_Json_Message {
+            get {
+                return ResourceManager.GetString("ConditionExpression.Json.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Missing or invalid parameter “{0}” at position {1}. Expected {2}. 的本地化字符串。
+        /// </summary>
+        internal static string ConditionExpression_Parameter_Message {
+            get {
+                return ResourceManager.GetString("ConditionExpression.Parameter.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Invalid condition at position {0} ({1}). 的本地化字符串。
+        /// </summary>
+        internal static string ConditionExpression_Syntax_Message {
+            get {
+                return ResourceManager.GetString("ConditionExpression.Syntax.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Cannot represent “{0}” as a condition expression. 的本地化字符串。
+        /// </summary>
+        internal static string ConditionExpression_Unsupported_Message {
+            get {
+                return ResourceManager.GetString("ConditionExpression.Unsupported.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 Failed to add the configuration collection entry &apos;{0}={1}&apos;. 的本地化字符串。
         /// </summary>
         internal static string Configuration_CollectionEntryFailed_Message {
@@ -1698,6 +1743,60 @@ namespace Zongsoft.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 A circular mapping dependency was detected. 的本地化字符串。
+        /// </summary>
+        internal static string Mapping_CircularReference_Message {
+            get {
+                return ResourceManager.GetString("Mapping.CircularReference.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Mapping &apos;{0}&apos; from &apos;{1}&apos; has an invalid reference on entity &apos;{2}&apos; ({3}). 的本地化字符串。
+        /// </summary>
+        internal static string Mapping_InvalidReference_Message {
+            get {
+                return ResourceManager.GetString("Mapping.InvalidReference.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Loader &apos;{0}&apos; failed to load source &apos;{1}&apos; for mapping &apos;{2}&apos;. 的本地化字符串。
+        /// </summary>
+        internal static string Mapping_LoadFailed_Message {
+            get {
+                return ResourceManager.GetString("Mapping.LoadFailed.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 The mapping provider did not supply a default mapping. 的本地化字符串。
+        /// </summary>
+        internal static string Mapping_MissingDefault_Message {
+            get {
+                return ResourceManager.GetString("Mapping.MissingDefault.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 The definition cannot be registered with another mapping. 的本地化字符串。
+        /// </summary>
+        internal static string Mapping_OwnerReadOnly_Message {
+            get {
+                return ResourceManager.GetString("Mapping.OwnerReadOnly.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Register the entity with a mapping before resolving references. 的本地化字符串。
+        /// </summary>
+        internal static string Mapping_Unbound_Message {
+            get {
+                return ResourceManager.GetString("Mapping.Unbound.Message", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 Invalid member expression. 的本地化字符串。
         /// </summary>
@@ -3229,7 +3328,7 @@ namespace Zongsoft.Properties {
         }
         
         /// <summary>
-        ///   查找类似 All nested transactions must finish before this transaction can commit. 的本地化字符串。
+        ///   查找类似 Complete all nested scopes and release active database operations before committing or rolling back. 的本地化字符串。
         /// </summary>
         internal static string Transaction_ActiveChildren_Message {
             get {
@@ -3265,7 +3364,7 @@ namespace Zongsoft.Properties {
         }
 
         /// <summary>
-        ///   查找类似 The transaction participant did not return a completion result. 的本地化字符串。
+        ///   查找类似 The database operation was interrupted after the transaction decision was accepted. 的本地化字符串。
         /// </summary>
         internal static string Transaction_InvalidResult_Message {
             get {
@@ -5847,14 +5946,14 @@ namespace Zongsoft.Properties {
 			}
 		}
 
-		/// <summary>
-		///   查找类似 千克|公斤 的字符串。
-		/// </summary>
-		internal static string Unit_kg_Aliases {
-			get {
-				return ResourceManager.GetString("Unit.kg.Aliases", resourceCulture);
-			}
-		}
+        /// <summary>
+        ///   查找类似 千克|公斤 的本地化字符串。
+        /// </summary>
+        internal static string Unit_kg_Aliases {
+            get {
+                return ResourceManager.GetString("Unit.kg.Aliases", resourceCulture);
+            }
+        }
 
 		/// <summary>
 		///   查找类似 kilogram 的本地化字符串。

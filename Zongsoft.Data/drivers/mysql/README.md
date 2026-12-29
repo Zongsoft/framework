@@ -107,7 +107,7 @@ The driver attempts to dispose the reader and commands and drop the temporary ta
 
 ## Compatibility and Testing
 
-The host must provide `Zongsoft.Core` 8.9.0 or later and load `Zongsoft.Data` 8.4.0 or later.
+The host must provide `Zongsoft.Core` 8.10.0 or later and load `Zongsoft.Data` 8.5.0 or later.
 
 `ReturningSafetyTest` includes trigger scenarios and requires permission to create triggers. When binary logging is enabled, non-administrative trigger creation must also be allowed; the supplied test configuration sets `log_bin_trust_function_creators=1`.
 

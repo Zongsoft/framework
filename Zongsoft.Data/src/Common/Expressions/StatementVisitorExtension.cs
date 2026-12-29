@@ -31,32 +31,15 @@ public static class StatementVisitorExtension
 
 		foreach(var source in sources)
 		{
-			switch(source)
+			if(source is JoinClause joining)
 			{
-				case TableIdentifier table:
-					context.Visit(table);
-
-					break;
-				case SelectStatement subquery:
-					context.Write("(");
-
-					//递归生成子查询语句
-					context.Visit(subquery);
-
-					if(string.IsNullOrEmpty(subquery.Alias))
-						context.Write(")");
-					else
-						context.Write($") AS {subquery.Alias}");
-
-					break;
-				case JoinClause joining:
-					if(join == null)
-						VisitJoin(context, joining);
-					else
-						join(context, joining, index++);
-
-					break;
+				if(join == null)
+					VisitJoin(context, joining);
+				else
+					join(context, joining, index++);
 			}
+			else
+				VisitSource(context, source);
 		}
 	}
 
@@ -80,29 +63,12 @@ public static class StatementVisitorExtension
 				break;
 		}
 
-		switch(joining.Target)
+		if(VisitSource(context, joining.Target))
 		{
-			case TableIdentifier table:
-				context.Visit(table);
-
-				if(string.IsNullOrEmpty(joining.Name))
-					context.WriteLine(" ON");
-				else
-					context.WriteLine(" ON /* " + joining.Name + " */");
-
-				break;
-			case SelectStatement subquery:
-				context.Write("(");
-
-				//递归生成子查询语句
-				context.Visit(subquery);
-
-				if(string.IsNullOrEmpty(subquery.Alias))
-					context.WriteLine(") ON");
-				else
-					context.WriteLine(") AS " + subquery.Alias + " ON");
-
-				break;
+			if(joining.Target is TableIdentifier && !string.IsNullOrEmpty(joining.Name))
+				context.WriteLine(" ON /* " + joining.Name + " */");
+			else
+				context.WriteLine(" ON");
 		}
 
 		context.Visit(joining.Conditions);
@@ -143,5 +109,30 @@ public static class StatementVisitorExtension
 			context.Write(" INTO ");
 			context.Write(context.Dialect.GetIdentifier(clause.Table.Identifier()));
 		}
+	}
+
+	private static bool VisitSource(ExpressionVisitorContext context, ISource source)
+	{
+		switch(source)
+		{
+			case TableIdentifier table:
+				context.Visit(table);
+				return true;
+			case CommonTableExpression common:
+				context.Write(common.Name);
+				break;
+			case SelectStatement subquery:
+				context.Write('(');
+				context.Visit(subquery);
+				context.Write(')');
+				break;
+			default:
+				return false;
+		}
+
+		if(!string.IsNullOrEmpty(source.Alias))
+			context.Write(" AS " + source.Alias);
+
+		return true;
 	}
 }

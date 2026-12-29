@@ -366,7 +366,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 		var accessor = _database.Accessor;
 		var target = GetTarget();
 		var action = "Reader.Failure";
-		var command = Mapping.Commands.Script(PostgreSqlDriver.NAME, "SELECT * FROM \"__Zongsoft_Missing_Table__\"");
+		var command = _database.Accessor.Mapping.Commands.Script(PostgreSqlDriver.NAME, "SELECT * FROM \"__Zongsoft_Missing_Table__\"");
 
 		await using(var transaction = new Transaction())
 		{
@@ -447,7 +447,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 			return;
 
 		var accessor = _database.Accessor;
-		var command = Mapping.Commands.Script(PostgreSqlDriver.NAME, "SELECT 1 UNION ALL SELECT 2");
+		var command = _database.Accessor.Mapping.Commands.Script(PostgreSqlDriver.NAME, "SELECT 1 UNION ALL SELECT 2");
 
 		await using var transaction = new Transaction();
 		var results = accessor.ExecuteAsync<int>(command.QualifiedName);

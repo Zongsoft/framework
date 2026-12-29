@@ -76,6 +76,13 @@ public partial class TDengineDriver : DataDriverBase
 		CommandType = commandType,
 	};
 
+	public override DbCommand CreateCommand(IDataAccessContextBase context, IStatementBase statement)
+	{
+		var command = (Command)base.CreateCommand(context, statement);
+		command.IsQuery = statement is ISelectStatementBase;
+		return command;
+	}
+
 	public override DbConnection CreateConnection(string connectionString = null) => new Connection(connectionString ?? string.Empty);
 
 	public override DbConnectionStringBuilder CreateConnectionBuilder(string connectionString = null) =>

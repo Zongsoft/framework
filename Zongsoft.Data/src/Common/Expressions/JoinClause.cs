@@ -28,6 +28,10 @@ public class JoinClause : ISource
 	private const string INHERIT_SYMBOL = "$";
 	#endregion
 
+	#region 私有变量
+	private string _path;
+	#endregion
+
 	#region 构造函数
 	public JoinClause(string name, ISource target, JoinType type = JoinType.Left)
 	{
@@ -101,13 +105,22 @@ public class JoinClause : ISource
 	internal static string GetName(IDataEntity entity, string fullPath) => $"{fullPath}{INHERIT_SYMBOL}{entity.Name}";
 
 	/// <summary>获取指定导航属性的关联子句名称。</summary>
+	/// <param name="source">当前导航属性所在的数据源。</param>
 	/// <param name="complex">指定要关联的导航属性。</param>
 	/// <param name="fullPath">指定的导航属性对应的成员完整路径。</param>
 	/// <returns>返回关联子句的名称。</returns>
-	internal static string GetName(IDataEntityComplexProperty complex, string fullPath)
+	internal static string GetName(ISource source, IDataEntityComplexProperty complex, string fullPath)
 	{
-		return string.IsNullOrEmpty(fullPath) ? complex.Name : fullPath;
+		if(!string.IsNullOrEmpty(fullPath))
+			return fullPath;
+
+		return source is JoinClause { Name.Length: > 0 } join ? $"{join._path ?? join.Name}.{complex.Name}" : complex.Name;
 	}
+
+	/// <summary>获取指定导航属性的聚合关联子句名称。</summary>
+	/// <param name="navigation">指定的导航属性名。</param>
+	/// <returns>返回聚合关联子句的名称。</returns>
+	internal static string GetAggregateName(string navigation) => navigation + ".*";
 
 	/// <summary>创建指定表与它父类（如果有的话）的继承关联子句。</summary>
 	/// <param name="table">指定要创建的关联子句的子表标识。</param>
@@ -198,84 +211,70 @@ public class JoinClause : ISource
 	/// <param name="fullPath">指定的 <paramref name="complex"/> 参数对应的成员完整路径。</param>
 	/// <param name="targetFinder">待创建关联子句是否存在的判断函数。</param>
 	/// <param name="targetCreator">创建关联子句时目标表标识的生成函数。</param>
+	/// <param name="path">正在展开锚点的导航属性集合。</param>
 	/// <returns>返回创建的导航关联子句。</returns>
-	internal static IEnumerable<JoinClause> Create(ISource source, IDataEntityComplexProperty complex, string fullPath, Func<string, JoinClause> targetFinder, Func<IDataEntity, TableIdentifier> targetCreator)
+	internal static IEnumerable<JoinClause> Create(ISource source, IDataEntityComplexProperty complex, string fullPath, Func<string, JoinClause> targetFinder, Func<IDataEntity, TableIdentifier> targetCreator, HashSet<IDataEntityComplexProperty> path = null)
 	{
-		//定义要创建关联的名称
-		var name = GetName(complex, fullPath);
+		var fullName = GetName(source, complex, fullPath);
+		var name = fullName;
 
-		if(targetFinder != null)
+		foreach(var navigation in complex.GetAssociations())
 		{
-			var result = targetFinder(name);
+			var joining = targetFinder?.Invoke(name);
 
-			if(result != null)
+			//复用已存在的关联，继续沿跳跃属性查找最终目标。
+			if(joining == null)
 			{
-				yield return result;
-				yield break;
+				var target = targetCreator(navigation.Foreign);
+				joining = new JoinClause(name, target, navigation.Multiplicity == DataAssociationMultiplicity.One ? JoinType.Inner : JoinType.Left);
+
+				foreach(var join in joining.Bind(source, navigation, targetFinder, targetCreator, path))
+					yield return join;
 			}
+
+			//中间表以跳转名区分锚点，末端恢复原导航的逻辑路径。
+			joining._path ??= navigation.ForeignProperty is IDataEntityComplexProperty next ? $"{name}-{next.Name}" : fullName;
+			yield return joining;
+			source = joining;
+			name = joining._path;
+		}
+	}
+
+	//直接关联明细，或按全部外键预先汇总关联行数。
+	internal static JoinClause JoinAggregate(IStatement statement, Aliaser aliaser, string navigation, bool grouped)
+	{
+		var name = GetAggregateName(navigation);
+		if(statement.From.TryGetValue(name, out var existing))
+			return (JoinClause)existing;
+
+		var entity = statement.Table.Entity;
+		if(!entity.Properties.TryGetValue(navigation, out var property))
+			throw new DataException(string.Format(Properties.Resources.DataEntity_FieldNotFound_Message, navigation, entity.Name));
+
+		if(property is not IDataEntityComplexProperty complex)
+			throw new DataException(string.Format(Properties.Resources.DataEntity_SimplePropertyNavigation_Message, navigation));
+
+		if(complex.Entity != entity || complex.ForeignProperty != null || complex.Links is not { Length: > 0 } ||
+			Array.Exists(complex.Links, link => link == null || !complex.Foreign.Properties.TryGetValue(link.Foreign, out var key) ||
+				!key.IsSimplex || key != link.ForeignKey))
+			throw new DataException(string.Format(Properties.Resources.Aggregate_InvalidAssociation_Message, navigation));
+
+		var summary = grouped ? new SelectStatement(complex.Foreign, aliaser.Generate()) { GroupBy = new() } : null;
+		var joining = new JoinClause(name, (ISource)summary ?? new TableIdentifier(complex.Foreign, aliaser.Generate()), grouped ? JoinType.Left : JoinType.Inner);
+
+		foreach(var join in joining.Bind(statement.Table, complex,
+			key => statement.From.TryGetValue(key, out var source) ? (JoinClause)source : null,
+			target => new TableIdentifier(target, aliaser.Generate()), aggregate: true))
+		{
+			if(!statement.From.Contains(join))
+				statement.From.Add(join);
 		}
 
-		//为当前导航属性创建关联子句的表标识
-		var target = targetCreator(complex.Foreign);
+		if(summary != null)
+			summary.Select.Members.Add(new AggregateExpression(DataAggregate.Count("*"), Expression.Literal("*")));
 
-		//生成当前导航属性对应的关联子句（关联名为导航属性的完整路径）
-		var joining = new JoinClause(name, target,
-			(complex.Multiplicity == DataAssociationMultiplicity.One ? JoinType.Inner : JoinType.Left));
-
-		//将约束键入到关联条件中
-		if(complex.HasConstraints())
-		{
-			foreach(var constraint in complex.Constraints)
-			{
-				if(constraint.Actor == DataAssociationConstraintActor.Principal)
-					joining.Conditions.Add(
-						Expression.Equal(
-							source.CreateField(complex.Entity.Properties[constraint.Name]),
-							complex.GetConstraintValue(constraint)));
-				else
-					joining.Conditions.Add(
-						Expression.Equal(
-							target.CreateField(complex.Foreign.Properties[constraint.Name]),
-							complex.GetConstraintValue(constraint)));
-			}
-		}
-
-		foreach(var link in complex.Links)
-		{
-			var anchors = link.GetAnchors();
-			var anchorSource = source;
-
-			foreach(var anchor in anchors)
-			{
-				if(anchor.IsComplex)
-				{
-					foreach(var join in Create(anchorSource, (IDataEntityComplexProperty)anchor, null, targetFinder, targetCreator))
-					{
-						anchorSource = join;
-						yield return join;
-					}
-				}
-				else
-				{
-					joining.Conditions.Add(
-						Expression.Equal(
-							target.CreateField(link.ForeignKey),
-							anchorSource.CreateField(anchor)));
-				}
-			}
-		}
-
-		yield return joining;
-
-		if(complex.ForeignProperty != null && complex.ForeignProperty.IsComplex)
-		{
-			var foreigns = Create(joining, (IDataEntityComplexProperty)complex.ForeignProperty, (name + "-" + complex.ForeignProperty.Name), targetFinder, targetCreator);
-
-			foreach(var foreign in foreigns)
-			{
-				yield return foreign;
-			}
-		}
+		statement.From.Add(joining);
+		return joining;
 	}
 
 	/// <summary>创建导航属性的关联子句。</summary>
@@ -297,6 +296,78 @@ public class JoinClause : ISource
 	#endregion
 
 	#region 私有方法
+	private IEnumerable<JoinClause> Bind(ISource source, IDataEntityComplexProperty complex, Func<string, JoinClause> targetFinder, Func<IDataEntity, TableIdentifier> targetCreator, HashSet<IDataEntityComplexProperty> path = null, bool aggregate = false)
+	{
+		var summary = this.Target as SelectStatement;
+		ConditionExpression filters = null;
+
+		if(complex.HasConstraints())
+		{
+			foreach(var constraint in complex.Constraints)
+			{
+				var principal = constraint.Actor == DataAssociationConstraintActor.Principal;
+				var field = principal ? source.CreateField(complex.Entity.Properties[constraint.Name]) :
+					(summary?.Table ?? this.Target).CreateField(complex.Foreign.Properties[constraint.Name]);
+				var condition = Expression.Equal(field, complex.GetConstraintValue(constraint));
+
+				//从表约束先于汇总，主表约束留在关联条件中以保留未匹配的主行。
+				if(!principal && summary != null)
+					(filters ??= ConditionExpression.And()).Add(condition);
+				else
+					this.Conditions.Add(condition);
+			}
+		}
+
+		if(summary != null)
+			summary.Where = filters;
+
+		foreach(var link in complex.Links)
+		{
+			var anchorSource = source;
+			foreach(var anchor in link.GetAnchors())
+			{
+				if(anchor is IDataEntityComplexProperty navigation)
+				{
+					//集合锚点会展开主记录，跳跃关联也不属于直接导航。
+					if(aggregate && (navigation.Multiplicity == DataAssociationMultiplicity.Many || navigation.ForeignProperty != null))
+						throw new DataException(string.Format(Properties.Resources.Aggregate_InvalidAssociation_Message, complex.Name));
+
+					//只跟踪当前锚点链，其他锚点可以复用已经完成的关联。
+					if(!(path ??= new(ReferenceEqualityComparer.Instance)).Add(complex))
+						throw new DataException(string.Format(Properties.Resources.JoinClause_CircularAnchor_Message, complex.Name));
+
+					try
+					{
+						foreach(var join in Create(anchorSource, navigation, null, targetFinder, targetCreator, path))
+						{
+							anchorSource = join;
+							yield return join;
+						}
+					}
+					finally
+					{
+						path.Remove(complex);
+					}
+				}
+				else
+				{
+					FieldIdentifier foreign;
+					if(summary == null)
+						foreign = this.Target.CreateField(link.ForeignKey);
+					else
+					{
+						var key = $"Key{summary.GroupBy.Keys.Count}";
+						summary.GroupBy.Keys.Add(summary.Table.CreateField(link.ForeignKey));
+						summary.Select.Members.Add(summary.Table.CreateField(link.ForeignKey, key));
+						foreign = this.CreateField(key);
+					}
+
+					this.Conditions.Add(Expression.Equal(foreign, anchorSource.CreateField(anchor)));
+				}
+			}
+		}
+	}
+
 	private static TableIdentifier GetTable(ISource source) => source switch
 	{
 		TableIdentifier identifier => identifier,

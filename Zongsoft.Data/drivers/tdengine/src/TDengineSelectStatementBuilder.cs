@@ -23,4 +23,7 @@ namespace Zongsoft.Data.TDengine;
 
 public class TDengineSelectStatementBuilder : SelectStatementBuilder
 {
+	#region 重写方法
+	protected override SelectStatement CreateStatement(DataSelectContext context) => new(context.Entity) { Paging = context.Paging?.ToLimited() };
+	#endregion
 }

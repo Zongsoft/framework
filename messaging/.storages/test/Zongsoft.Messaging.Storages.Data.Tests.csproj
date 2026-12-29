@@ -40,7 +40,7 @@
 		<PackageReference Include="Microsoft.Data.Sqlite" VersionOverride="10.0.12" />
 		<PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" VersionOverride="3.0.5" />
 		<PackageReference Include="SourceGear.sqlite3" VersionOverride="3.53.4" />
-		<PackageReference Include="MySqlConnector" VersionOverride="2.4.0" />
+		<PackageReference Include="MySqlConnector" VersionOverride="3.0.0" />
 		<PackageReference Include="Microsoft.Data.SqlClient" VersionOverride="7.0.2" />
 		<PackageReference Include="System.Security.Cryptography.Pkcs" VersionOverride="9.0.21" />
 		<PackageReference Include="Microsoft.Extensions.Caching.Memory" />

@@ -43,6 +43,7 @@ public class SelectStatementVisitorBase<TStatement> : StatementVisitorBase<TStat
 
 		context.Write("WITH ");
 		context.Visit(expressions);
+		context.WriteLine();
 	}
 
 	protected virtual void VisitSelect(ExpressionVisitorContext context, SelectClause clause)

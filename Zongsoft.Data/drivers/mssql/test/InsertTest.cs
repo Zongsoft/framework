@@ -135,7 +135,7 @@ public class InsertTest(DatabaseFixture database) : IAsyncDisposable
 		//获取数据模型描述器，然后将其转换成数据实体
 		var entity = Model.GetDescriptor<LogModel>().ToEntity();
 		//尝试将数据实体加入到映射集中
-		Mapping.Entities.TryAdd(entity);
+		_database.Accessor.Mapping.Entities.TryAdd(entity);
 
 		var accessor = _database.Accessor;
 		var log = Model.Build<LogModel>(log =>
@@ -182,7 +182,7 @@ public class InsertTest(DatabaseFixture database) : IAsyncDisposable
 		//获取数据模型描述器，然后将其转换成数据实体
 		var entity = Model.GetDescriptor<LogModel>().ToEntity();
 		//尝试将数据实体加入到映射集中
-		Mapping.Entities.TryAdd(entity);
+		_database.Accessor.Mapping.Entities.TryAdd(entity);
 
 		var accessor = _database.Accessor;
 		var logs = Model.Build<LogModel>(COUNT, (log, index) =>

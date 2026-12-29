@@ -59,8 +59,8 @@
 
 			<xs:attribute name="name" type="xs:string" use="optional">
 				<xs:annotation>
-					<xs:documentation xml:lang="zh">应用程序名称，默认为空。</xs:documentation>
-					<xs:documentation xml:lang="en">Application name. Defaults to empty.</xs:documentation>
+					<xs:documentation xml:lang="zh">映射名称。省略或空白表示默认映射。去除首尾空白后按完整名称匹配，忽略大小写。容器名称独立指定实体和命令的命名空间。</xs:documentation>
+					<xs:documentation xml:lang="en">Mapping name. An omitted or blank name selects the default mapping. Trimmed names match in full, ignoring case. The container name independently specifies the namespace of entities and commands.</xs:documentation>
 				</xs:annotation>
 			</xs:attribute>
 		</xs:complexType>

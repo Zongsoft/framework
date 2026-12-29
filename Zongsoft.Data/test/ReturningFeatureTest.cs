@@ -414,7 +414,7 @@ public class ReturningFeatureTest
 		{
 			var entity = new DataEntity(null, $"ReturningFeature{Guid.NewGuid():N}");
 			entity.Properties.Simplex(nameof(Row.Value), DataType.Int32, false);
-			Mapping.Entities.Add(entity);
+			Mapping.Default.Entities.Add(entity);
 			this.Driver = new DataConnectorTest.DataDriverMocker();
 			this.Source = new DataConnectorTest.DataSourceMocker(this.Driver);
 
@@ -425,7 +425,7 @@ public class ReturningFeatureTest
 			_access.Provider.Multiplexer = new Multiplexer(this.Source);
 			this.Options = DataUpdateOptions.Return(ReturningKind.Newer, nameof(Row.Value)).Build();
 			this.Context = new DataUpdateContext(_access, entity.Name, new Row { Value = 2 }, Condition.Equal(nameof(Row.Value), 1),
-				SchemaParser.Instance.Parse(entity.Name, nameof(Row.Value), typeof(Row)), this.Options);
+				new SchemaParser(Mapping.Default).Parse(entity.Name, nameof(Row.Value), typeof(Row)), this.Options);
 		}
 
 		public DataConnectorTest.DataDriverMocker Driver { get; }
@@ -438,7 +438,7 @@ public class ReturningFeatureTest
 			await this.Context.Session.DisposeAsync();
 			this.Context.Dispose();
 			await _access.DisposeAsync();
-			Mapping.Entities.Remove(this.Context.Name);
+			Mapping.Default.Entities.Remove(this.Context.Name);
 		}
 	}
 

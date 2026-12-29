@@ -42,6 +42,9 @@
 	<data name="ExpressionVisitor.DataTypeUnsupported.Message" xml:space="preserve">
 		<value>不支持数据类型“{0}”。</value>
 	</data>
+	<data name="ExpressionVisitor.OperatorUnsupported.Message" xml:space="preserve">
+		<value>SQLite 驱动不支持“{0}”运算符。</value>
+	</data>
 	<data name="ExpressionVisitor.AggregateInvalid.Message" xml:space="preserve">
 		<value>聚合方法“{0}”无效。</value>
 	</data>

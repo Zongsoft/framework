@@ -289,53 +289,53 @@ public class MappingTest
 		const int COUNT = 10000;
 
 		//清空命令和实体映射集合，确保测试不受其他测试的残留影响
-		Mapping.Commands.Clear();
-		Mapping.Entities.Clear();
+		Mapping.Default.Commands.Clear();
+		Mapping.Default.Entities.Clear();
 
-		Assert.Empty(Mapping.Commands);
-		Assert.Empty(Mapping.Entities);
+		Assert.Empty(Mapping.Default.Commands);
+		Assert.Empty(Mapping.Default.Entities);
 
-		var command = Mapping.Commands.Script("MySql", "SELECT * FROM Table");
+		var command = Mapping.Default.Commands.Script("MySql", "SELECT * FROM Table");
 		Assert.NotNull(command);
 		Assert.NotNull(command.Name);
 		Assert.NotEmpty(command.Name);
 		Assert.NotNull(command.Scriptor);
-		Assert.Single(Mapping.Commands);
+		Assert.Single(Mapping.Default.Commands);
 
-		var other = Mapping.Commands.Script("MySql", "SELECT * FROM Table");
+		var other = Mapping.Default.Commands.Script("MySql", "SELECT * FROM Table");
 		Assert.NotNull(other);
 		Assert.Equal(command, other);
 		Assert.Same(command, other);
-		Assert.Single(Mapping.Commands);
+		Assert.Single(Mapping.Default.Commands);
 
-		Assert.True(Mapping.Commands.Remove(command.QualifiedName));
-		Assert.Empty(Mapping.Commands);
+		Assert.True(Mapping.Default.Commands.Remove(command.QualifiedName));
+		Assert.Empty(Mapping.Default.Commands);
 
 		//清空命令映射集合
-		Mapping.Commands.Clear();
-		Assert.Empty(Mapping.Commands);
+		Mapping.Default.Commands.Clear();
+		Assert.Empty(Mapping.Default.Commands);
 		Parallel.For(0, COUNT, index =>
 		{
-			command = Mapping.Commands.Script("MySql", $"SELECT * FROM Table{index}");
+			command = Mapping.Default.Commands.Script("MySql", $"SELECT * FROM Table{index}");
 			Assert.NotNull(command);
 		});
-		Assert.Equal(COUNT, Mapping.Commands.Count);
+		Assert.Equal(COUNT, Mapping.Default.Commands.Count);
 
 		//清空命令映射集合
-		Mapping.Commands.Clear();
-		Assert.Empty(Mapping.Commands);
+		Mapping.Default.Commands.Clear();
+		Assert.Empty(Mapping.Default.Commands);
 		Parallel.For(0, COUNT, index =>
 		{
 			var script = $"SELECT * FROM Table{index}";
-			var command = Mapping.Commands.Script("MySql", script);
+			var command = Mapping.Default.Commands.Script("MySql", script);
 
 			Assert.NotNull(command);
 			Assert.NotNull(command.QualifiedName);
 			Assert.NotEmpty(command.QualifiedName);
-			Assert.True(Mapping.Commands.Remove(command.QualifiedName));
+			Assert.True(Mapping.Default.Commands.Remove(command.QualifiedName));
 		});
 
-		Assert.Empty(Mapping.Commands);
+		Assert.Empty(Mapping.Default.Commands);
 	}
 
 	private sealed class FailingDeclarations(Exception read, Exception cleanup, bool hasCurrent = false) : IEnumerable<DataCommandParameter>, IEnumerator<DataCommandParameter>

@@ -20,9 +20,10 @@ using System.Collections.Generic;
 namespace Zongsoft.Data.Metadata;
 
 /// <summary>表示数据实体的元数据类。</summary>
-public class DataEntityBase : IDataEntity
+public class DataEntityBase : IDataEntity, Mapping.IMember
 {
 	#region 成员字段
+	private Mapping _mapping;
 	private string _alias;
 	#endregion
 
@@ -43,6 +44,9 @@ public class DataEntityBase : IDataEntity
 	#endregion
 
 	#region 公共属性
+	/// <summary>获取登记此定义的映射。</summary>
+	public Mapping Mapping => _mapping;
+
 	/// <summary>获取所属命名空间。</summary>
 	public string Namespace { get; }
 
@@ -104,6 +108,20 @@ public class DataEntityBase : IDataEntity
 			if(property.IsSimplex(out var simplex))
 				simplex.IsPrimaryKey = keys.Contains(property.Name);
 		}
+	}
+	#endregion
+
+	#region 显式实现
+	void Mapping.IMember.Bind(Mapping mapping)
+	{
+		//临时定义合并后，其属性可能已经归属另一实体。
+		foreach(var property in this.Properties)
+		{
+			if(!ReferenceEquals(property.Entity, this))
+				throw new InvalidOperationException(Zongsoft.Properties.Resources.DataEntityProperty_OwnerReadOnly_Message);
+		}
+
+		Mapping.Bind(ref _mapping, mapping);
 	}
 	#endregion
 

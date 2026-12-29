@@ -42,32 +42,17 @@ public class DataSourceProvider : IDataSourceProvider
 	#region 公共方法
 	/// <summary>获取显式配置的数据源，未提供显式配置时按名称查找连接及其来源组。</summary>
 	/// <param name="name">连接名称。未指定时使用默认连接名称。</param>
-	/// <returns>返回匹配的数据源集合，未匹配时返回空集合。</returns>
+	/// <returns>返回匹配的数据源集合，未匹配时尝试默认连接组，没有可用设置时返回空集合。</returns>
 	public IEnumerable<IDataSource> GetSources(string name)
 	{
 		if(_sources != null && _sources.Length > 0)
 			return _sources;
 
-		var connectionSettings = ApplicationContext.Current.Configuration.GetOption<ConnectionSettingsCollection>("/Data/ConnectionSettings");
+		var connectionSettings = ApplicationContext.Current?.Configuration?.GetOption<ConnectionSettingsCollection>("/Data/ConnectionSettings");
 		if(connectionSettings == null || connectionSettings.Count == 0)
 			return [];
 
-		if(string.IsNullOrEmpty(name))
-		{
-			name = connectionSettings.Default;
-
-			if(string.IsNullOrEmpty(name))
-				return [];
-		}
-
-		return connectionSettings
-			.Where(setting => Matches(setting.Name, name))
-			.Select(setting => new DataSource(setting));
+		return DataAccessProvider.GetSources(connectionSettings, name).Select(setting => new DataSource(setting));
 	}
-	#endregion
-
-	#region 内部方法
-	internal static bool Matches(string candidate, string name) => string.Equals(candidate, name, StringComparison.OrdinalIgnoreCase) ||
-		candidate.StartsWith($"{name}{DataSource.SEPARATOR}", StringComparison.OrdinalIgnoreCase);
 	#endregion
 }

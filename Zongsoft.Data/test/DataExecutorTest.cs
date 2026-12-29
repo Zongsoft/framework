@@ -21,8 +21,10 @@ public class DataExecutorTest
 	public async Task AwaitParentBeforeExecutingSlaves(bool continued)
 	{
 		var executor = new RecordingExecutor();
-		var context = new Context(null);
+		await using var access = new DataAccess("Executor", new DataAccessOptions(mapping: new Mapping()));
+		var context = new Context(null, access: access);
 		var entity = new DataEntity(null, "Executor");
+		access.Mapping.Entities.Add(entity);
 		var parent = new UpdateStatement(entity);
 		var selection = new SelectStatement(entity);
 		var deletion = new DeleteStatement(entity);
@@ -54,8 +56,10 @@ public class DataExecutorTest
 	public async Task TypedExecutorCanCompleteItsOwnSlaves()
 	{
 		var executor = new RecordingExecutor();
-		var context = new Context(null);
+		await using var access = new DataAccess("Executor", new DataAccessOptions(mapping: new Mapping()));
+		var context = new Context(null, access: access);
 		var entity = new DataEntity(null, "Executor");
+		access.Mapping.Entities.Add(entity);
 		var parent = new UpdateStatement(entity);
 		var child = new DeleteStatement(entity);
 		parent.Slaves.Add(child);
@@ -150,13 +154,13 @@ public class DataExecutorTest
 
 		var entity = new DataEntity(null, $"Executor{Guid.NewGuid():N}");
 		entity.Properties.Simplex(nameof(Row.Value), DataType.Int32, false);
-		Mapping.Entities.Add(entity);
+		Mapping.Default.Entities.Add(entity);
 		await using var access = new DataAccess("Executor");
 		access.Provider.Multiplexer = new Multiplexer(new DataConnectorTest.DataSourceMocker(driver));
 
 		try
 		{
-			var schema = SchemaParser.Instance.Parse(entity.Name, nameof(Row.Value), typeof(Row));
+			var schema = new SchemaParser(Mapping.Default).Parse(entity.Name, nameof(Row.Value), typeof(Row));
 			var criteria = Condition.Equal(nameof(Row.Value), 1);
 			using var update = new DataUpdateContext(access, entity.Name, new Row { Value = 2 }, criteria, schema,
 				DataUpdateOptions.Return(ReturningKind.Older, nameof(Row.Value)).Build());
@@ -178,7 +182,7 @@ public class DataExecutorTest
 			Assert.Equal(supported, Assert.IsType<DeleteStatement>(Assert.Single(Assert.IsType<StatementGroup>(Assert.Single(deletions)).Statements)).Returning != null);
 			Assert.Empty(driver.Commands);
 		}
-		finally { Mapping.Entities.Remove(entity.Name); }
+		finally { Mapping.Default.Entities.Remove(entity.Name); }
 	}
 
 	private sealed class Row
@@ -229,11 +233,11 @@ public class DataExecutorTest
 		}
 	}
 
-	private sealed class Context(IDataSource source, IDataProvider provider = null) : IDataAccessContext
+	private sealed class Context(IDataSource source, IDataProvider provider = null, IDataAccess access = null) : IDataAccessContext
 	{
 		public string Name => "Executor";
 		public DataAccessMethod Method => DataAccessMethod.Update;
-		public IDataAccess DataAccess => null;
+		public IDataAccess DataAccess => access;
 		public ClaimsPrincipal Principal => null;
 		public IDataSource Source => source;
 		public IDataProvider Provider => provider;

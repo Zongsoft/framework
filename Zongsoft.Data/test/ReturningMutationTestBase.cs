@@ -483,12 +483,12 @@ public abstract class ReturningMutationTestBase(IDataAccess accessor, bool enabl
 		var user = Model.Build<UserModel>(user => { user.UserId = 1608000; user.Name = "Original"; });
 		var mapping = new DataEntity(null, $"Returning{Guid.NewGuid():N}")
 		{
-			Alias = Mapping.Entities[Model.Naming.Get<UserModel>()].GetTableName(),
+			Alias = accessor.Mapping.Entities[Model.Naming.Get<UserModel>()].GetTableName(),
 		};
 		mapping.Properties.Simplex("Id", DataType.UInt32, false).Alias = "UserId";
 		mapping.Properties.Simplex("Label", DataType.String, 50, true).Alias = "Name";
 		mapping.SetKey("Id");
-		Mapping.Entities.Add(mapping);
+		accessor.Mapping.Entities.Add(mapping);
 		var criteria = Condition.Equal("Id", user.UserId);
 		var update = DataUpdateOptions.Return(ReturningKind.Newer, "Label").Build();
 		var delete = DataDeleteOptions.Return("Id", "Label").Build();
@@ -505,7 +505,7 @@ public abstract class ReturningMutationTestBase(IDataAccess accessor, bool enabl
 		}
 		finally
 		{
-			Mapping.Entities.Remove(mapping.Name);
+			accessor.Mapping.Entities.Remove(mapping.Name);
 			await accessor.DeleteAsync<UserModel>(Condition.Equal(nameof(UserModel.UserId), user.UserId));
 		}
 	}

@@ -76,6 +76,7 @@ partial class TextSerializationOptions
 				Json.Converters.TimeOnlyConverter.Instance,
 				Json.Converters.TimeSpanConverter.Instance,
 				new JsonStringEnumConverter(naming),
+				new Json.Converters.ConditionConverterFactory(),
 				new Json.Converters.ModelConverterFactory(),
 				new Json.Converters.RangeConverterFactory(),
 				new Json.Converters.MixtureConverterFactory(),

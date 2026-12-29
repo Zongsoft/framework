@@ -17,8 +17,12 @@
 using System;
 using System.Reflection;
 
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
 using Zongsoft.Services;
 using Zongsoft.Data.Common;
+using Zongsoft.Data.Metadata.Profiles;
 
 namespace Zongsoft.Data;
 
@@ -50,6 +54,22 @@ public static class DataEnvironment
 	{
 		get => _validators;
 		set => _validators = value ?? throw new ArgumentNullException();
+	}
+	#endregion
+
+	#region 服务注册
+	private sealed class Registration : IServiceRegistration
+	{
+		public void Register(IServiceCollection services, IConfiguration configuration)
+		{
+			services.AddSingleton<Mapping.LoaderCollection>();
+
+			services.AddSingleton<Mapping.Loader>(provider =>
+				new MetadataFileLoader(provider.GetRequiredService<IApplicationContext>().ApplicationPath));
+
+			services.AddSingleton<IServiceProvider<Mapping>>(provider =>
+				provider.GetRequiredService<Mapping.LoaderCollection>());
+		}
 	}
 	#endregion
 }

@@ -37,34 +37,20 @@ public class DataEntityPropertyCollection(IDataEntity entity) : ICollection<IDat
 	{
 		ArgumentNullException.ThrowIfNull(property);
 
-		if(_dictionary.TryAdd(property.Name, property))
-			SetEntity(_entity, property, (property, dictionary) => dictionary.Remove(property.Name), _dictionary);
-		else
+		if(!this.TryAdd(property))
 			throw new InvalidOperationException(string.Format(Properties.Resources.DataEntity_DuplicateProperty_Message, property.Name));
 	}
 
 	public bool TryAdd(IDataEntityProperty property)
 	{
-		if(property != null && _dictionary.TryAdd(property.Name, property))
-		{
-			SetEntity(_entity, property, (property, dictionary) => dictionary.Remove(property.Name), _dictionary);
-			return true;
-		}
-
-		return false;
-	}
-
-	public IDataEntityProperty GetOrAdd(IDataEntityProperty property)
-	{
 		if(property == null)
-			return null;
+			return false;
 
-		return _dictionary.GetOrAdd(property.Name, (key, state) =>
-		{
-			SetEntity(state.Entity, state.Property);
-			return state.Property;
-		}, (Entity : _entity, Property : property));
+		this.Register(property, out var added);
+		return added;
 	}
+
+	public IDataEntityProperty GetOrAdd(IDataEntityProperty property) => property == null ? null : this.Register(property, out _);
 
 	public void Clear() => _dictionary.Clear();
 	public bool Contains(string name) => name != null && _dictionary.ContainsKey(name);
@@ -166,16 +152,32 @@ public class DataEntityPropertyCollection(IDataEntity entity) : ICollection<IDat
 	#endregion
 
 	#region 私有方法
-	private static void SetEntity(IDataEntity entity, IDataEntityProperty property) => SetEntity<object>(entity, property, null, null);
-	private static void SetEntity<T>(IDataEntity entity, IDataEntityProperty property, Action<IDataEntityProperty, T> failure = null, T state = default)
+	private IDataEntityProperty Register(IDataEntityProperty property, out bool added)
 	{
-		if(entity is DataEntityBase entityBase && property is DataEntityPropertyBase propertyBase)
-			propertyBase.Entity = entityBase;
-		else if(!ReferenceEquals(entity, property.Entity))
+		bool inserted = false;
+		var result = _dictionary.GetOrAdd(property.Name, _ =>
 		{
-			failure?.Invoke(property, state);
-			throw new InvalidOperationException(Properties.Resources.DataEntityProperty_OwnerReadOnly_Message);
-		}
+			if(!ReferenceEquals(_entity, property.Entity))
+			{
+				if(_entity is not DataEntityBase entity || property is not DataEntityPropertyBase member)
+					throw new InvalidOperationException(Properties.Resources.DataEntityProperty_OwnerReadOnly_Message);
+
+				//加载器可以合并未绑定的定义，已绑定的属性不能转移到其他映射。
+				lock(member)
+				{
+					if(member.Entity?.Mapping is Mapping mapping && mapping != entity.Mapping)
+						throw new InvalidOperationException(Properties.Resources.DataEntityProperty_OwnerReadOnly_Message);
+
+					member.Entity = entity;
+				}
+			}
+
+			inserted = true;
+			return property;
+		});
+
+		added = inserted;
+		return result;
 	}
 	#endregion
 

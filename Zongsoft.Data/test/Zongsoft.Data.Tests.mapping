@@ -101,15 +101,6 @@
 			<property name="ModifiedTime" type="datetime" nullable="true" />
 			<property name="Remark" type="nvarchar" length="500" nullable="true" />
 
-			<complexProperty name="TenantType" port="TenantType">
-				<link port="TenantTypeId" />
-			</complexProperty>
-
-			<complexProperty name="TenantSubtype" port="TenantSubtype">
-				<link port="TenantTypeId" />
-				<link port="TenantSubtypeId" />
-			</complexProperty>
-
 			<complexProperty name="Creator" port="Security.User">
 				<link port="UserId" anchor="CreatorId" />
 			</complexProperty>

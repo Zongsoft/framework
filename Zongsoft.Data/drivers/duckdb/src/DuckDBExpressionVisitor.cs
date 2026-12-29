@@ -74,17 +74,18 @@ public class DuckDBExpressionVisitor : ExpressionVisitorBase
 		}
 	}
 
+	protected override void VisitBinary(ExpressionVisitorContext context, BinaryExpression expression)
+	{
+		if(expression.Operator == Operator.Xor)
+			this.VisitFunction(context, MethodExpression.Function("xor", expression.Left, expression.Right));
+		else
+			base.VisitBinary(context, expression);
+	}
+
 	protected override void VisitFunction(ExpressionVisitorContext context, MethodExpression expression)
 	{
 		switch(expression)
 		{
-			case CastFunctionExpression casting:
-				context.Write("CAST(");
-				this.OnVisit(context, casting.Value);
-				context.Write(" AS ");
-				context.Write(this.Dialect.GetDataType(casting.Type, casting.Length, casting.Precision, casting.Scale));
-				context.Write(")");
-				return;
 			case SequenceExpression sequence:
 				var serial = sequence.Arguments != null && sequence.Arguments.Count > 0 ? sequence.Arguments[0]?.ToString() : null;
 				var text = sequence.Method switch
@@ -196,9 +197,10 @@ public class DuckDBExpressionVisitor : ExpressionVisitorBase
 			DataAggregateFunction.Average => "AVG",
 			DataAggregateFunction.Maximum => "MAX",
 			DataAggregateFunction.Minimum => "MIN",
-			DataAggregateFunction.Deviation => "STDEV",
-			DataAggregateFunction.DeviationPopulation => "STDEV_POP",
-			DataAggregateFunction.Variance => "VARIANCE",
+			DataAggregateFunction.Median => "MEDIAN",
+			DataAggregateFunction.Deviation => "STDDEV_SAMP",
+			DataAggregateFunction.DeviationPopulation => "STDDEV_POP",
+			DataAggregateFunction.Variance => "VAR_SAMP",
 			DataAggregateFunction.VariancePopulation => "VAR_POP",
 			_ => throw new NotSupportedException(string.Format(Properties.Resources.ExpressionVisitor_AggregateInvalid_Message, function)),
 		};

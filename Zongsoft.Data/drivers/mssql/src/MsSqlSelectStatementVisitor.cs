@@ -15,6 +15,7 @@
  */
 
 using System;
+using System.Linq;
 
 using Zongsoft.Data.Common;
 using Zongsoft.Data.Common.Expressions;
@@ -34,19 +35,36 @@ public class MsSqlSelectStatementVisitor : SelectStatementVisitor
 	#region 重写方法
 	protected override void OnVisit(ExpressionVisitorContext context, SelectStatement statement)
 	{
-		//由于分页子句必须依赖于排序(OrderBy)子句，所以在没有指定排序子句的情况下默认以主键进行排序
+		int orderColumns = 0;
+
+		//分页必须指定排序，去重查询的排序项只能来自实际投影。
 		if(statement.Paging != null && (statement.Paging.IsPaged() || statement.Paging.IsLimited()) &&
 		   (statement.OrderBy == null || statement.OrderBy.Members.Count == 0) &&
 		   statement.Table != null)
 		{
 			statement.OrderBy ??= new OrderByClause();
 
-			foreach(var key in statement.Table.Entity.Key)
-				statement.OrderBy.Add(statement.Table.CreateField(key));
+			if(statement.Select.IsDistinct && statement.Select.Members.Count > 0)
+				orderColumns = statement.Select.Members.Count;
+			else if(statement.GroupBy != null)
+			{
+				foreach(var key in statement.GroupBy.Keys)
+					statement.OrderBy.Add(key);
+			}
+			else if(statement.Select.Members.Count > 0 && statement.Select.Members.All(member => member is MethodExpression))
+				orderColumns = 1;
+			else
+			{
+				foreach(var key in statement.Table.Entity.Key)
+					statement.OrderBy.Add(statement.Table.CreateField(key));
+			}
 		}
 
 		//调用基类同名方法
 		base.OnVisit(context, statement);
+
+		if(orderColumns > 0)
+			context.Write(" ORDER BY " + string.Join(",", Enumerable.Range(1, orderColumns)));
 
 		if(statement.Paging != null)
 		{

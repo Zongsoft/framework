@@ -14,7 +14,7 @@
 
 [**Z**ongsoft.**D**ata.**D**uckDB](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/duckdb) 是 [_**Z**ongsoft_](https://github.com/Zongsoft/framework) 开源框架中的数据引擎的底层驱动，提供了 [_**D**uckDB_](https://duckdb.org) 数据库访问的相关功能，对上层应用透明，只需将该插件库部署到应用程序的插件目录中即可。
 
-宿主需提供 `Zongsoft.Core` 8.9.0 或更高版本，并加载 `Zongsoft.Data` 8.4.0 或更高版本。
+宿主需提供 `Zongsoft.Core` 8.10.0 或更高版本，并加载 `Zongsoft.Data` 8.5.0 或更高版本。
 
 ## 批量导入
 
@@ -68,6 +68,8 @@ Console.WriteLine(await command.ExecuteScalarAsync());
 结果为 42。这个底层示例明确拥有连接；数据引擎操作则由会话与事务管理连接。
 
 ## 限制与排障
+
+配合开发版 Data 8.5.0 使用时，整数表达式 `Flags ^ 3` 对应 DuckDB 的 `xor(Flags, 3)`。
 
 通过异步数据接口查询和导入，使用 `await foreach` 消费结果，并等待事务与资源释放。DuckDB 底层执行及批量 Appender 保持同步；异步 API 不表示底层数据库 I/O 会让出线程。
 

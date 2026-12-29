@@ -187,6 +187,16 @@ public static class MixtureUtility
 public class MixtureConverter<T> : IConditionConverter where T : struct
 {
 	#region 公共方法
-	public ICondition Convert(ConditionConverterContext context) => context.Value is Mixture<T> mixture ? mixture.ToCondition(context.GetFullName()) : null;
+	public ICondition Convert(ConditionConverterContext context)
+	{
+		if(context.Value is not Mixture<T> mixture)
+			return null;
+
+		if(mixture.Array == null)
+			return mixture.ToCondition(context.GetFullName());
+
+		var values = (T[])Condition.Utility.Filter(mixture.Array, context.Behaviors, () => new DataArgumentException(context.GetFullName()), true);
+		return values == null ? null : Condition.In(context.GetFullName(), values);
+	}
 	#endregion
 }

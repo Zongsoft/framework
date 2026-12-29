@@ -70,6 +70,24 @@ namespace Zongsoft.Data.Properties {
         }
         
         /// <summary>
+        ///   查找类似 The query did not return the requested page after its total count. 的本地化字符串。
+        /// </summary>
+        internal static string Paging_MissingResult_Message {
+            get {
+                return ResourceManager.GetString("Paging.MissingResult.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Counting rows of {0} requires a direct navigation with valid association keys. 的本地化字符串。
+        /// </summary>
+        internal static string Aggregate_InvalidAssociation_Message {
+            get {
+                return ResourceManager.GetString("Aggregate.InvalidAssociation.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 Invalid aggregate member ‘{0}’ because its navigation level is too deep. 的本地化字符串。
         /// </summary>
         internal static string Aggregate_InvalidNavigationDepth_Message {
@@ -655,6 +673,15 @@ namespace Zongsoft.Data.Properties {
         }
         
         /// <summary>
+        ///   查找类似 A circular anchor dependency was detected on the &apos;{0}&apos; navigation property. 的本地化字符串。
+        /// </summary>
+        internal static string JoinClause_CircularAnchor_Message {
+            get {
+                return ResourceManager.GetString("JoinClause.CircularAnchor.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 The specified &apos;{0}&apos; source does not have a corresponding table, so you cannot create an inheritance table association based on it. 的本地化字符串。
         /// </summary>
         internal static string JoinClause_SourceTableNotFound_Message {
@@ -996,6 +1023,15 @@ namespace Zongsoft.Data.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 This update does not support the indirect navigation property &apos;{0}&apos;. 的本地化字符串。
+        /// </summary>
+        internal static string UpdateStatement_IndirectNavigationUnsupported_Message {
+            get {
+                return ResourceManager.GetString("UpdateStatement.IndirectNavigationUnsupported.Message", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 Missing required fields in the update statment. 的本地化字符串。
         /// </summary>

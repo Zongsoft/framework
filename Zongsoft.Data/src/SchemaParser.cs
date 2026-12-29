@@ -23,16 +23,16 @@ using Zongsoft.Data.Metadata;
 
 namespace Zongsoft.Data;
 
-public class SchemaParser : SchemaParserBase<SchemaMember>
+public class SchemaParser(Mapping mapping) : SchemaParserBase<SchemaMember>
 {
-	#region 单例字段
-	public static readonly SchemaParser Instance = new();
+	#region 公共属性
+	public Mapping Mapping { get; } = mapping ?? throw new ArgumentNullException(nameof(mapping));
 	#endregion
 
 	#region 解析方法
 	public override ISchema<SchemaMember> Parse(string name, string expression, Type entityType)
 	{
-		var entity = Mapping.Entities[name];
+		var entity = this.Mapping.Entities[name];
 
 		if(string.IsNullOrWhiteSpace(expression))
 			expression = "*";
@@ -135,15 +135,7 @@ public class SchemaParser : SchemaParserBase<SchemaMember>
 			throw new DataArgumentException("$schema", string.Format(Properties.Resources.Schema_ComplexPropertyRequired_Message, parent));
 
 		var complex = (IDataEntityComplexProperty)parent.Token.Property;
-		entity = complex.Foreign;
-
-		while(complex.ForeignProperty != null && complex.ForeignProperty.IsComplex)
-		{
-			complex = (IDataEntityComplexProperty)complex.ForeignProperty;
-			entity = complex.Foreign;
-		}
-
-		return (entity, GetMemberType(parent.Token.Member) ?? typeof(object));
+		return (complex.GetTarget(), GetMemberType(parent.Token.Member) ?? typeof(object));
 	}
 
 	private static MemberInfo FindMember(Type type, string name)

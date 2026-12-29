@@ -17,6 +17,8 @@
 using System;
 using System.Data;
 
+using Zongsoft.Data.Metadata;
+
 namespace Zongsoft.Data.Common;
 
 public class DictionaryPopulatorProvider : IDataPopulatorProvider
@@ -61,7 +63,7 @@ public class DictionaryPopulatorProvider : IDataPopulatorProvider
 					return null;
 
 				if(property is Metadata.IDataEntityComplexProperty complex)
-					entity = complex.Foreign;
+					entity = complex.GetTarget();
 				else
 					entity = null;
 			}

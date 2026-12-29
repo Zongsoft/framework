@@ -144,17 +144,11 @@ public class DeleteStatementBuilder : IStatementBuilder<DataDeleteContext>
 			if(member.Ignored || member.Token.Property.IsSimplex)
 				continue;
 
-			if(member.Token.Property.Immutable)
-				throw new DataException(string.Format(Properties.Resources.DeleteStatement_ImmutableProperty_Message, member.FullPath));
-
 			var complex = (IDataEntityComplexProperty)member.Token.Property;
-
-			while(complex.ForeignProperty is IDataEntityComplexProperty next)
+			foreach(var association in complex.GetAssociations())
 			{
-				if(next.Immutable)
+				if(association.Immutable)
 					throw new DataException(string.Format(Properties.Resources.DeleteStatement_ImmutableProperty_Message, member.FullPath));
-
-				complex = next;
 			}
 
 			Validate(member.Children);
@@ -196,15 +190,11 @@ public class DeleteStatementBuilder : IStatementBuilder<DataDeleteContext>
 		foreach(var link in complex.Links)
 		{
 			ISource source = reference;
-			string path = null;
 
 			foreach(var anchor in link.GetAnchors())
 			{
 				if(anchor is IDataEntityComplexProperty navigation)
-				{
-					path = path == null ? navigation.Name : $"{path}.{navigation.Name}";
-					source = select.Join(aliaser, source, navigation, path);
-				}
+					source = select.Join(aliaser, source, navigation);
 				else
 					where.Add(Expression.Equal(statement.Table.CreateField(link.ForeignKey), source.CreateField(anchor)));
 			}

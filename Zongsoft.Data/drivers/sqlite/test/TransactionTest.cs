@@ -207,7 +207,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 		using var cancellation = new CancellationTokenSource();
 		var action = $"Command.{(cancellationProvided ? "ExplicitToken" : "DefaultToken")}";
 		var commandName = $"{nameof(SessionCommandScalarAndNonQuery_EnlistInAmbientTransaction)}.{Guid.NewGuid():N}";
-		var insert = Mapping.Commands.Add($"{commandName}.Insert", DataCommandMutability.Insert).Script(SQLiteDriver.NAME,
+		var insert = _database.Accessor.Mapping.Commands.Add($"{commandName}.Insert", DataCommandMutability.Insert).Script(SQLiteDriver.NAME,
 			"INSERT INTO \"Log\" (\"UserId\", \"Target\", \"Action\", \"TenantId\", \"BranchId\", \"Severity\", \"Timestamp\") VALUES (@UserId, @Target, @Action, @TenantId, @BranchId, @Severity, @Timestamp)")
 			.Parameter("@UserId", DataType.UInt32)
 			.Parameter("@Target", DataType.AnsiString, 100)
@@ -216,7 +216,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 			.Parameter("@BranchId", DataType.UInt32)
 			.Parameter("@Severity", DataType.Byte)
 			.Parameter("@Timestamp", DataType.DateTime);
-		var count = Mapping.Commands.Add($"{commandName}.Count").Script(SQLiteDriver.NAME,
+		var count = _database.Accessor.Mapping.Commands.Add($"{commandName}.Count").Script(SQLiteDriver.NAME,
 			"SELECT COUNT(*) FROM \"Log\" WHERE \"Target\"=@Target AND \"Action\"=@Action")
 			.Parameter("@Target", DataType.AnsiString, 100)
 			.Parameter("@Action", DataType.AnsiString, 100);
@@ -560,7 +560,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 		var accessor = _database.Accessor;
 		var target = GetTarget();
 		var action = "Reader.Failure";
-		var command = Mapping.Commands.Script(SQLiteDriver.NAME, "SELECT * FROM \"__Zongsoft_Missing_Table__\"");
+		var command = _database.Accessor.Mapping.Commands.Script(SQLiteDriver.NAME, "SELECT * FROM \"__Zongsoft_Missing_Table__\"");
 
 		await using(var transaction = new Transaction())
 		{
@@ -634,7 +634,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 	public async Task ExecuteResultEarlyBreakReleasesReaderAsync()
 	{
 		var accessor = _database.Accessor;
-		var command = Mapping.Commands.Script(SQLiteDriver.NAME, "SELECT 1 UNION ALL SELECT 2");
+		var command = _database.Accessor.Mapping.Commands.Script(SQLiteDriver.NAME, "SELECT 1 UNION ALL SELECT 2");
 
 		await using var transaction = new Transaction();
 		var results = accessor.ExecuteAsync<int>(command.QualifiedName);
@@ -653,7 +653,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 	public async Task ExecuteResultCancellationReleasesReaderAsync()
 	{
 		var accessor = _database.Accessor;
-		var command = Mapping.Commands.Script(SQLiteDriver.NAME, "SELECT 1 UNION ALL SELECT 2");
+		var command = _database.Accessor.Mapping.Commands.Script(SQLiteDriver.NAME, "SELECT 1 UNION ALL SELECT 2");
 		using var cancellation = new CancellationTokenSource();
 		await using var transaction = new Transaction();
 
@@ -674,7 +674,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 	public async Task ExecuteResultPopulationFailureReleasesReaderAsync()
 	{
 		var accessor = _database.Accessor;
-		var command = Mapping.Commands.Script(SQLiteDriver.NAME, "SELECT 1 AS Value");
+		var command = _database.Accessor.Mapping.Commands.Script(SQLiteDriver.NAME, "SELECT 1 AS Value");
 		await using var transaction = new Transaction();
 
 		await using var enumerator = accessor.ExecuteAsync<ThrowingResult>(command.QualifiedName).GetAsyncEnumerator();

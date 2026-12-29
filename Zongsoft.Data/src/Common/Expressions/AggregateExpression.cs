@@ -31,16 +31,7 @@ public class AggregateExpression : MethodExpression
 	{
 		this.Function = aggregate.Function;
 		this.Distinct = aggregate.Distinct;
-
-		if(string.IsNullOrEmpty(aggregate.Alias))
-		{
-			if(string.IsNullOrEmpty(aggregate.Name) || aggregate.Name == "*")
-				this.Alias = aggregate.Function.ToString();
-			else
-				this.Alias = $"{aggregate.Name}{aggregate.Function}";
-		}
-		else
-			this.Alias = aggregate.Alias;
+		this.Alias = GetAlias(aggregate);
 	}
 	#endregion
 
@@ -50,6 +41,57 @@ public class AggregateExpression : MethodExpression
 	#endregion
 
 	#region 静态方法
+	internal static string GetNavigation(DataAggregate aggregate, Metadata.IDataEntity entity)
+	{
+		var name = aggregate.Name;
+		var index = name?.IndexOf('.') ?? -1;
+		if(index < 1)
+			return null;
+
+		var navigation = name[..index];
+		if(aggregate.HasWildcard)
+			return navigation;
+
+		if(!entity.Properties.TryGetValue(navigation, out var property) ||
+			property is not Metadata.IDataEntityComplexProperty { Multiplicity: Metadata.DataAssociationMultiplicity.Many })
+			return null;
+
+		if(name.IndexOf('.', index + 1) >= 0)
+			throw new DataException(string.Format(Properties.Resources.Aggregate_InvalidNavigationDepth_Message, name));
+
+		return navigation;
+	}
+
+	internal static string GetAlias(DataAggregate aggregate, bool related = false)
+	{
+		if(!string.IsNullOrEmpty(aggregate.Alias))
+			return aggregate.Alias;
+
+		var name = aggregate.Name;
+		if(aggregate.HasWildcard)
+			name = name is { Length: > 1 } ? name[..^2] : null;
+		else if(related)
+			name = name.Replace(".", string.Empty);
+
+		return $"{name}{aggregate.Function}";
+	}
+
+	internal static AggregateExpression Aggregate(DataAggregate aggregate, JoinClause join, string navigation)
+	{
+		if(aggregate.HasWildcard)
+			return new AggregateExpression(aggregate, Expression.Literal("*"));
+
+		var member = aggregate.Name[(navigation.Length + 1)..];
+		var table = (TableIdentifier)join.Target;
+		if(!table.Entity.Properties.TryGetValue(member, out var property))
+			throw new DataException(string.Format(Properties.Resources.DataEntity_FieldNotFound_Message, member, table.Entity.Name));
+
+		if(property is not Metadata.IDataEntitySimplexProperty field)
+			throw new DataException(string.Format(Properties.Resources.Aggregate_ComplexFieldUnsupported_Message, member));
+
+		return new AggregateExpression(aggregate.Function, aggregate.Distinct, table.CreateField(field)) { Alias = GetAlias(aggregate, true) };
+	}
+
 	public static AggregateExpression Aggregate(DataAggregate aggregate, IExpression argument)
 	{
 		if(argument is FieldIdentifier field)

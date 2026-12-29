@@ -80,9 +80,11 @@ Use the asynchronous methods on `IDataAccess` / `IDataService<T>` and consume qu
 
 🚨 Never commit production connection strings. Use deployment-time configuration or a secret provider, grant the database identity only the required permissions, and verify destructive mutations against a disposable database first.
 
+The ClickHouse 3.4.0 driver (in development) uses `bitNot`, `bitAnd`, `bitOr` and `bitXor` for bitwise operations. For example, `(~Flags & 7) = 3` compares the three low bits after inversion.
+
 ## Compatibility and Testing
 
-The host must provide `Zongsoft.Core` 8.9.0 or later and load `Zongsoft.Data` 8.4.0 or later.
+The host must provide `Zongsoft.Core` 8.10.0 or later and load `Zongsoft.Data` 8.5.0 or later.
 
 Database behavior is not completely portable. Verify identifier casing, null and comparison rules, date/time precision, generated values, transaction semantics, and bulk-import constraints on the same server/provider versions used in production. Connection-settings and command-construction tests run offline. End-to-end query and bulk-import validation requires an explicitly configured disposable ClickHouse database.
 

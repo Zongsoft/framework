@@ -14,6 +14,149 @@ namespace Zongsoft.Data.Tests;
 public sealed class SelectStatementBuilderTest
 {
 	[Fact]
+	public void DistinctLimit_CountsProjectedRows()
+	{
+		var source = new CommonTableExpression("Filtered", new SelectStatement(new DataEntity(null, "Sales"), "S"));
+		var query = new SelectStatement(source) { With = new() { source }, Paging = Paging.Limit(5), OrderBy = new OrderByClause() };
+		query.Select.IsDistinct = true;
+		query.Select.Members.Add(source.CreateField("Store"));
+		query.Select.Members.Add(source.CreateField("Amount"));
+		query.OrderBy.Add(source.CreateField("Store"));
+		var parameter = Expression.Parameter(42);
+		query.Parameters.Add(parameter);
+		query.Where = Expression.GreaterThan(source.CreateField("Amount"), parameter);
+
+		var count = query.CreateCount();
+		Assert.Same(query.With, count.With);
+		Assert.Same(parameter, Assert.Single(count.Parameters));
+		Assert.Equal(DataAggregateFunction.Count, Assert.IsType<AggregateExpression>(Assert.Single(count.Select.Members)).Function);
+		var rows = Assert.IsType<SelectStatement>(Assert.Single(count.From));
+		Assert.Same(source, Assert.Single(rows.From));
+		Assert.Same(query.Where, rows.Where);
+		Assert.True(rows.Select.IsDistinct);
+		Assert.Equal(["Store", "Amount"], GetNames(rows));
+		Assert.Null(rows.OrderBy);
+		Assert.Null(rows.Paging);
+		Assert.NotNull(query.OrderBy);
+		Assert.True(query.Paging.IsLimited());
+	}
+
+	[Fact]
+	public async Task StandaloneAggregate_PreservesArgumentsAndAliases()
+	{
+		await using var scope = new Scope();
+		var count = await scope.BuildAggregateAsync(DataAggregate.Count(" * ", distinct: true));
+		Assert.False(count.Distinct);
+		Assert.Equal("Count", count.Alias);
+		Assert.Equal("*", Assert.IsType<LiteralExpression>(Assert.Single(count.Arguments)).Text);
+
+		var field = await scope.BuildAggregateAsync(DataAggregate.Count("PaymentId", distinct: true, alias: "PaymentsCount"));
+		Assert.True(field.Distinct);
+		Assert.Equal("PaymentsCount", field.Alias);
+		Assert.Equal("PaymentId", Assert.IsType<FieldIdentifier>(Assert.Single(field.Arguments)).Name);
+	}
+
+	[Fact]
+	public async Task GroupedAggregate_PreservesArgumentsAndAliases()
+	{
+		await using var scope = new Scope();
+		var grouping = Grouping.Group("TenantId").Count(distinct: true, alias: "Rows").Sum("Amount", distinct: true);
+		var statement = await scope.BuildAsync(scope.Parse("TenantId"), grouping);
+
+		Assert.Collection(statement.Select.Members.OfType<AggregateExpression>(),
+			count =>
+			{
+				Assert.False(count.Distinct);
+				Assert.Equal("Rows", count.Alias);
+				Assert.Equal(0, Assert.IsType<ConstantExpression>(Assert.Single(count.Arguments)).Value);
+			},
+			sum =>
+			{
+				Assert.True(sum.Distinct);
+				Assert.Equal("AmountSum", sum.Alias);
+				Assert.Equal("Amount", Assert.IsType<FieldIdentifier>(Assert.Single(sum.Arguments)).Name);
+			});
+	}
+
+	[Fact]
+	public async Task AggregateIntegerConversionChecksTheRequestedType()
+	{
+		await using var scope = new Scope();
+		using var context = new DataAggregateContext(scope.Access, scope.Entity.QualifiedName, DataAggregate.Sum("Amount"), null);
+		await using var session = context.Session;
+		context.Result = new System.Numerics.BigInteger(long.MaxValue) + 1;
+		Assert.Equal((ulong)long.MaxValue + 1, context.GetValue<ulong>());
+		Assert.Equal((decimal)long.MaxValue + 1, context.GetValue<decimal>());
+		Assert.Throws<OverflowException>(() => context.GetValue<long>());
+		Assert.Throws<OverflowException>(() => context.GetValue<int>());
+	}
+
+	[Fact]
+	public async Task NavigationCount_UsesSeparateJoinsAndAliases()
+	{
+		await using var scope = new Scope();
+		var aggregate = await scope.BuildAggregateStatementAsync(DataAggregate.Count("Payment.*", true));
+		var inner = Assert.Single(aggregate.From.OfType<JoinClause>());
+		Assert.Equal(JoinType.Inner, inner.Type);
+		Assert.IsType<TableIdentifier>(inner.Target);
+		var count = Assert.IsType<AggregateExpression>(Assert.Single(aggregate.Select.Members));
+		Assert.Equal("PaymentCount", count.Alias);
+		Assert.False(count.Distinct);
+		Assert.Equal("*", Assert.IsType<LiteralExpression>(Assert.Single(count.Arguments)).Text);
+
+		var grouping = Grouping.Group("Payment.TenantId").Count("Payment.*").Count("Payment.*", "Rows").Count("Payments.*");
+		var statement = await scope.BuildAsync(null, grouping);
+		Assert.Equal(3, statement.From.OfType<JoinClause>().Count());
+		var join = Assert.IsType<JoinClause>(statement.From["Payment.*"]);
+		Assert.Equal(JoinType.Left, join.Type);
+		var summary = Assert.IsType<SelectStatement>(join.Target);
+		Assert.Single(summary.GroupBy.Keys);
+		var quantity = Assert.Single(summary.Select.Members.OfType<AggregateExpression>());
+		Assert.Equal(DataAggregateFunction.Count, quantity.Function);
+		Assert.Equal(nameof(DataAggregateFunction.Count), quantity.Alias);
+		var totals = statement.Select.Members.OfType<MethodExpression>().ToArray();
+		Assert.Equal(["PaymentCount", "Rows", "PaymentsCount"], totals.Select(item => item.Alias));
+
+		foreach(var item in totals.Take(2))
+		{
+			Assert.Equal(Functions.Coalesce, item.Name);
+			var sum = Assert.IsType<AggregateExpression>(item.Arguments[0]);
+			Assert.Equal(DataAggregateFunction.Sum, sum.Function);
+			var field = Assert.IsType<FieldIdentifier>(Assert.Single(sum.Arguments));
+			Assert.Same(join, field.Table);
+			Assert.Equal(quantity.Alias, field.Name);
+		}
+	}
+
+	[Theory]
+	[InlineData("Unknown.*")]
+	[InlineData("Amount.*")]
+	[InlineData("Unlinked.*")]
+	[InlineData("InvalidKey.*")]
+	[InlineData("Indirect.*")]
+	[InlineData("ViaMany.*")]
+	[InlineData("ViaMany.Status")]
+	[InlineData("ViaIndirect.*")]
+	[InlineData("Payments.Unknown")]
+	[InlineData("Payments.Branch.BranchId")]
+	[InlineData("Payments.Branch")]
+	public async Task NavigationCount_InvalidMember(string member)
+	{
+		await using var scope = new Scope();
+		scope.Entity.Properties.Complex("Unlinked", "Payment");
+		var invalid = scope.Entity.Properties.Complex("InvalidKey", "Payment");
+		invalid.Links = [new(invalid, "Unknown", "PaymentId")];
+		var indirect = scope.Entity.Properties.Complex("Indirect", "Payment:Branch");
+		indirect.Links = [new(indirect, "PaymentId")];
+		var many = scope.Entity.Properties.Complex("ViaMany", "Payment", false, DataAssociationMultiplicity.Many);
+		many.Links = [new(many, "PaymentId", "Payments.PaymentId")];
+		var jump = scope.Entity.Properties.Complex("ViaIndirect", "Payment");
+		jump.Links = [new(jump, "TenantId", "Indirect.TenantId")];
+		await Assert.ThrowsAsync<Zongsoft.Data.DataException>(() => scope.BuildAggregateAsync(DataAggregate.Count(member)));
+		await Assert.ThrowsAsync<Zongsoft.Data.DataException>(() => scope.BuildAsync(null, Grouping.Group("TenantId").Count(member)));
+	}
+
+	[Fact]
 	public async Task GroupedNavigation_DoesNotAddEntityKeysOrChangeGrouping()
 	{
 		await using var scope = new Scope();
@@ -80,6 +223,117 @@ public sealed class SelectStatementBuilderTest
 		}
 		else
 			Assert.Null(result.Payment);
+	}
+
+	[Fact]
+	public async Task IndirectNavigation_UsesTargetKeysAndProperties()
+	{
+		await using var scope = new Scope();
+		var current = scope.Entity.Properties.Complex(nameof(Refund.Current), "Payment:Branch");
+		current.Links = [new(current, "PaymentId")];
+		var schema = scope.Parse("Current{Name}");
+		var ordinary = await scope.BuildAsync(schema);
+		Assert.Equal(["Current.Name", "Current.TenantId", "Current.BranchId"], GetNames(ordinary));
+
+		var grouped = await scope.BuildAsync(schema, Grouping.Group("TenantId").Count());
+		Assert.Equal(["TenantId", "Current.Name"], GetNames(grouped));
+
+		using var table = new DataTable();
+		table.Columns.Add("Current.Name", typeof(string));
+		table.Columns.Add("Current.TenantId", typeof(int));
+		table.Columns.Add("Current.BranchId", typeof(int));
+		table.Rows.Add("North", 3, 8);
+		using var reader = table.CreateDataReader();
+		Assert.True(reader.Read());
+
+		var populator = DictionaryPopulatorProvider.Instance.GetPopulator(scope.Driver, typeof(Dictionary<string, object>), reader, scope.Entity);
+		var dictionary = populator.Populate<Dictionary<string, object>>(reader);
+		Assert.Equal("North", dictionary["Name"]);
+		Assert.Equal(3, dictionary["TenantId"]);
+		Assert.Equal(8, dictionary["BranchId"]);
+
+		var model = ModelPopulatorProvider.Instance.GetPopulator(scope.Driver, typeof(Refund), reader, scope.Entity).Populate<Refund>(reader);
+		Assert.Equal("North", model.Current.Name);
+		Assert.Equal(3, model.Current.TenantId);
+		Assert.Equal(8, model.Current.BranchId);
+	}
+
+	[Fact]
+	public async Task IndirectNavigation_ReusesTargetForProjectionFilterAndSorting()
+	{
+		await using var scope = new Scope();
+		var current = scope.Entity.Properties.Complex(nameof(Refund.Current), "Payment:Branch");
+		current.Links = [new(current, "PaymentId")];
+		Assert.IsType<DataEntitySimplexProperty>(scope.Entity.Find("Current.Name")).Sortable = true;
+		using var context = new DataSelectContext(scope.Access, scope.Entity.QualifiedName, typeof(Refund), null,
+			Condition.Equal("Current.Name", "North"), scope.Parse("Current{Name}"), null, [Sorting.Ascending("Current.Name")]);
+		await using var session = context.Session;
+		var statement = Assert.IsType<SelectStatement>(await new SelectStatementBuilder().BuildAsync(context, TestContext.Current.CancellationToken).SingleAsync(TestContext.Current.CancellationToken));
+		var joins = statement.From.OfType<JoinClause>().ToArray();
+		Assert.Equal(2, joins.Length);
+		Assert.Equal("Payment", Assert.IsType<TableIdentifier>(joins[0].Target).Entity.Name);
+		Assert.Equal("Branch", Assert.IsType<TableIdentifier>(joins[1].Target).Entity.Name);
+		Assert.All(statement.Select.Members.Cast<FieldIdentifier>(), field => Assert.Same(joins[1], field.Table));
+		Assert.Same(joins[1], Assert.IsType<FieldIdentifier>(Assert.IsType<BinaryExpression>(statement.Where).Left).Table);
+		Assert.Same(joins[1], Assert.Single(statement.OrderBy.Members).Field.Table);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task Collection_ResolvesEachAnchorFromParent(bool reverse)
+	{
+		await using var scope = new Scope();
+		scope.Entity.Properties.Simplex("Id", DataType.Int32, false);
+		var customer = scope.Entity.Properties.Complex("Customer", scope.Entity.Name);
+		customer.Links = [new(customer, "RefundId", "PaymentId")];
+		var payments = Assert.IsType<DataEntityComplexProperty>(scope.Entity.Properties[nameof(Refund.Payments)]);
+		var nested = new DataAssociationLink(payments, "PaymentId", "Customer.Id");
+		var direct = new DataAssociationLink(payments, "TenantId");
+		payments.Links = reverse ? [direct, nested] : [nested, direct];
+
+		var statement = await scope.BuildAsync(scope.Parse("Payments{Note}"));
+		var fields = statement.Select.Members.OfType<FieldIdentifier>().ToArray();
+		Assert.Same(statement.From["Customer"], Assert.Single(fields, field => field.Alias == "$Payments:Id").Table);
+		Assert.Same(statement.Table, Assert.Single(fields, field => field.Alias == "$Payments:TenantId").Table);
+		var slave = Assert.IsType<SelectStatement>(Assert.Single(statement.Slaves));
+		Assert.True(slave.Parameters.Contains("Id"));
+		Assert.True(slave.Parameters.Contains("TenantId"));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task Collection_BindsSameNamedAnchorsBySource(bool reverse)
+	{
+		await using var scope = new Scope();
+		scope.Entity.Properties.Simplex("Id", DataType.Int32, false);
+		var owner = scope.Entity.Properties.Complex("Owner", scope.Entity.Name);
+		owner.Links = [new(owner, "RefundId", "PaymentId")];
+		var payments = Assert.IsType<DataEntityComplexProperty>(scope.Entity.Properties[nameof(Refund.Payments)]);
+		var nested = new DataAssociationLink(payments, "PaymentId", "Owner.Id");
+		var direct = new DataAssociationLink(payments, "TenantId", "Id");
+		payments.Links = reverse ? [direct, nested] : [nested, direct];
+
+		var statement = await scope.BuildAsync(scope.Parse("Payments{Note}"));
+		var slave = Assert.IsType<SelectStatement>(Assert.Single(statement.Slaves));
+		Assert.Equal(2, slave.Parameters.Count);
+		Assert.True(slave.Parameters.Contains("Id"));
+
+		var prefix = "$" + slave.Alias + ":";
+		var values = statement.Select.Members.OfType<FieldIdentifier>().ToDictionary(
+			field => field.Alias[prefix.Length..],
+			field => field.Table == statement.Table ? 42 : 88);
+		var condition = Assert.IsType<BinaryExpression>(slave.Where);
+
+		foreach(var item in new[] { condition.Left, condition.Right })
+		{
+			var comparison = Assert.IsType<BinaryExpression>(item);
+			var field = Assert.IsType<FieldIdentifier>(comparison.Left);
+			var parameter = Assert.IsType<ParameterExpression>(comparison.Right);
+			Assert.Same(slave.Parameters[parameter.Name], parameter);
+			Assert.Equal(field.Name == "TenantId" ? 42 : 88, values[parameter.Name]);
+		}
 	}
 
 	[Fact]
@@ -188,15 +442,34 @@ public sealed class SelectStatementBuilderTest
 			_entities = [branch, payment, this.Entity];
 
 			foreach(var entity in _entities)
-				Mapping.Entities.Add(entity);
+				Mapping.Default.Entities.Add(entity);
 
 			_access = new DataAccess(prefix);
 			((DataProvider)_access.Provider).Multiplexer = new Multiplexer(new DataConnectorTest.DataSourceMocker(this.Driver));
 		}
 
+		public DataAccess Access => _access;
 		public DataEntity Entity { get; }
 		public DataConnectorTest.DataDriverMocker Driver { get; } = new();
-		public Schema Parse(string text) => (Schema)SchemaParser.Instance.Parse(this.Entity.QualifiedName, text, typeof(Refund));
+		public Schema Parse(string text) => (Schema)new SchemaParser(Mapping.Default).Parse(this.Entity.QualifiedName, text, typeof(Refund));
+		public async Task<AggregateExpression> BuildAggregateAsync(DataAggregate aggregate)
+		{
+			var result = await this.BuildAggregateStatementAsync(aggregate);
+			return Assert.IsType<AggregateExpression>(Assert.Single(result.Select.Members));
+		}
+
+		public async Task<AggregateStatement> BuildAggregateStatementAsync(DataAggregate aggregate)
+		{
+			using var context = new DataAggregateContext(_access, this.Entity.QualifiedName, aggregate, null);
+			await using var session = context.Session;
+			var statements = new List<IStatementBase>();
+
+			await foreach(var statement in new AggregateStatementBuilder().BuildAsync(context))
+				statements.Add(statement);
+
+			return Assert.IsType<AggregateStatement>(Assert.Single(statements));
+		}
+
 		public async Task<SelectStatement> BuildAsync(Schema schema, Grouping grouping = null)
 		{
 			using var context = new DataSelectContext(_access, this.Entity.QualifiedName, typeof(Refund), grouping, null, schema, null, null);
@@ -211,11 +484,14 @@ public sealed class SelectStatementBuilderTest
 
 		public async ValueTask DisposeAsync()
 		{
-			try { await _access.DisposeAsync(); }
+			try
+			{
+				await _access.DisposeAsync();
+			}
 			finally
 			{
 				foreach(var entity in _entities)
-					Mapping.Entities.Remove(entity.QualifiedName);
+					Mapping.Default.Entities.Remove(entity.QualifiedName);
 			}
 		}
 	}
@@ -234,6 +510,7 @@ public sealed class SelectStatementBuilderTest
 		public int TenantId { get; set; }
 		public decimal Amount { get; set; }
 		public Payment Payment { get; set; }
+		public Branch Current { get; set; }
 		public IList<Payment> Payments { get; set; }
 	}
 

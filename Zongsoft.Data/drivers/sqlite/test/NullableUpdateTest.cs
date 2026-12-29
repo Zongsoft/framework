@@ -46,7 +46,7 @@ public class NullableUpdateTest(DatabaseFixture database)
 
 		try
 		{
-			Mapping.Entities.Add(MetadataFile.Load(reader).Entities[name]);
+			database.Accessor.Mapping.Entities.Add(MetadataFile.Load(reader).Entities[name]);
 			await UpdateAsync(new { Stage = Operand.Constant<short?>(null) }, "Stage IS NULL AND NextTime = 42");
 			await UpdateAsync(new { Stage = (short?)null }, "Stage IS NULL AND NextTime = 42");
 			await UpdateAsync(new ConvertedRow(), "Stage IS NULL AND NextTime IS NULL");
@@ -61,7 +61,7 @@ public class NullableUpdateTest(DatabaseFixture database)
 		}
 		finally
 		{
-			Mapping.Entities.Remove(name);
+			database.Accessor.Mapping.Entities.Remove(name);
 			command.CommandText = $"DROP TABLE {name}";
 			await command.ExecuteNonQueryAsync();
 		}

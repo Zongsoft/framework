@@ -68,6 +68,8 @@ See the [Data plugin example](../../README.md#plugin-quickstart) for host config
 
 ## Runtime Behavior
 
+With Data 8.5.0 (in development), the integer expression `Flags ^ 3` means bitwise XOR and maps to PostgreSQL’s `Flags # 3`.
+
 Map `type="date"` to `DateOnly` and `type="time"` to `TimeOnly` for times of day. Use `type="interval"` with `TimeSpan` for durations.
 
 Use the asynchronous methods on `IDataAccess` / `IDataService<T>` and consume query results with `await foreach`. Await transaction completion, rollback, and resource disposal. Imports accept in-memory collections and asynchronous sources, and operations propagate cancellation tokens.
@@ -86,7 +88,7 @@ Catching a statement error or handling the `Error` event can leave the transacti
 
 ## Compatibility and Testing
 
-The host must provide `Zongsoft.Core` 8.9.0 or later and load `Zongsoft.Data` 8.4.0 or later.
+The host must provide `Zongsoft.Core` 8.10.0 or later and load `Zongsoft.Data` 8.5.0 or later.
 
 Database behavior is not completely portable. Verify identifier casing, null and comparison rules, date/time precision, generated values, transaction semantics, and bulk-import constraints on the same server/provider versions used in production. Repository tests require an explicitly configured disposable database and are not ordinary offline unit tests.
 

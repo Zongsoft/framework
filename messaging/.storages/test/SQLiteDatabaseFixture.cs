@@ -4,8 +4,8 @@ using System.Threading.Tasks;
 
 using Zongsoft.Configuration;
 using Zongsoft.Data;
-using Zongsoft.Data.Metadata;
 using Zongsoft.Data.SQLite;
+using Zongsoft.Data.Metadata.Profiles;
 using Zongsoft.Data.SQLite.Configuration;
 
 namespace Zongsoft.Messaging.Storages.Data.Tests;
@@ -21,7 +21,6 @@ public sealed class SQLiteDatabaseFixture : IAsyncLifetime
 	private const string IDENTIFIER_ENVIRONMENT_VARIABLE = "ZONGSOFT_MESSAGING_STORAGE_IDENTIFIER";
 
 	private readonly bool _driverAdded;
-	private readonly Mapping.Loader _loader;
 	private readonly string _databaseFile;
 	private readonly string _connectionString;
 	private readonly string _originalIdentifier;
@@ -39,9 +38,9 @@ public sealed class SQLiteDatabaseFixture : IAsyncLifetime
 			_driverAdded = true;
 		}
 
-		Mapping.Loaders.Add(_loader = new Zongsoft.Data.Metadata.Profiles.MetadataFileLoader(AppContext.BaseDirectory));
+		var mapping = new Mapping.LoaderCollection(MetadataFileLoader.Default).GetMapping();
 		this.ConnectionSettings = SQLiteConnectionSettingsDriver.Instance.GetSettings($"fixture-{Guid.NewGuid():N}", _connectionString);
-		this.Accessor = DataAccessProvider.Instance.GetAccessor($"Messaging.Storages.Data.Tests.{Guid.NewGuid():N}", new DataAccessOptions([this.ConnectionSettings]));
+		this.Accessor = DataAccessProvider.Instance.GetAccessor($"Messaging.Storages.Data.Tests.{Guid.NewGuid():N}", new DataAccessOptions([this.ConnectionSettings], mapping: mapping));
 	}
 
 	public DataAccess Accessor { get; }
@@ -73,7 +72,6 @@ public sealed class SQLiteDatabaseFixture : IAsyncLifetime
 		try
 		{
 			await this.Accessor.DisposeAsync();
-			Mapping.Loaders.Remove(_loader);
 
 			if(_driverAdded)
 				DataEnvironment.Drivers.Remove(SQLiteDriver.Instance);

@@ -90,6 +90,25 @@ public class DataProvider : IDataProvider
 		try
 		{
 			await this.OnExecutingAsync(context, cancellation);
+
+			switch(context)
+			{
+				case DataSelectContextBase select:
+					DataAccessContextUtility.ValidateSchema(select.Schema, select.Entity);
+					break;
+				case DataDeleteContextBase delete:
+					DataAccessContextUtility.ValidateSchema(delete.Schema, delete.Entity);
+					break;
+				case DataInsertContextBase insert:
+					DataAccessContextUtility.ValidateSchema(insert.Schema, insert.Entity);
+					break;
+				case DataUpdateContextBase update:
+					DataAccessContextUtility.ValidateSchema(update.Schema, update.Entity);
+					break;
+				case DataUpsertContextBase upsert:
+					DataAccessContextUtility.ValidateSchema(upsert.Schema, upsert.Entity);
+					break;
+			}
 		}
 		catch(Exception exception)
 		{

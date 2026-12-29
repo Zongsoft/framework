@@ -25,24 +25,26 @@ public enum OperandType
 	Add,
 	/// <summary>减号</summary>
 	Subtract,
-	/// <summary>乘号(*)</summary>
+	/// <summary>乘号(<c>*</c>)</summary>
 	Multiply,
-	/// <summary>除号(/)</summary>
+	/// <summary>除号(<c>/</c>)</summary>
 	Divide,
-	/// <summary>取模(%)</summary>
+	/// <summary>取模(<c>%</c>)</summary>
 	Modulo,
+
+	/// <summary>逻辑与/位与(<c>&amp;</c>)</summary>
+	And,
+	/// <summary>逻辑或/位或(<c>|</c>)</summary>
+	Or,
+	/// <summary>位异或(<c>^</c>)</summary>
+	Xor,
 
 	/// <summary>负号</summary>
 	Negate,
-	/// <summary>逻辑非/位取反</summary>
+	/// <summary>逻辑非(<c>!</c>)</summary>
 	Not,
-
-	/// <summary>逻辑与/位与</summary>
-	And,
-	/// <summary>逻辑或/位或</summary>
-	Or,
-	/// <summary>位异或</summary>
-	Xor,
+	/// <summary>按位取反(<c>~</c>)</summary>
+	BitwiseNot,
 
 	/// <summary>字段</summary>
 	Field,

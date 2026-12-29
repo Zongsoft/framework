@@ -65,30 +65,29 @@ public abstract partial class DataAccessBase : IDataAccess, IAsyncDisposable
 	#endregion
 
 	#region 成员字段
-	private string _name;
 	private ISchemaParser _schema;
 	private IDataSequencer _sequencer;
 	private DataAccessFilterCollection _filters;
 	#endregion
 
 	#region 构造函数
-	protected DataAccessBase(string name)
+	protected DataAccessBase(string name, Mapping mapping = null)
 	{
-		_name = name ?? string.Empty;
+		this.Name = name?.Trim() ?? string.Empty;
+		this.Mapping = mapping ?? Mapping.Select(this.Name);
 		_filters = new DataAccessFilterCollection();
 	}
 	#endregion
 
 	#region 公共属性
 	/// <summary>获取数据访问器的名称，通常为应用、模块名。</summary>
-	public string Name
-	{
-		get => _name;
-		set => _name = value ?? string.Empty;
-	}
+	public string Name { get; }
+
+	/// <summary>获取此访问器使用的映射。</summary>
+	public Mapping Mapping { get; }
 
 	/// <summary>获取数据模式解析器。</summary>
-	public ISchemaParser Schema => _schema ??= this.CreateSchema();
+	public ISchemaParser Schema => _schema ?? LazyInitializer.EnsureInitialized(ref _schema, this.CreateSchema);
 
 	/// <summary>获取或设置数据序号生成程序。</summary>
 	public IDataSequencer Sequencer
@@ -319,7 +318,7 @@ public abstract partial class DataAccessBase : IDataAccess, IAsyncDisposable
 
 		#region 公共方法
 		public ValueTask<long> IncreaseAsync(string name, string field, CancellationToken cancellation = default) => this.IncreaseAsync(name, field, 1, cancellation);
-		public ValueTask<long> IncreaseAsync(string name, string field, int interval, CancellationToken cancellation = default) => this.IncreaseAsync(GetProperty(name, field), interval, cancellation);
+		public ValueTask<long> IncreaseAsync(string name, string field, int interval, CancellationToken cancellation = default) => this.IncreaseAsync(this.GetProperty(name, field), interval, cancellation);
 		public ValueTask<long> IncreaseAsync(Metadata.IDataEntitySimplexProperty property, CancellationToken cancellation = default) => this.IncreaseAsync(property, 1, cancellation);
 		public abstract ValueTask<long> IncreaseAsync(Metadata.IDataEntitySimplexProperty property, int interval, CancellationToken cancellation = default);
 		#endregion
@@ -338,9 +337,9 @@ public abstract partial class DataAccessBase : IDataAccess, IAsyncDisposable
 		#endregion
 
 		#region 私有方法
-		private static Metadata.IDataEntitySimplexProperty GetProperty(string name, string field)
+		private Metadata.IDataEntitySimplexProperty GetProperty(string name, string field)
 		{
-			if(!Mapping.Entities.TryGetValue(name, out var entity))
+			if(!_accessor.Mapping.Entities.TryGetValue(name, out var entity))
 				throw new InvalidOperationException(string.Format(Properties.Resources.DataEntity_NotFound_Message, name));
 
 			if(!entity.Properties.TryGetValue(field, out var property))

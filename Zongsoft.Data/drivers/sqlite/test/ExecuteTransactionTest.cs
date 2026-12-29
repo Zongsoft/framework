@@ -28,7 +28,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 		{
 			Assert.Throws<InvalidOperationException>(() => Register("@Value"));
 		}
-		finally { Mapping.Commands.Remove(command.QualifiedName); }
+		finally { database.Accessor.Mapping.Commands.Remove(command.QualifiedName); }
 
 		command = Register("@Value");
 
@@ -36,7 +36,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 		{
 			Assert.Equal(42L, await database.Accessor.ExecuteScalarAsync(command.QualifiedName, [new Parameter("@value", 42)], options, cancellation));
 		}
-		finally { Mapping.Commands.Remove(command.QualifiedName); }
+		finally { database.Accessor.Mapping.Commands.Remove(command.QualifiedName); }
 
 		command = Register("amount", "@Value");
 
@@ -46,9 +46,9 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 			Assert.Throws<InvalidOperationException>(() => Register("amount", "@value"));
 			Assert.Equal(17L, await database.Accessor.ExecuteScalarAsync(command.QualifiedName, [new Parameter("Amount", 17)], options, cancellation));
 		}
-		finally { Mapping.Commands.Remove(command.QualifiedName); }
+		finally { database.Accessor.Mapping.Commands.Remove(command.QualifiedName); }
 
-		IDataCommand Register(string name, string alias = null) => Mapping.Commands.Script(SQLiteDriver.NAME, sql, new DataCommandParameter(name, DataType.Int32) { Alias = alias });
+		IDataCommand Register(string name, string alias = null) => database.Accessor.Mapping.Commands.Script(SQLiteDriver.NAME, sql, new DataCommandParameter(name, DataType.Int32) { Alias = alias });
 	}
 
 	[Theory]
@@ -59,14 +59,14 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
 		var cancellation = TestContext.Current.CancellationToken;
 		var options = new DataExecuteOptions { Strict = strict };
-		var command = Mapping.Commands.Script(SQLiteDriver.NAME, $"SELECT @p1 AS Value{Guid.NewGuid():N}",
+		var command = database.Accessor.Mapping.Commands.Script(SQLiteDriver.NAME, $"SELECT @p1 AS Value{Guid.NewGuid():N}",
 			new DataCommandParameter("?", DataType.Int32, value: 9));
 
 		try
 		{
 			Assert.Equal(17L, await database.Accessor.ExecuteScalarAsync(command.QualifiedName, [new Parameter("?", 17)], options, cancellation));
 		}
-		finally { Mapping.Commands.Remove(command.QualifiedName); }
+		finally { database.Accessor.Mapping.Commands.Remove(command.QualifiedName); }
 	}
 
 	[Fact]
@@ -74,7 +74,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
 		var cancellation = TestContext.Current.CancellationToken;
-		var command = Mapping.Commands.Script(SQLiteDriver.NAME, $"SELECT @fixed + @p1 + @p2 AS Value{Guid.NewGuid():N}",
+		var command = database.Accessor.Mapping.Commands.Script(SQLiteDriver.NAME, $"SELECT @fixed + @p1 + @p2 AS Value{Guid.NewGuid():N}",
 			new DataCommandParameter("@fixed", DataType.Int32, value: 1),
 			new DataCommandParameter("?", DataType.Int32, value: 17),
 			new DataCommandParameter("Amount", DataType.Int32, value: 42) { Alias = "?" });
@@ -93,7 +93,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 			Assert.Null(unknown.Value);
 			Assert.Equal(1, count);
 		}
-		finally { Mapping.Commands.Remove(command.QualifiedName); }
+		finally { database.Accessor.Mapping.Commands.Remove(command.QualifiedName); }
 
 		IEnumerable<Parameter> Parameters()
 		{
@@ -118,9 +118,9 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 			Assert.Throws<InvalidOperationException>(() => Register(local));
 			Assert.Equal(new DateTimeOffset(utc).ToUnixTimeSeconds(), await database.Accessor.ExecuteScalarAsync(command.QualifiedName, TestContext.Current.CancellationToken));
 		}
-		finally { Mapping.Commands.Remove(command.QualifiedName); }
+		finally { database.Accessor.Mapping.Commands.Remove(command.QualifiedName); }
 
-		IDataCommand Register(DateTime time) => Mapping.Commands.Script(SQLiteDriver.NAME, sql, new DataCommandParameter("@time", DataType.DateTime, value: time));
+		IDataCommand Register(DateTime time) => database.Accessor.Mapping.Commands.Script(SQLiteDriver.NAME, sql, new DataCommandParameter("@time", DataType.DateTime, value: time));
 	}
 
 	[Fact]
@@ -128,15 +128,15 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
 		var sql = $"SELECT @value AS Value{Guid.NewGuid():N}";
-		var command = Mapping.Commands.Script(SQLiteDriver.NAME, sql, new DataCommandParameter("@value", DataType.Int32, value: 17));
+		var command = database.Accessor.Mapping.Commands.Script(SQLiteDriver.NAME, sql, new DataCommandParameter("@value", DataType.Int32, value: 17));
 
 		try
 		{
-			Assert.Throws<InvalidOperationException>(() => Mapping.Commands.Script(SQLiteDriver.NAME, sql, new DataCommandParameter("@value", DataType.Int32, value: 42)));
-			Assert.Same(command, Mapping.Commands.Script(SQLiteDriver.NAME, sql));
+			Assert.Throws<InvalidOperationException>(() => database.Accessor.Mapping.Commands.Script(SQLiteDriver.NAME, sql, new DataCommandParameter("@value", DataType.Int32, value: 42)));
+			Assert.Same(command, database.Accessor.Mapping.Commands.Script(SQLiteDriver.NAME, sql));
 			Assert.Equal(17L, await database.Accessor.ExecuteScalarAsync(command.QualifiedName, TestContext.Current.CancellationToken));
 		}
-		finally { Mapping.Commands.Remove(command.QualifiedName); }
+		finally { database.Accessor.Mapping.Commands.Remove(command.QualifiedName); }
 	}
 
 	[Theory]
@@ -156,7 +156,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 		check.CommandText = $"CREATE TABLE {name} (Id INTEGER PRIMARY KEY)";
 		await check.ExecuteNonQueryAsync(cancellation);
 
-		var insert = Mapping.Commands.Add(name, DataCommandMutability.Insert)
+		var insert = database.Accessor.Mapping.Commands.Add(name, DataCommandMutability.Insert)
 			.Script(SQLiteDriver.NAME, $"INSERT INTO {name} VALUES ({(duplicate ? 1 : 2)}) RETURNING Id");
 		database.Accessor.Provider.Executing += InsertFirstAsync;
 
@@ -196,7 +196,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 		finally
 		{
 			database.Accessor.Provider.Executing -= InsertFirstAsync;
-			Mapping.Commands.Remove(insert.QualifiedName);
+			database.Accessor.Mapping.Commands.Remove(insert.QualifiedName);
 			check.CommandText = $"DROP TABLE {name}";
 			await check.ExecuteNonQueryAsync();
 		}
@@ -215,7 +215,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 	public async Task ReadOnlyCommandOpensAfterNestedTransactionExitsAsync()
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
-		var command = Mapping.Commands.Add($"Read{Guid.NewGuid():N}", DataCommandMutability.None)
+		var command = database.Accessor.Mapping.Commands.Add($"Read{Guid.NewGuid():N}", DataCommandMutability.None)
 			.Script(SQLiteDriver.NAME, "SELECT 1 UNION ALL SELECT 2");
 		var cancellation = TestContext.Current.CancellationToken;
 		await using var root = new Transaction();
@@ -242,7 +242,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 		}
 		finally
 		{
-			Mapping.Commands.Remove(command.QualifiedName);
+			database.Accessor.Mapping.Commands.Remove(command.QualifiedName);
 			if(child != null)
 				await child.DisposeAsync();
 		}
@@ -258,8 +258,8 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 			INSERT INTO {table} VALUES (1) RETURNING Id;
 			INSERT INTO {table} VALUES (1);
 			""";
-		var read = Mapping.Commands.Script(SQLiteDriver.NAME, script);
-		var write = Mapping.Commands.Script(SQLiteDriver.NAME, DataCommandMutability.Insert, script);
+		var read = database.Accessor.Mapping.Commands.Script(SQLiteDriver.NAME, script);
+		var write = database.Accessor.Mapping.Commands.Script(SQLiteDriver.NAME, DataCommandMutability.Insert, script);
 
 		try
 		{
@@ -270,8 +270,8 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 		}
 		finally
 		{
-			Mapping.Commands.Remove(read.QualifiedName);
-			Mapping.Commands.Remove(write.QualifiedName);
+			database.Accessor.Mapping.Commands.Remove(read.QualifiedName);
+			database.Accessor.Mapping.Commands.Remove(write.QualifiedName);
 		}
 	}
 
@@ -279,7 +279,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 	public async Task ReadOnlyObjectReturnsUnnamedFirstColumnAsync()
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
-		var command = Mapping.Commands.Add($"Read{Guid.NewGuid():N}", DataCommandMutability.None)
+		var command = database.Accessor.Mapping.Commands.Add($"Read{Guid.NewGuid():N}", DataCommandMutability.None)
 			.Script(SQLiteDriver.NAME, "SELECT 1 AS \"\", 2 UNION ALL SELECT NULL, 3");
 
 		try
@@ -287,7 +287,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 			var values = await Global.ToArrayAsync(database.Accessor.ExecuteAsync<object>(command.QualifiedName), TestContext.Current.CancellationToken);
 			Assert.Equal(new object[] { 1L, DBNull.Value }, values);
 		}
-		finally { Mapping.Commands.Remove(command.QualifiedName); }
+		finally { database.Accessor.Mapping.Commands.Remove(command.QualifiedName); }
 	}
 
 	[Theory]
@@ -440,8 +440,8 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 		await check.ExecuteNonQueryAsync(cancellation);
 
 		check.CommandText = $"SELECT COUNT(*) FROM {table}";
-		var batch = Mapping.Commands.Add(table, DataCommandMutability.Insert).Script(SQLiteDriver.NAME, script(table));
-		var count = Mapping.Commands.Add($"Count{table}").Script(SQLiteDriver.NAME, check.CommandText);
+		var batch = database.Accessor.Mapping.Commands.Add(table, DataCommandMutability.Insert).Script(SQLiteDriver.NAME, script(table));
+		var count = database.Accessor.Mapping.Commands.Add($"Count{table}").Script(SQLiteDriver.NAME, check.CommandText);
 
 		try
 		{
@@ -450,8 +450,8 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 		}
 		finally
 		{
-			Mapping.Commands.Remove(count.QualifiedName);
-			Mapping.Commands.Remove(batch.QualifiedName);
+			database.Accessor.Mapping.Commands.Remove(count.QualifiedName);
+			database.Accessor.Mapping.Commands.Remove(batch.QualifiedName);
 			check.CommandText = $"DROP TABLE {table}";
 			await check.ExecuteNonQueryAsync();
 		}
@@ -463,7 +463,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 	public async Task InterruptedExecutingRollsBackIndependentSessionAsync(bool fail)
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, "Database tests require ZONGSOFT_DATA_TESTS=1.");
-		var command = Mapping.Commands.Add($"Interrupt{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT 1");
+		var command = database.Accessor.Mapping.Commands.Add($"Interrupt{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT 1");
 		var cause = new InvalidOperationException();
 		DataSession session = null;
 		database.Accessor.Executing += InterruptAsync;
@@ -484,7 +484,7 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 		finally
 		{
 			database.Accessor.Executing -= InterruptAsync;
-			Mapping.Commands.Remove(command.QualifiedName);
+			database.Accessor.Mapping.Commands.Remove(command.QualifiedName);
 			if(session != null)
 				await session.DisposeAsync();
 		}

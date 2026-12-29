@@ -15,7 +15,6 @@
  */
 
 using System;
-using System.Linq;
 
 using Zongsoft.Data.Metadata;
 
@@ -28,164 +27,39 @@ public abstract class OperandConverter<TContext> where TContext : IDataAccessCon
 	#endregion
 
 	#region 公共方法
-	public IExpression Convert(TContext context, IStatementBase statement, Operand operand)
-	{
-		if(operand == null)
-			return null;
-
-		Type type;
-
-		switch(operand)
-		{
-			case Operand.FieldOperand field:
-				return this.GetField(context, statement, field.Name);
-			case Operand.UnaryOperand unary:
-				return new UnaryExpression(
-					unary.Type.GetOperator(this.GetOperandValueType(context, unary.Operand)),
-					this.Convert(context, statement, unary.Operand)
-				);
-			case Operand.BinaryOperand binary:
-				type = this.GetOperandValueType(context, binary);
-
-				return type == typeof(string) ?
-					MethodExpression.Function("concat",
-						this.Convert(context, statement, binary.Left),
-						this.Convert(context, statement, binary.Right)) :
-					new BinaryExpression(
-						binary.Type.GetOperator(type),
-						this.Convert(context, statement, binary.Left),
-						this.Convert(context, statement, binary.Right));
-			case Operand.FunctionOperand.CastFunction casting:
-				return casting.ConversionType.DbType.IsFloating() ?
-					new CastFunctionExpression(this.Convert(context, statement, casting.Value), casting.ConversionType, casting.Precision, casting.Scale, casting.Style) :
-					new CastFunctionExpression(this.Convert(context, statement, casting.Value), casting.ConversionType, casting.Length, casting.Style);
-			case Operand.FunctionOperand function:
-				if(function.Arguments == null || function.Arguments.Length == 0)
-					return MethodExpression.Function(function.Name);
-				else
-					return MethodExpression.Function(function.Name, function.Arguments.Select(arg => this.Convert(context, statement, arg)).ToArray());
-			case Operand.AggregateOperand aggregate:
-				return this.GenerateAggregate(context, statement, aggregate);
-		}
-
-		type = operand.GetType();
-
-		if(type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Operand.ConstantOperand<>))
-			return this.GetValue(context, statement, operand.GetType().GetMethod("ToObject").Invoke(operand, null));
-
-		throw new DataException(string.Format(Properties.Resources.Operand_TypeUnsupported_Message, operand.GetType().FullName));
-	}
+	public IExpression Convert(TContext context, IStatementBase statement, Operand operand) => this.Convert(context, statement, operand, out _);
 	#endregion
 
 	#region 私有方法
-	private Type GetOperandValueType(TContext context, Operand operand)
+	private IExpression Convert(TContext context, IStatementBase statement, Operand operand, out DataType type)
 	{
-		if(operand == null)
-			return null;
+		type = DataType.Object;
 
 		switch(operand)
 		{
+			case null:
+				return null;
 			case Operand.FieldOperand field:
-				return this.GetOperandType(context, field.Name);
+				var column = this.GetField(context, statement, field.Name);
+				type = column is FieldIdentifier { Token.Property: IDataEntitySimplexProperty property } ?
+					property.Type : DataType.Get(this.GetOperandType(context, field.Name)) ?? DataType.Object;
+				return column;
 			case Operand.UnaryOperand unary:
-				return this.GetOperandValueType(context, unary.Operand);
+				var argument = this.Convert(context, statement, unary.Operand, out var argumentType);
+				return StatementExtension.GetUnaryExpression(unary.Type, argument, argumentType, out type);
 			case Operand.BinaryOperand binary:
-				return this.GetOperandValueType(context, binary);
-		}
-
-		var type = operand.GetType();
-
-		if(type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Operand.ConstantOperand<>))
-			return type.GenericTypeArguments[0];
-
-		return null;
-	}
-
-	private Type GetOperandValueType(TContext context, Operand.BinaryOperand binary)
-	{
-		if(binary == null)
-			return null;
-
-		var type1 = this.GetOperandValueType(context, binary.Left);
-
-		if(type1 == typeof(string))
-			return typeof(string);
-
-		var type2 = this.GetOperandValueType(context, binary.Right);
-
-		if(type2 == typeof(string))
-			return typeof(string);
-
-		return type1 ?? type2;
-	}
-
-	private SelectStatement GenerateAggregate(TContext context, IStatementBase statement, Operand.AggregateOperand aggregate)
-	{
-		var entity = this.GetEntity(context);
-		SelectStatement selection;
-		IDataEntityProperty property;
-		FieldIdentifier field;
-		var parts = aggregate.Member.Split('.', StringSplitOptions.RemoveEmptyEntries);
-
-		switch(parts.Length)
-		{
-			case 1:
-				if(!entity.Properties.TryGetValue(parts[0], out property))
-					throw new DataException(string.Format(Properties.Resources.DataEntity_FieldNotFound_Message, parts[0], entity.Name));
-
-				selection = new SelectStatement(entity);
-				field = selection.Table.CreateField(property);
-				selection.Select.Members.Add(new AggregateExpression(aggregate.Function, aggregate.Distinct, field));
-
-				break;
-			case 2:
-				if(!entity.Properties.TryGetValue(parts[0], out property))
-					throw new DataException(string.Format(Properties.Resources.DataEntity_FieldNotFound_Message, parts[0], entity.Name));
-
-				if(property.IsSimplex)
-					throw new DataException(string.Format(Properties.Resources.DataEntity_SimplePropertyNavigation_Message, parts[0]));
-
-				var complex = (IDataEntityComplexProperty)property;
-
-				selection = new SelectStatement(complex.Foreign);
-				field = selection.Table.CreateField(complex.Foreign.Properties[parts[1]]);
-				selection.Select.Members.Add(new AggregateExpression(aggregate.Function, aggregate.Distinct, field));
-
-				var conditions = ConditionExpression.And();
-
-				foreach(var link in complex.Links)
-				{
-					ISource src = statement.Table;
-
-					foreach(var anchor in link.GetAnchors())
-					{
-						if(anchor.IsComplex)
-						{
-							src = selection.Join(context.Aliaser, selection, (IDataEntityComplexProperty)anchor);
-						}
-						else
-							conditions.Add(Expression.Equal(
-								selection.Table.CreateField(link.ForeignKey),
-								src.CreateField(anchor)));
-					}
-				}
-
-				selection.Where = conditions;
-				break;
+				var left = this.Convert(context, statement, binary.Left, out var leftType);
+				var right = this.Convert(context, statement, binary.Right, out var rightType);
+				return StatementExtension.GetBinaryExpression(binary.Type, left, leftType, right, rightType, out type);
+			case Operand.FunctionOperand function:
+				return StatementExtension.GetFunctionExpression(function, argument => this.Convert(context, statement, argument), out type);
+			case Operand.AggregateOperand aggregate:
+				return StatementExtension.GetAggregateExpression(statement, this.GetEntity(context), context.Aliaser, aggregate, true);
+			case { Type: OperandType.Constant }:
+				return this.GetValue(context, statement, StatementExtension.GetConstantValue(operand, out type));
 			default:
-				throw new DataException(string.Format(Properties.Resources.Aggregate_InvalidNavigationDepth_Message, aggregate.Member));
+				throw new DataException(string.Format(Properties.Resources.Operand_TypeUnsupported_Message, operand.GetType().FullName));
 		}
-
-		if(aggregate.Filter != null)
-		{
-			if(selection.Where == null)
-				selection.Where = selection.Where(aggregate.Filter.Flatten(), context.Aliaser);
-			else
-				selection.Where = ConditionExpression.And(selection.Where, selection.Where(aggregate.Filter.Flatten(), context.Aliaser));
-		}
-
-		selection.Table.Alias = null;
-		return selection;
 	}
 	#endregion
 

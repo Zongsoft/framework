@@ -148,7 +148,7 @@ partial class DataServiceBase<TModel>
 		if(criteria != null)
 		{
 			//获取当前数据服务的实体主键集
-			var keys = Mapping.Entities[this.Name].Key;
+			var keys = this.DataAccess.Mapping.Entities[this.Name].Key;
 
 			if(keys != null && keys.Length > 0)
 			{

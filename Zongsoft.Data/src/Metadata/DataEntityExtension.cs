@@ -18,6 +18,7 @@ using System;
 using System.Reflection;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 
 namespace Zongsoft.Data.Metadata;
 
@@ -25,7 +26,7 @@ namespace Zongsoft.Data.Metadata;
 public static class DataEntityExtension
 {
 	#region 私有变量
-	private static readonly ConcurrentDictionary<IDataEntity, EntityTokenCache> _cache = new();
+	private static readonly ConditionalWeakTable<IDataEntity, EntityTokenCache> _cache = new();
 	#endregion
 
 	#region 公共方法
@@ -42,19 +43,11 @@ public static class DataEntityExtension
 		{
 			if(properties.TryGetValue(path[GetLast(last)..index], out property) && property.IsComplex)
 			{
-				var complex = (IDataEntityComplexProperty)property;
-
-				if(complex.ForeignProperty == null)
-					properties = complex.Foreign.Properties;
-				else
-					properties = complex.ForeignProperty.Entity.Properties;
+				properties = ((IDataEntityComplexProperty)property).GetTarget().Properties;
 			}
 			else
 			{
-				if(property == null)
-					throw new InvalidOperationException(string.Format(Properties.Resources.DataEntity_MemberNotFound_Message, path, entity));
-				else
-					throw new InvalidOperationException(string.Format(Properties.Resources.DataEntity_MemberNotFound_Message, path, entity));
+				throw new InvalidOperationException(string.Format(Properties.Resources.DataEntity_MemberNotFound_Message, path, entity));
 			}
 
 			last = index;
@@ -134,13 +127,13 @@ public static class DataEntityExtension
 		if(type == null)
 			throw new ArgumentNullException(nameof(type));
 
-		return _cache.GetOrAdd(entity, e => new EntityTokenCache(e)).GetTokens(type);
+		return _cache.GetValue(entity, static e => new EntityTokenCache(e)).GetTokens(type);
 	}
 
 	/// <summary>获取一个值，指示指定的数据实体中是否含有序号属性。</summary>
 	/// <param name="entity">要检查的数据实体。</param>
 	/// <returns>实体的缓存元数据包含序号属性时返回真，否则返回假。</returns>
-	public static bool HasSequences(this IDataEntity entity) => entity != null && _cache.TryGetValue(entity, out var token) && token.HasSequences;
+	public static bool HasSequences(this IDataEntity entity) => entity != null && _cache.GetValue(entity, static e => new EntityTokenCache(e)).HasSequences;
 	#endregion
 
 	#region 嵌套子类

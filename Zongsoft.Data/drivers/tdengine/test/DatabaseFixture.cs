@@ -5,10 +5,6 @@ namespace Zongsoft.Data.TDengine.Tests;
 
 public class DatabaseFixture : IAsyncDisposable
 {
-	#region 私有变量
-	private readonly Mapping.Loader _loader;
-	#endregion
-
 	#region 构造函数
 	public DatabaseFixture()
 	{
@@ -25,10 +21,10 @@ public class DatabaseFixture : IAsyncDisposable
 			Compressible = true,
 		});
 
-		Mapping.Loaders.Add(_loader = new Metadata.Profiles.MetadataFileLoader(AppContext.BaseDirectory));
+		var mapping = new Mapping.LoaderCollection(Metadata.Profiles.MetadataFileLoader.Default).GetMapping();
 		DataEnvironment.Drivers.Add(TDengineDriver.Instance);
 
-		this.Accessor = DataAccessProvider.Instance.GetAccessor("Zongsoft.Data.TDengine.Tests", new DataAccessOptions([this.ConnectionSettings]));
+		this.Accessor = DataAccessProvider.Instance.GetAccessor("Zongsoft.Data.TDengine.Tests", new DataAccessOptions([this.ConnectionSettings], mapping: mapping));
 	}
 	#endregion
 
@@ -46,7 +42,6 @@ public class DatabaseFixture : IAsyncDisposable
 		}
 		finally
 		{
-			Mapping.Loaders.Remove(_loader);
 			DataEnvironment.Drivers.Remove(TDengineDriver.Instance);
 		}
 	}

@@ -25,7 +25,7 @@ public class MetadataFile
 	#region 构造函数
 	public MetadataFile(string filePath, string name)
 	{
-		this.Name = name?.Trim();
+		this.Name = name?.Trim() ?? string.Empty;
 		this.FilePath = filePath;
 		this.Entities = new();
 		this.Commands = new();

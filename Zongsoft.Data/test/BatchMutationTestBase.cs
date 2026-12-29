@@ -309,7 +309,7 @@ public abstract class BatchMutationTestBase(IDataAccess accessor, bool enabled, 
 	#region 私有方法
 	private static async ValueTask DeleteLogsAsync(IDataAccess accessor, string marker)
 	{
-		var command = Mapping.Commands.Add($"DeleteBatchLogs_{marker}", DataCommandMutability.Delete)
+		var command = accessor.Mapping.Commands.Add($"DeleteBatchLogs_{marker}", DataCommandMutability.Delete)
 			.Script("MsSql", "DELETE FROM [Log] WHERE [Target]=@Target")
 			.Script("MySql", "DELETE FROM `Log` WHERE `Target`=@Target")
 			.Script("PostgreSql", "DELETE FROM \"Log\" WHERE \"Target\"=@Target")
@@ -323,7 +323,7 @@ public abstract class BatchMutationTestBase(IDataAccess accessor, bool enabled, 
 		}
 		finally
 		{
-			Mapping.Commands.Remove(command.QualifiedName);
+			accessor.Mapping.Commands.Remove(command.QualifiedName);
 		}
 	}
 

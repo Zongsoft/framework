@@ -33,6 +33,8 @@ description: 设计、修改、审查或测试 Zongsoft.Core 的公共契约与�
 
 ## 数据访问与服务
 
+[Mapping](src/Data/Mapping.cs) 的加载器集合固定来源并按引用去重。首次查找共用一次完整装配，全部映射校验成功后才能读取。实体和命令在所属集合成功登记时绑定，撤销登记不解除归属。属性登记允许合并未绑定定义，禁止跨映射转移。`Mapping.Validate` 和 `DataAssociationLink.GetAnchors` 共用 [`DataEntityPropertyUtility.GetTarget`](src/Data/Metadata/DataEntityPropertyUtility.cs) 检查跳跃关联及循环引用。关联约束按 `Actor` 在主实体或直接外部实体上校验单值属性。访问器只在构造前按显式实例、逻辑同名、所属集合默认映射的顺序选择。按名查找本身不回退。缓存键包含逻辑名称和映射引用，连接设置、模块服务与过滤器单独核对。类型描述按类型缓存，服务描述和默认排序随服务名与访问器失效。
+
 IDataAccess、IDataService 的数据库操作使用异步入口；查询返回 IAsyncEnumerable<T>，通过 await foreach 或可等待的集合扩展读取。CT 位于最后，纯内存条件、模式和键转换保持同步。IDataAccess 由所有者等待 DisposeAsync；服务容器提供的共享访问器由容器释放。
 
 条件查找统一使用 ConditionExtension 的匹配遍历，ConditionCollection 的 Contains/Find/FindAll/Match/Matches 转发到此入口。每层只返回本子树的匹配数量，数量上限按剩余额度传给子树，首项匹配须停止整个遍历。深度只在 AND/OR 组合切换时递增。匹配使用 FieldOperand.Name，与单个 Condition 一致，不限制操作符。需要确定等值时使用 ConditionExtension.TryGetValue；它复用深度为 1 的公共遍历并排除 OR 根，只接受 AND 链的等值常量，解包 ConstantOperand，拒绝区间、集合（字符串和 byte[] 除外）、条件及表达式。重复值按 Object.Equals 检查冲突，不推断数据库转换；泛型重载只在取得确定常量后转换，null 仅适用于引用或可空类型。DataServiceBase 的公开及受保护 UpdateAsync 统一调用此入口，不在服务层另写条件遍历；DeleteAsync 保留完整筛选条件。条件查找、条件改写和父记录条件投影继续使用 Find/Matches，不替换为单值提取。
@@ -122,6 +124,10 @@ ITerminal.Abort 同步触发 Aborting 并返回最终 Cancel，异常向调用�
 `Range.Timing` 的泛型工厂通过既有 `DateTime` 计算生成 `DateTime`、`DateOnly` 或 `DateTimeOffset` 区间。`DateOnly` 提取日期，`DateTimeOffset` 按每个端点的 `DateTime.Kind` 和本地时区构造，转换前校验 UTC 表示范围；`Day(DateTimeOffset)` 保留实参偏移量。日、月、年末端精度为毫秒，周末端精度为秒，区间包含两端。
 
 `RangeParser.Parse` 直接返回输入的边界切片，识别可选的一层圆括号、单个 `~` 和独立通配符 `*`／`?`，拒绝残缺或嵌套括号、重复分隔符及通配符拼接。`DateTimeRangeParser.Parse<T>` 使用 `OrdinalIgnoreCase` 的冻结字典按字符跨度查找函数枚举，最多三个参数存于栈上；参数读取使用 `int.TryParse`，先校验参数个数、单位、日历日期、时间运算及偏移转换边界，再求值。两个内部解析器均以结果表示格式或边界错误，不使用异常作为解析分支；时间解析器以 null 表示交给普通范围语法处理。公开 `Range<T>.Parse` 在失败时抛出异常，`TryParse` 对这些失败返回 false 并保留默认输出。相关测试位于 `test/unit/Data/RangeTest.cs`。
+
+## 条件表达式
+
+`Condition.Expression` 和 `Criteria.Transform` 分别由 `Condition.Parser`、`CriteriaParser` 解析。`Condition.Parser.cs` 中的 `Constant` 节点保存常量值，`Condition.Literal` 负责常量的解析和格式化。`Condition.Parser.Binding.cs` 生成只读引用清单，解析成功后每项选择一次行为。`Term`、`Field` 和 `Parameter` 的 `ToString()` 仅供诊断，绑定结果的持久化使用 X 格式。绑定结果和集合枚举快照仅属于当次调用。聚合名称必须是标识符词素。直接比较的空值检查适用于两侧，`=` 和 `!=` 在绑定时将左侧空值移到右侧，保留子表达式内部参数的原值。`Operand` 用同一张表定义操作元类型、符号、元数和优先级。解析时，`Operand.TryGetOperator` 按符号和元数反查类型与优先级。格式化时，`Operand.GetOperator` 按类型取得符号、元数和优先级，`Operand.GetSymbol` 返回对应符号。`BinaryOperand` 的相等性和哈希包含运算类型及有序的左右操作元。`&`、`|` 的布尔或整数语义由数据引擎确定。负数常量由数字词法器识别。一元位置的 `!`、`~` 分别对应 `Not`、`BitwiseNot`，`BETWEEN` 的边界仍以 `~` 分隔。`Condition.Parser` 配置词法分析器，`Condition.Utility` 通过 `GetSymbol` 和 `TryGetOperator` 共用条件操作符及别名表，解析器组合 `NOT IN` 和 `NOT EXISTS`。工具类还集中维护关键字、聚合名称双向转换及类型长度规则，供解析和格式化共用。模型转换和绑定通过同一工具类处理忽略规则。`Operand.Count()` 和 `Operand.Count("*")` 的 `Member` 均为空字符串。`#COUNT(Details.*)` 保留成员 `Details.*`，字段引用和原文位置只覆盖 `Details`，内部筛选以该导航为作用域。构造函数和格式化器用 `AggregateOperand.HasWildcard` 判断行计数。只有 `COUNT` 允许单独或路径末段的 `*`，拒绝用反引号引用星号字段。解析器保留 `DISTINCT`，绑定时由 `AggregateOperand` 按 `HasWildcard` 取消行计数的去重。`DataAggregate.HasWildcard` 识别修剪后的空名称、`*` 和一层导航通配符。构造函数保留 `Details.*` 的完整名称，取消行计数的去重，并校验通配符位置和聚合函数。`DataAggregateContextBase.GetValue<T>()` 仅对独立聚合的 `BigInteger` 结果执行目标数值类型的受检查转换，模型填充仍使用驱动读取器。显式单项组合保留 AND 或 OR，等值提取仍排除 OR。修改表达式时同步核对 `Condition.Formatter`、`Condition.Literal` 和 JSON 的 `ConditionConverterFactory`，并运行 `test/unit/Data/ConditionExpressionTest.cs`、`ConditionValueTest.cs`、`CriteriaTest.cs` 和数据驱动的条件测试。
 
 ## 查询设置解析
 

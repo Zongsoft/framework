@@ -23,7 +23,13 @@ namespace Zongsoft.Data.Metadata;
 public class DataEntityCollection : ICollection<IDataEntity>
 {
 	#region 成员字段
+	private readonly Mapping _mapping;
 	private readonly Collections.SynchronizedDictionary<string, IDataEntity> _dictionary = new(StringComparer.OrdinalIgnoreCase);
+	#endregion
+
+	#region 构造函数
+	public DataEntityCollection() { }
+	internal DataEntityCollection(Mapping mapping) => _mapping = mapping;
 	#endregion
 
 	#region 公共属性
@@ -36,12 +42,40 @@ public class DataEntityCollection : ICollection<IDataEntity>
 	public void Add(IDataEntity entity)
 	{
 		ArgumentNullException.ThrowIfNull(entity);
-		if(!_dictionary.TryAdd(entity.QualifiedName, entity))
+		if(!this.TryAdd(entity))
 			throw new InvalidOperationException(string.Format(Properties.Resources.DataEntity_Duplicate_Message, entity.QualifiedName));
 	}
 
-	public bool TryAdd(IDataEntity entity) => entity != null && _dictionary.TryAdd(entity.QualifiedName, entity);
-	public IDataEntity GetOrAdd(IDataEntity entity) => entity == null ? null : _dictionary.GetOrAdd(entity.QualifiedName, entity);
+	public bool TryAdd(IDataEntity entity)
+	{
+		if(entity == null)
+			return false;
+
+		this.Register(entity, out var added);
+		return added;
+	}
+
+	public IDataEntity GetOrAdd(IDataEntity entity) => entity == null ? null : this.Register(entity, out _);
+	private IDataEntity Register(IDataEntity entity, out bool added)
+	{
+		bool inserted = false;
+		var result = _dictionary.GetOrAdd(entity.QualifiedName, _ =>
+		{
+			if(_mapping != null)
+			{
+				if(entity is Mapping.IMember member)
+					member.Bind(_mapping);
+				else if(entity.Mapping != _mapping)
+					throw new InvalidOperationException(Properties.Resources.Mapping_OwnerReadOnly_Message);
+			}
+
+			inserted = true;
+			return entity;
+		});
+
+		added = inserted;
+		return result;
+	}
 
 	public bool Contains(string qualifiedName) => qualifiedName != null && _dictionary.ContainsKey(qualifiedName);
 	public bool Contains(string name, string @namespace) => name != null && _dictionary.ContainsKey(DataUtility.Qualify(name, @namespace));

@@ -17,291 +17,257 @@
 using System;
 using System.Linq;
 using System.Threading;
+using System.Collections;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 
 using Zongsoft.Services;
 using Zongsoft.Data.Metadata;
 
 namespace Zongsoft.Data;
 
-public static class Mapping
+/// <summary>表示一组可以独立使用的数据实体和命令定义。</summary>
+public sealed class Mapping
 {
-	#region 成员字段
-	private static readonly LoaderCollection _loaders;
-	private static readonly DataEntityCollection _entities;
-	private static readonly DataCommandCollection _commands;
+	#region 静态字段
+	private static readonly LoaderCollection _loaders = new();
 	#endregion
 
-	#region 静态构造
-	static Mapping()
+	#region 构造函数
+	public Mapping(string name = null)
 	{
-		_entities = new();
-		_commands = new();
-		_loaders = new();
+		this.Name = name?.Trim() ?? string.Empty;
+		this.Entities = new(this);
+		this.Commands = new(this);
 	}
+	#endregion
+
+	#region 静态成员
+	public static Mapping Default => Get();
+	public static Mapping Get(string name = null) => Loaders.GetMapping(name);
+	public static LoaderCollection Loaders => ApplicationContext.Current?.Services.ResolveRequired<LoaderCollection>() ?? _loaders;
 	#endregion
 
 	#region 公共属性
-	/// <summary>获取元数据加载器集合。</summary>
-	public static ICollection<Loader> Loaders => _loaders;
+	public string Name { get; }
+	public DataEntityCollection Entities { get; }
+	public DataCommandCollection Commands { get; }
+	#endregion
 
-	/// <summary>获取元数据容器中的数据实体定义集。</summary>
-	public static DataEntityCollection Entities
+	#region 内部方法
+	internal static Mapping Select(string name, IServiceProvider<Mapping> provider = null)
 	{
-		get
-		{
-			if(!_loaders.IsLoaded)
-				_loaders.Load();
+		provider ??= Loaders;
+		return provider.GetService(name) ?? provider.GetService() ?? throw new InvalidOperationException(Properties.Resources.Mapping_MissingDefault_Message);
+	}
 
-			return _entities;
+	internal static void Bind(ref Mapping owner, Mapping mapping)
+	{
+		var existing = Interlocked.CompareExchange(ref owner, mapping, null);
+		if(existing != null && existing != mapping)
+			throw new InvalidOperationException(Properties.Resources.Mapping_OwnerReadOnly_Message);
+	}
+	#endregion
+
+	#region 私有方法
+	private void Merge(Loader.Result result, Dictionary<object, string> sources)
+	{
+		foreach(var entity in result.Entities)
+		{
+			if(entity.Mapping != null && entity.Mapping != this)
+				throw new InvalidOperationException(Properties.Resources.Mapping_OwnerReadOnly_Message);
+
+			if(this.Entities.TryAdd(entity))
+			{
+				sources[entity] = result.Identifier;
+				continue;
+			}
+
+			var existing = this.Entities[entity.QualifiedName];
+			foreach(var property in entity.Properties)
+				existing.Properties.Replace(property);
+
+			if(string.IsNullOrEmpty(existing.Alias))
+				existing.Alias = entity.Alias;
+			if(string.IsNullOrEmpty(existing.BaseName))
+				existing.BaseName = entity.BaseName;
+			if(string.IsNullOrEmpty(existing.Driver))
+				existing.Driver = entity.Driver;
+
+			sources[existing] = $"{sources[existing]}, {result.Identifier}";
+		}
+
+		foreach(var command in result.Commands)
+		{
+			if(!this.Commands.TryAdd(command))
+				throw new DataException(string.Format(Properties.Resources.DataCommand_DuplicateMapping_Message, command, sources[this.Commands[command.QualifiedName]]));
+
+			sources[command] = result.Identifier;
 		}
 	}
 
-	/// <summary>获取元数据容器中的数据命令定义集。</summary>
-	public static DataCommandCollection Commands
+	private void Validate(Dictionary<object, string> sources)
 	{
-		get
+		foreach(var entity in this.Entities)
 		{
-			if(!_loaders.IsLoaded)
-				_loaders.Load();
+			string member = entity.BaseName;
 
-			return _commands;
+			try
+			{
+				if(!string.IsNullOrEmpty(entity.BaseName))
+				{
+					var ancestors = new HashSet<IDataEntity>(ReferenceEqualityComparer.Instance);
+					for(var current = entity; current != null; current = DataEntityUtility.Locate(current, current.BaseName))
+					{
+						if(!ancestors.Add(current))
+							throw new DataException(Properties.Resources.Mapping_CircularReference_Message);
+					}
+				}
+
+				foreach(var property in entity.Properties)
+				{
+					if(property is not IDataEntityComplexProperty complex)
+						continue;
+
+					member = $"{complex.Name} -> {complex.Port}";
+					_ = complex.GetTarget();
+
+					if(complex.Constraints != null)
+					{
+						foreach(var constraint in complex.Constraints)
+						{
+							var owner = constraint.Actor == DataAssociationConstraintActor.Principal ? entity : complex.Foreign;
+							if(!owner.Properties.TryGetValue(constraint.Name, out var field) || !field.IsSimplex)
+								throw new DataException(string.Format(Properties.Resources.Model_InvalidAssociationConstraint_Message, constraint.Name, entity.QualifiedName, complex.Name));
+						}
+					}
+
+					if(complex.Links == null)
+						continue;
+
+					foreach(var link in complex.Links)
+					{
+						_ = link.ForeignKey;
+						_ = link.GetAnchors();
+					}
+				}
+			}
+			catch(Exception exception)
+			{
+				throw new DataException(string.Format(Properties.Resources.Mapping_InvalidReference_Message, this.Name, sources[entity], entity.QualifiedName, member), exception);
+			}
 		}
+	}
+	#endregion
+
+	#region 嵌套接口
+	internal interface IMember
+	{
+		void Bind(Mapping mapping);
 	}
 	#endregion
 
 	#region 嵌套子类
-	private sealed class LoaderCollection : Collection<Loader>
+	public sealed class LoaderCollection : IReadOnlyCollection<Loader>, IServiceProvider<Mapping>
 	{
-		#region 私有变量
-		private volatile int _loads = 0;
-		#endregion
+		private readonly Loader[] _loaders;
+		private readonly AsyncLocal<bool> _loading = new();
+		private Lazy<Dictionary<string, Mapping>> _mappings;
 
-		#region 公共属性
-		public bool IsLoaded => this.Count > 0 && _loads >= this.Count;
-		#endregion
-
-		#region 公共方法
-		public void Load()
+		public LoaderCollection(params IEnumerable<Loader> loaders)
 		{
-			if(this.IsLoaded)
-				return;
+			ArgumentNullException.ThrowIfNull(loaders);
 
-			//初始化加载器集合
-			this.Initialize();
+			_loaders = loaders
+				.Distinct<Loader>(ReferenceEqualityComparer.Instance)
+				.OrderBy(loader => loader?.Priority ?? throw new ArgumentNullException(nameof(loaders)))
+				.ToArray();
 
-			foreach(var loader in this.Items.OrderBy(loader => loader.Priority))
+			_mappings = new(this.Load);
+		}
+
+		public int Count => _loaders.Length;
+
+		public Mapping GetMapping(string name = null)
+		{
+			var mappings = Volatile.Read(ref _mappings);
+			if(_loading.Value && !mappings.IsValueCreated)
+				throw new InvalidOperationException(Properties.Resources.Mapping_CircularReference_Message);
+
+			try
 			{
-				if(loader.IsUnload)
-				{
-					loader.Load();
-					Interlocked.Increment(ref _loads);
-				}
+				return mappings.Value.GetValueOrDefault(name?.Trim() ?? string.Empty);
+			}
+			catch
+			{
+				//等待者保留本轮结果，只有后续查找才进入新一轮
+				Interlocked.CompareExchange(ref _mappings, new(this.Load), mappings);
+				throw;
 			}
 		}
-		#endregion
 
-		#region 初始化器
-		private bool _initialized = false;
-		private void Initialize()
+		private Dictionary<string, Mapping> Load()
 		{
-			if(_initialized)
-				return;
+			_loading.Value = true;
 
-			lock(this)
+			try
 			{
-				if(_initialized)
-					return;
+				var mappings = new Dictionary<string, Mapping>(StringComparer.OrdinalIgnoreCase) { [string.Empty] = new() };
+				var sources = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
 
-				var loaders = ApplicationContext.Current?.Services.ResolveAll<Loader>();
-				if(loaders == null)
-					return;
-
-				foreach(var loader in loaders)
+				foreach(var loader in _loaders)
 				{
-					if(!this.Contains(loader))
-						this.Add(loader);
+					string name = null, identifier = null;
+
+					try
+					{
+						foreach(var result in loader.OnLoad())
+						{
+							name = result.Name;
+							identifier = result.Identifier;
+
+							if(!mappings.TryGetValue(name, out var mapping))
+								mappings.Add(name, mapping = new(name));
+
+							mapping.Merge(result, sources);
+							name = identifier = null;
+						}
+					}
+					catch(Exception exception)
+					{
+						throw new DataException(string.Format(Properties.Resources.Mapping_LoadFailed_Message, loader.GetType(), identifier, name), exception);
+					}
 				}
 
-				_initialized = true;
+				foreach(var mapping in mappings.Values)
+					mapping.Validate(sources);
+
+				return mappings;
+			}
+			finally
+			{
+				_loading.Value = false;
 			}
 		}
-		#endregion
 
-		#region 重写方法
-		protected override void ClearItems()
-		{
-			base.ClearItems();
-			Interlocked.Exchange(ref _loads, 0);
-		}
-
-		protected override void InsertItem(int index, Loader loader)
-		{
-			if(loader == null)
-				throw new ArgumentNullException(nameof(loader));
-
-			base.InsertItem(index, loader);
-
-			if(loader.IsLoaded)
-				Interlocked.Increment(ref _loads);
-		}
-
-		protected override void SetItem(int index, Loader loader)
-		{
-			if(_loads > 0 && index >= 0 && base[index].IsLoaded)
-				Interlocked.Decrement(ref _loads);
-
-			base.SetItem(index, loader);
-
-			if(loader.IsLoaded)
-				Interlocked.Increment(ref _loads);
-		}
-
-		protected override void RemoveItem(int index)
-		{
-			var isLoaded = base[index].IsLoaded;
-
-			base.RemoveItem(index);
-
-			if(_loads > 0 && index >= 0 && isLoaded)
-				Interlocked.Decrement(ref _loads);
-		}
-		#endregion
+		Mapping IServiceProvider<Mapping>.GetService(string name) => this.GetMapping(name);
+		IEnumerator IEnumerable.GetEnumerator() => this.GetEnumerator();
+		public IEnumerator<Loader> GetEnumerator() => ((IEnumerable<Loader>)_loaders).GetEnumerator();
 	}
 
 	public abstract class Loader(int priority = 0)
 	{
-		#region 常量定义
-		private const int UNLOAD = 0;
-		private const int LOADED = 1;
-		#endregion
-
-		#region 私有字段
-		private long _status = UNLOAD;
-		private readonly AutoResetEvent _semaphore = new(true);
-		#endregion
-
-		#region 公共属性
 		public int Priority { get; } = priority;
-		public bool IsUnload => Interlocked.Read(ref _status) == UNLOAD;
-		public bool IsLoaded => Interlocked.Read(ref _status) == LOADED;
-		#endregion
+		protected internal abstract IEnumerable<Result> OnLoad();
 
-		#region 公共方法
-		public void Load()
+		public readonly struct Result(string name, string identifier, IEnumerable<IDataEntity> entities = null, IEnumerable<IDataCommand> commands = null)
 		{
-			if(this.IsLoaded)
-				return;
-
-			try
-			{
-				//等待信号量
-				_semaphore.WaitOne();
-
-				//如果其他线程已加载完成则返回
-				if(this.IsLoaded)
-					return;
-
-				//加载元数据
-				var results = this.OnLoad();
-
-				foreach(var result in results)
-				{
-					if(result.Entities != null)
-					{
-						foreach(var entity in result.Entities)
-						{
-							if(entity != null)
-								SetEntity(result.Identifier, entity);
-						}
-					}
-
-					if(result.Commands != null)
-					{
-						foreach(var command in result.Commands)
-						{
-							if(command != null)
-								SetCommand(result.Identifier, command);
-						}
-					}
-				}
-			}
-			finally
-			{
-				//设置状态为已加载
-				Interlocked.Exchange(ref _status, LOADED);
-
-				//释放信号量
-				_semaphore.Set();
-			}
-		}
-		#endregion
-
-		#region 私有方法
-		private static void SetEntity(string identifier, IDataEntity entity)
-		{
-			if(entity == null)
-				return;
-
-			if(_entities.TryAdd(entity))
-				return;
-
-			var existed = _entities[entity.Name, entity.Namespace];
-
-			foreach(var property in entity.Properties)
-			{
-				existed.Properties.Replace(property);
-			}
-
-			if(string.IsNullOrEmpty(existed.Alias))
-				existed.Alias = entity.Alias;
-			if(string.IsNullOrEmpty(existed.BaseName))
-				existed.BaseName = entity.BaseName;
-			if(string.IsNullOrEmpty(existed.Driver))
-				existed.Driver = entity.Driver;
-		}
-
-		private static void SetCommand(string identifier, IDataCommand command)
-		{
-			if(command == null)
-				return;
-
-			if(_commands.TryAdd(command))
-				return;
-
-			throw new DataException(string.Format(Properties.Resources.DataCommand_DuplicateMapping_Message, command, identifier));
-		}
-		#endregion
-
-		#region 抽象方法
-		protected abstract IEnumerable<Result> OnLoad();
-		#endregion
-
-		#region 嵌套结构
-		public readonly struct Result
-		{
-			public Result(string identifier, IEnumerable<IDataCommand> commands, IEnumerable<IDataEntity> entities)
-			{
-				this.Identifier = identifier;
-				this.Commands = commands ?? [];
-				this.Entities = entities ?? [];
-			}
-
-			public Result(string identifier, IEnumerable<IDataEntity> entities, IEnumerable<IDataCommand> commands)
-			{
-				this.Identifier = identifier;
-				this.Entities = entities ?? [];
-				this.Commands = commands ?? [];
-			}
-
-			public string Identifier { get; }
-			public IEnumerable<IDataEntity> Entities { get; }
-			public IEnumerable<IDataCommand> Commands { get; }
+			public string Name { get; } = name?.Trim() ?? string.Empty;
+			public string Identifier { get; } = identifier;
+			public IEnumerable<IDataEntity> Entities { get; } = entities ?? [];
+			public IEnumerable<IDataCommand> Commands { get; } = commands ?? [];
 
 			public override string ToString() => this.Identifier;
 		}
-		#endregion
 	}
 	#endregion
 }

@@ -21,7 +21,7 @@ namespace Zongsoft.Data.Metadata;
 public class DataEntityComplexProperty : DataEntityPropertyBase, IDataEntityComplexProperty
 {
 	#region 成员字段
-	private IDataEntity _foreign;
+	private volatile IDataEntity _foreign;
 	private IDataEntityProperty _foreignProperty;
 	#endregion
 
@@ -109,17 +109,11 @@ public class DataEntityComplexProperty : DataEntityPropertyBase, IDataEntityComp
 		var port = this.Port;
 		var index = port.IndexOf(':');
 
-		if(index < 0)
-		{
-			_foreign = DataEntityUtility.Locate(this.Entity, port);
-		}
-		else
-		{
-			_foreign = DataEntityUtility.Locate(this.Entity, port[..index]);
+		var foreign = DataEntityUtility.Locate(this.Entity, index < 0 ? port : port[..index]);
+		if(index >= 0)
+			_foreignProperty = foreign.Properties[port[(index + 1)..]];
 
-			if(_foreign != null)
-				_foreignProperty = _foreign.Properties[port[(index + 1)..]];
-		}
+		_foreign = foreign;
 	}
 	#endregion
 }

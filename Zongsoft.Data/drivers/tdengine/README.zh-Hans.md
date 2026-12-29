@@ -78,9 +78,11 @@ Console.WriteLine(data.Name);
 
 🚨 切勿提交生产连接字符串。请使用部署期配置或秘密提供程序、为数据库身份授予最小权限，并先在可丢弃数据库中验证破坏性变更。
 
+开发版 TDengine 驱动 3.4.0 使用测试镜像 `tdengine/tsdb:3.4.4.2`。整数支持 `&` 和 `|`。[按位取反 `~` 和异或 `^`](https://docs.taosdata.com/tdengine-sql/data-query/operators/) 要求 TDengine 服务端 3.4.5.0 或更高版本。驱动对布尔标量上的 `!`、`&`、`|` 抛出 `NotSupportedException`。筛选布尔字段时请组合谓词，例如 `Enabled = true AND Approved = false`。
+
 ## 兼容性与测试
 
-宿主需提供 `Zongsoft.Core` 8.9.0 或更高版本，并加载 `Zongsoft.Data` 8.4.0 或更高版本。
+宿主需提供 `Zongsoft.Core` 8.10.0 或更高版本，并加载 `Zongsoft.Data` 8.5.0 或更高版本。
 
 连接器依赖为社区维护的 [TDengine.Connector.Async 3.2.1.7](https://www.nuget.org/packages/TDengine.Connector.Async/3.2.1.7)，部署时使用与本驱动匹配的依赖版本。
 

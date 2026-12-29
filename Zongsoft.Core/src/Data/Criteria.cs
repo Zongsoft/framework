@@ -45,9 +45,11 @@ public static class Criteria
 
 		var descriptor = GetDescriptor(criteria.GetType());
 
-		return changes.Count == 1 ?
-			GetCondition(criteria, descriptor.Properties[changes.First().Key], path) :
-			ConditionCollection.And(changes.Select(p => GetCondition(criteria, descriptor.Properties[p.Key], path)));
+		if(changes.Count == 1)
+			return GetCondition(criteria, descriptor.Properties[changes.First().Key], path);
+
+		var conditions = ConditionCollection.And(changes.Select(p => GetCondition(criteria, descriptor.Properties[p.Key], path)));
+		return conditions.Count == 0 ? null : conditions;
 	}
 
 	public static ICondition Transform<TCriteria>(string expression, bool strict) => Transform(typeof(TCriteria), expression, 0, -1, strict);

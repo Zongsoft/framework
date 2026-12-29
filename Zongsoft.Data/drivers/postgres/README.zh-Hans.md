@@ -68,6 +68,8 @@ Console.WriteLine(data.Name);
 
 ## 运行行为
 
+配合开发版 Data 8.5.0 使用时，整数表达式 `Flags ^ 3` 表示按位异或，对应 PostgreSQL 的 `Flags # 3`。
+
 `type="date"` 对应 `DateOnly`。`type="time"` 表示日内时刻，对应 `TimeOnly`。时长请使用 `type="interval"` 和 `TimeSpan`。
 
 数据库操作通过 `IDataAccess` / `IDataService<T>` 的异步方法执行，查询结果使用 `await foreach` 消费；事务提交、回滚和资源释放均需要等待完成。导入支持内存集合与异步数据源，取消令牌传递给实际操作。
@@ -86,7 +88,7 @@ PostgreSQL 事务进入失败状态后，提交请求可能以回滚结束。请
 
 ## 兼容性与测试
 
-宿主需提供 `Zongsoft.Core` 8.9.0 或更高版本，并加载 `Zongsoft.Data` 8.4.0 或更高版本。
+宿主需提供 `Zongsoft.Core` 8.10.0 或更高版本，并加载 `Zongsoft.Data` 8.5.0 或更高版本。
 
 数据库行为无法完全移植。请在与生产相同的服务器/提供程序版本上验证标识符大小写、空值和比较规则、日期时间精度、生成值、事务语义与批量导入约束。仓库测试需要显式配置可丢弃数据库，不属于普通离线单元测试。
 

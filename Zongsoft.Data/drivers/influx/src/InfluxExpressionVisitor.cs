@@ -72,22 +72,6 @@ public class InfluxExpressionVisitor : ExpressionVisitorBase
 				throw new DataException(string.Format(Properties.Resources.ExpressionVisitor_StatementUnsupported_Message, statement));
 		}
 	}
-
-	protected override void VisitFunction(ExpressionVisitorContext context, MethodExpression expression)
-	{
-		if(expression is CastFunctionExpression casting)
-		{
-			context.Write("CONVERT(");
-			this.OnVisit(context, casting.Value);
-			context.Write(",");
-			context.Write(this.Dialect.GetDataType(casting.Type, casting.Length, casting.Precision, casting.Scale));
-			context.Write(")");
-
-			return;
-		}
-
-		base.VisitFunction(context, expression);
-	}
 	#endregion
 
 	#region 嵌套子类
@@ -107,38 +91,22 @@ public class InfluxExpressionVisitor : ExpressionVisitorBase
 
 		#region 公共方法
 		public string GetAlias(string alias) => this.GetIdentifier(alias);
-		public string GetSymbol(Operator @operator) => null;
+		public string GetSymbol(Operator @operator) => @operator == Operator.BitwiseNot ?
+			throw new NotSupportedException(string.Format(Properties.Resources.ExpressionVisitor_OperatorUnsupported_Message, @operator)) : null;
 		public string GetIdentifier(string name) => $"\"{name.Replace("\"", "\"\"")}\"";
 		public string GetIdentifier(IIdentifier identifier) => this.GetIdentifier(identifier is FieldIdentifier field && field.IsTimestamp() ? "time" : identifier.Name);
 		public string GetIdentifier(ReturningKind kind) => throw new NotSupportedException();
 
 		public string GetDataType(DataType type, int length, byte precision, byte scale) => type.DbType switch
 		{
-			DbType.AnsiString => length > 0 ? $"varchar({length})" : "varchar(16382)",
-			DbType.AnsiStringFixedLength => length > 0 ? $"varchar({length})" : "varchar(16382)",
-			DbType.String => length > 0 ? $"nchar({length})" : "nchar(4096)",
-			DbType.StringFixedLength => length > 0 ? $"nchar({length})" : "nchar(4096)",
+			DbType.AnsiString or DbType.AnsiStringFixedLength or DbType.String or DbType.StringFixedLength => "varchar",
 			DbType.Binary => length > 0 ? $"varbinary({length})" : "varbinary(16382)",
-			DbType.Boolean => "bool",
-			DbType.Byte => "unsigned tinyint",
-			DbType.SByte => "tinyint",
-			DbType.Date => "timestamp",
-			DbType.DateTime => "timestamp",
-			DbType.DateTime2 => "timestamp",
-			DbType.DateTimeOffset => "timestamp",
+			DbType.Boolean => "boolean",
+			DbType.SByte or DbType.Int16 or DbType.Int32 or DbType.Int64 => "bigint",
+			DbType.Byte or DbType.UInt16 or DbType.UInt32 or DbType.UInt64 => "bigint unsigned",
+			DbType.Date or DbType.DateTime or DbType.DateTime2 or DbType.DateTimeOffset or DbType.Time => "timestamp",
 			DbType.Guid => "binary(16)",
-			DbType.Int16 => "smallint",
-			DbType.Int32 => "int",
-			DbType.Int64 => "bigint",
-			DbType.Time => "timestamp",
-			DbType.UInt16 => "unsigned smallint",
-			DbType.UInt32 => "unsigned int",
-			DbType.UInt64 => "unsigned bigint",
-			DbType.Currency => "double",
-			DbType.Decimal => "double",
-			DbType.Double => "double",
-			DbType.Single => "float",
-			DbType.VarNumeric => "double",
+			DbType.Currency or DbType.Decimal or DbType.Double or DbType.Single or DbType.VarNumeric => "double",
 			DbType.Xml => "nchar(4096)",
 			DbType.Object => type.ToString(),
 			_ => throw new DataException(string.Format(Properties.Resources.ExpressionVisitor_DataTypeUnsupported_Message, type)),
@@ -181,9 +149,10 @@ public class InfluxExpressionVisitor : ExpressionVisitorBase
 			DataAggregateFunction.Average => "AVG",
 			DataAggregateFunction.Maximum => "MAX",
 			DataAggregateFunction.Minimum => "MIN",
-			DataAggregateFunction.Deviation => "STDEV",
-			DataAggregateFunction.DeviationPopulation => "STDEV_POP",
-			DataAggregateFunction.Variance => "VARIANCE",
+			DataAggregateFunction.Median => "MEDIAN",
+			DataAggregateFunction.Deviation => "STDDEV_SAMP",
+			DataAggregateFunction.DeviationPopulation => "STDDEV_POP",
+			DataAggregateFunction.Variance => "VAR_SAMP",
 			DataAggregateFunction.VariancePopulation => "VAR_POP",
 			_ => throw new NotSupportedException(string.Format(Properties.Resources.ExpressionVisitor_AggregateInvalid_Message, function)),
 		};

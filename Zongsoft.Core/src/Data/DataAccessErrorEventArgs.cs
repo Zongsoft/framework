@@ -39,6 +39,9 @@ public class DataAccessErrorEventArgs : DataAccessEventArgs<IDataAccessContextBa
 		{
 			_exception = value;
 
+			if(value is DataConstraintException constraint && this.Context.DataAccess?.Mapping is { } mapping)
+				constraint.Data[typeof(Mapping)] = mapping;
+
 			if(value == null)
 				this.ExceptionHandled = true;
 		}

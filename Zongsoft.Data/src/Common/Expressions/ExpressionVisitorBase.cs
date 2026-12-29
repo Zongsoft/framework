@@ -35,9 +35,11 @@ public abstract class ExpressionVisitorBase : IExpressionVisitor
 	public abstract IExpressionDialect Dialect { get; }
 	#endregion
 
-	#region 公共方法
-	public string Visit(IExpression expression)
+	#region 访问方法
+	public string Visit(IExpression expression) => this.Visit(expression, out _);
+	internal string Visit(IExpression expression, out IEnumerable<ParameterExpression> parameters)
 	{
+		parameters = null;
 		if(expression == null)
 			return null;
 
@@ -46,6 +48,7 @@ public abstract class ExpressionVisitorBase : IExpressionVisitor
 
 		//执行具体的访问操作
 		this.OnVisit(context, expression);
+		parameters = context.PositionalParameters;
 
 		//返回访问的输出内容
 		return context.Output.ToString();
@@ -225,6 +228,7 @@ public abstract class ExpressionVisitorBase : IExpressionVisitor
 		switch(unary.Operator)
 		{
 			case Operator.Not:
+			case Operator.BitwiseNot:
 			case Operator.Negate:
 			case Operator.Exists:
 			case Operator.NotExists:
@@ -255,7 +259,7 @@ public abstract class ExpressionVisitorBase : IExpressionVisitor
 	protected virtual void VisitBinary(ExpressionVisitorContext context, BinaryExpression expression)
 	{
 		//值表达式(右元)是否需要括号包裹
-		var parenthesisRequired = expression.Right is IStatementBase;
+		var parenthesisRequired = expression.Right is IStatementBase or UnaryExpression;
 
 		switch(expression.Operator)
 		{
@@ -278,26 +282,21 @@ public abstract class ExpressionVisitorBase : IExpressionVisitor
 				break;
 		}
 
-		//获取当前双目表达式的运算优先级
-		var precedence = expression.Operator.GetPrecedence();
+		var groupLeft = expression.Left is IStatementBase or UnaryExpression { Operator: Operator.Not or Operator.BitwiseNot } ||
+			expression.Left is BinaryExpression left && RequiresGrouping(expression.Operator, left.Operator, false);
 
-		//如果左元的运算优先级低于当前双目表达式则表示左元需要采用括号进行组合(提级)
-		var precedenceCompound = expression.Left is BinaryExpression left && left.Operator.GetPrecedence() < precedence;
-
-		//如果左元是一个语句也需要使用括号
-		if(precedenceCompound || expression.Left is IStatementBase)
+		if(groupLeft)
 			context.Write("(");
 
 		this.OnVisit(context, expression.Left);
 
-		if(precedenceCompound || expression.Left is IStatementBase)
+		if(groupLeft)
 			context.Write(")");
 
 		context.Write(this.GetSymbol(expression.Operator));
 
-		//如果不是必须带括号的计算符，则计算左元的运算优先级以确认是否需要生成括号
-		if(!parenthesisRequired)
-			parenthesisRequired = expression.Right is BinaryExpression right && right.Operator.GetPrecedence() < precedence;
+		if(!parenthesisRequired && expression.Right is BinaryExpression right)
+			parenthesisRequired = RequiresGrouping(expression.Operator, right.Operator, true);
 
 		if(parenthesisRequired)
 			context.Write("(");
@@ -306,6 +305,15 @@ public abstract class ExpressionVisitorBase : IExpressionVisitor
 
 		if(parenthesisRequired)
 			context.Write(")");
+
+		static bool RequiresGrouping(Operator parent, Operator child, bool right)
+		{
+			//SQL 中逻辑运算的优先级低于比较运算，各方言的位运算优先级也不相同。
+			if(parent != child && (child is Operator.AndAlso or Operator.OrElse || parent is Operator.And or Operator.Or or Operator.Xor))
+				return true;
+
+			return child.GetPrecedence() < parent.GetPrecedence() || right && child.GetPrecedence() == parent.GetPrecedence();
+		}
 	}
 
 	protected virtual void VisitRange(ExpressionVisitorContext context, RangeExpression expression)
@@ -330,30 +338,30 @@ public abstract class ExpressionVisitorBase : IExpressionVisitor
 
 	protected virtual void VisitFunction(ExpressionVisitorContext context, MethodExpression expression)
 	{
-		var functionName = this.Dialect.GetMethodName(expression);
-		context.Write(functionName);
-		context.Write("(");
-
-		if(expression is AggregateExpression aggregate && aggregate.Distinct && aggregate.HasArguments)
-			context.Write("DISTINCT ");
-
-		if(expression.Arguments != null)
+		if(expression is CastFunctionExpression casting)
 		{
-			for(int i = 0; i < expression.Arguments.Count; i++)
+			context.Write("CAST(");
+			VisitArgument(context, casting.Value);
+			context.Write(" AS ");
+			context.Write(this.Dialect.GetDataType(casting.Type, casting.Length, casting.Precision, casting.Scale));
+		}
+		else
+		{
+			context.Write(this.Dialect.GetMethodName(expression));
+			context.Write("(");
+
+			if(expression.HasArguments)
 			{
-				if(i > 0)
-					context.Write(",");
+				if(expression is AggregateExpression { Distinct: true })
+					context.Write("DISTINCT ");
 
-				var argument = expression.Arguments[i];
-				var parenthesized = argument != null && typeof(IStatementBase).IsAssignableFrom(argument.GetType());
+				for(int i = 0; i < expression.Arguments.Count; i++)
+				{
+					if(i > 0)
+						context.Write(",");
 
-				if(parenthesized)
-					context.Write("(");
-
-				this.OnVisit(context, argument);
-
-				if(parenthesized)
-					context.Write(")");
+					VisitArgument(context, expression.Arguments[i]);
+				}
 			}
 		}
 
@@ -471,6 +479,46 @@ public abstract class ExpressionVisitorBase : IExpressionVisitor
 	}
 	#endregion
 
+	#region 辅助方法
+	/// <summary>访问函数参数，标量子查询使用括号包裹。</summary>
+	/// <param name="context">指定的表达式访问上下文。</param>
+	/// <param name="argument">待访问的函数参数。</param>
+	protected static void VisitArgument(ExpressionVisitorContext context, IExpression argument)
+	{
+		if(argument is IStatementBase)
+			context.Write('(');
+
+		context.Visit(argument);
+
+		if(argument is IStatementBase)
+			context.Write(')');
+	}
+
+	/// <summary>判断指定的表达式是否为谓词，逻辑组合要求两侧均为谓词。</summary>
+	/// <param name="expression">待判断的表达式。</param>
+	/// <returns>如果指定的表达式是谓词则返回真，否则返回假。</returns>
+	protected static bool IsPredicate(IExpression expression) => expression switch
+	{
+		ConditionExpression => true,
+		UnaryExpression { Operator: Operator.Not } nested => IsPredicate(nested.Operand),
+		UnaryExpression unary => unary.Operator is Operator.Exists or Operator.NotExists,
+		BinaryExpression { Operator: Operator.AndAlso or Operator.OrElse } logical => IsPredicate(logical.Left) && IsPredicate(logical.Right),
+		BinaryExpression binary => binary.Operator is Operator.Between or
+			Operator.In or Operator.NotIn or Operator.Like or Operator.Is or Operator.NotIs or Operator.Equal or Operator.NotEqual or
+			Operator.LessThan or Operator.LessThanOrEqual or Operator.GreaterThan or Operator.GreaterThanOrEqual,
+		_ => false,
+	};
+
+	/// <summary>写入位置参数占位符，并按出现顺序登记对应的参数。</summary>
+	/// <param name="context">指定的表达式访问上下文。</param>
+	/// <param name="parameter">指定的参数表达式，每次引用均单独登记。</param>
+	protected static void WritePositionalParameter(ExpressionVisitorContext context, ParameterExpression parameter)
+	{
+		(context.PositionalParameters ??= new()).Add(parameter);
+		context.Write('?');
+	}
+	#endregion
+
 	#region 事件激发
 	protected virtual void OnUnrecognized(ExpressionVisitorContext context)
 	{
@@ -493,6 +541,7 @@ public abstract class ExpressionVisitorBase : IExpressionVisitor
 		switch(@operator)
 		{
 			case Operator.Assign:
+			case Operator.BitwiseNot:
 			case Operator.Negate:
 			case Operator.Plus:
 			case Operator.Add:
@@ -572,6 +621,7 @@ public abstract class ExpressionVisitorBase : IExpressionVisitor
 		{
 			Operator.Plus => "+",
 			Operator.Negate => "-",
+			Operator.BitwiseNot => "~",
 			Operator.Add => "+",
 			Operator.Subtract => "-",
 			Operator.Multiply => "*",

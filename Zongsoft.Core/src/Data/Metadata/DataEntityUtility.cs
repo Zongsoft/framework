@@ -121,15 +121,16 @@ public static class DataEntityUtility
 		if(string.IsNullOrEmpty(locator))
 			return null;
 
+		var entities = entity?.Mapping?.Entities ?? throw new InvalidOperationException(Properties.Resources.Mapping_Unbound_Message);
 		(var name, var @namespace) = DataUtility.Qualify(locator);
 
 		if(string.IsNullOrEmpty(@namespace) && !string.IsNullOrEmpty(entity?.Namespace) &&
-		   Mapping.Entities.TryGetValue(name, entity.Namespace, out var found))
+		   entities.TryGetValue(name, entity.Namespace, out var found))
 		{
 			return found;
 		}
 
-		return Mapping.Entities.TryGetValue(name, @namespace, out var result) ?
+		return entities.TryGetValue(name, @namespace, out var result) ?
 			result : throw new System.Collections.Generic.KeyNotFoundException(string.Format(Properties.Resources.DataEntity_NotFound_Message, locator));
 	}
 	#endregion

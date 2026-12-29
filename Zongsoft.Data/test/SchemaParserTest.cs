@@ -9,15 +9,15 @@ using Zongsoft.Data.Metadata;
 namespace Zongsoft.Data.Tests;
 
 [Collection(nameof(SchemaMappingCollection))]
-public class SchemaParserTest : IDisposable
+public class SchemaParserTest
 {
 	private const string NAMESPACE = "SchemaTests";
 	private readonly SchemaParser _parser;
 
 	public SchemaParserTest()
 	{
-		AddMappings();
-		_parser = SchemaParser.Instance;
+		_parser = new SchemaParser(new Mapping());
+		AddMappings(_parser.Mapping);
 	}
 
 	[Theory]
@@ -310,7 +310,7 @@ public class SchemaParserTest : IDisposable
 	[Fact]
 	public void Parse_DerivedParserHandlesUnrecognizedMember()
 	{
-		var parser = new CustomSchemaParser();
+		var parser = new CustomSchemaParser(_parser.Mapping);
 		var schema = Assert.IsType<Schema>(parser.Parse($"{NAMESPACE}.Employee", "ProjectedName", typeof(Employee)));
 		var member = schema.Members["ProjectedName"];
 
@@ -328,7 +328,7 @@ public class SchemaParserTest : IDisposable
 	[Fact]
 	public void Parse_DefaultParserResolvesExplicitComputedMember()
 	{
-		var schema = Assert.IsType<Schema>(SchemaParser.Instance.Parse($"{NAMESPACE}.Employee", nameof(Employee.FullName), typeof(Employee)));
+		var schema = Assert.IsType<Schema>(_parser.Parse($"{NAMESPACE}.Employee", nameof(Employee.FullName), typeof(Employee)));
 		Assert.True(schema.Members[nameof(Employee.FullName)].Ignored);
 	}
 
@@ -372,25 +372,7 @@ public class SchemaParserTest : IDisposable
 		Assert.True(schema.Contains("User.Name"));
 	}
 
-	public void Dispose()
-	{
-		Mapping.Entities.Remove($"{NAMESPACE}.Employee");
-		Mapping.Entities.Remove($"{NAMESPACE}.BaseEmployee");
-		Mapping.Entities.Remove($"{NAMESPACE}.User");
-		Mapping.Entities.Remove($"{NAMESPACE}.Profile");
-		Mapping.Entities.Remove($"{NAMESPACE}.Post");
-		Mapping.Entities.Remove($"{NAMESPACE}.Field");
-		Mapping.Entities.Remove($"{NAMESPACE}.Component");
-		Mapping.Entities.Remove($"{NAMESPACE}.Asset");
-		Mapping.Entities.Remove($"{NAMESPACE}.BranchMember");
-		Mapping.Entities.Remove($"{NAMESPACE}.Branch");
-		Mapping.Entities.Remove($"{NAMESPACE}.Member");
-		Mapping.Entities.Remove($"{NAMESPACE}.Role");
-		Mapping.Entities.Remove($"{NAMESPACE}.Department");
-		Mapping.Entities.Remove($"{NAMESPACE}.Manager");
-	}
-
-	private static void AddMappings()
+	private static void AddMappings(Mapping mapping)
 	{
 		var profile = new DataEntity(NAMESPACE, "Profile");
 		profile.Properties.Simplex(nameof(Profile.Avatar), DataType.String, 100, true);
@@ -471,23 +453,23 @@ public class SchemaParserTest : IDisposable
 		employee.Properties.Complex(nameof(Employee.Fields), "Field", false, DataAssociationMultiplicity.Many);
 		employee.Properties.Complex(nameof(Employee.Assets), "Asset", false, DataAssociationMultiplicity.Many);
 
-		Mapping.Entities.Add(baseEmployee);
-		Mapping.Entities.Add(profile);
-		Mapping.Entities.Add(user);
-		Mapping.Entities.Add(post);
-		Mapping.Entities.Add(component);
-		Mapping.Entities.Add(field);
-		Mapping.Entities.Add(asset);
-		Mapping.Entities.Add(branch);
-		Mapping.Entities.Add(branchMember);
-		Mapping.Entities.Add(role);
-		Mapping.Entities.Add(member);
-		Mapping.Entities.Add(manager);
-		Mapping.Entities.Add(department);
-		Mapping.Entities.Add(employee);
+		mapping.Entities.Add(baseEmployee);
+		mapping.Entities.Add(profile);
+		mapping.Entities.Add(user);
+		mapping.Entities.Add(post);
+		mapping.Entities.Add(component);
+		mapping.Entities.Add(field);
+		mapping.Entities.Add(asset);
+		mapping.Entities.Add(branch);
+		mapping.Entities.Add(branchMember);
+		mapping.Entities.Add(role);
+		mapping.Entities.Add(member);
+		mapping.Entities.Add(manager);
+		mapping.Entities.Add(department);
+		mapping.Entities.Add(employee);
 	}
 
-	private sealed class CustomSchemaParser : SchemaParser
+	private sealed class CustomSchemaParser(Mapping mapping) : SchemaParser(mapping)
 	{
 		protected override MemberInfo OnUnrecognized(IDataEntity entity, Type modelType, ISchemaMember parent, string name)
 		{

@@ -15,7 +15,7 @@ public sealed class ExecutionStatementTest(DatabaseFixture database)
 	[Fact]
 	public async Task OmittedAndExplicitNullUseDifferentValuesAsync()
 	{
-		var command = Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT COALESCE(@text, 'empty')");
+		var command = database.Accessor.Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT COALESCE(@text, 'empty')");
 		command.Parameters.Add("Topic", DataType.String, 8, "default").Alias = "@text";
 
 		var options = new DataExecuteOptions { Strict = true };
@@ -30,14 +30,14 @@ public sealed class ExecutionStatementTest(DatabaseFixture database)
 		}
 		finally
 		{
-			Mapping.Commands.Remove(command.QualifiedName);
+			database.Accessor.Mapping.Commands.Remove(command.QualifiedName);
 		}
 	}
 
 	[Fact]
 	public async Task RejectInvalidInputsAndKeepCompatibleModeAsync()
 	{
-		var command = Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT @Topic");
+		var command = database.Accessor.Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT @Topic");
 		command.Parameters.Add("@Topic", DataType.String, 6);
 
 		var options = new DataExecuteOptions { Strict = true };
@@ -57,7 +57,7 @@ public sealed class ExecutionStatementTest(DatabaseFixture database)
 		}
 		finally
 		{
-			Mapping.Commands.Remove(command.QualifiedName);
+			database.Accessor.Mapping.Commands.Remove(command.QualifiedName);
 		}
 
 		Task<object> ExecuteAsync(params Parameter[] parameters) =>
@@ -69,7 +69,7 @@ public sealed class ExecutionStatementTest(DatabaseFixture database)
 	[InlineData(true)]
 	public async Task ExecutionEnumeratesInputsOnceAsync(bool strict)
 	{
-		var command = Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT @Topic");
+		var command = database.Accessor.Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT @Topic");
 		command.Parameters.Add("@Topic", DataType.String);
 
 		var builder = DataExecuteOptions.Parameter(nameof(IDataExecuteOptions.Strict), false);
@@ -85,7 +85,7 @@ public sealed class ExecutionStatementTest(DatabaseFixture database)
 		}
 		finally
 		{
-			Mapping.Commands.Remove(command.QualifiedName);
+			database.Accessor.Mapping.Commands.Remove(command.QualifiedName);
 		}
 
 		IEnumerable<Parameter> GetInputs()
@@ -103,7 +103,7 @@ public sealed class ExecutionStatementTest(DatabaseFixture database)
 	public async Task AnonymousAliasUsesSameParameterForInputAndOutputAsync(bool strict, bool preset)
 	{
 		var sql = preset ? "SELECT @Tenant * 100 + @p1" : "SELECT @p1";
-		var command = Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, sql);
+		var command = database.Accessor.Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, sql);
 		command.Parameters.Add("Amount", DataType.Int32, ParameterDirection.InputOutput).Alias = "?";
 		var input = new Parameter("AMOUNT", 17, ParameterDirection.InputOutput);
 		var cancellation = TestContext.Current.CancellationToken;
@@ -131,13 +131,13 @@ public sealed class ExecutionStatementTest(DatabaseFixture database)
 			Assert.Equal(preset ? 4286L : 86L, context.Result);
 			Assert.Equal(86, input.Value);
 		}
-		finally { Mapping.Commands.Remove(command.QualifiedName); }
+		finally { database.Accessor.Mapping.Commands.Remove(command.QualifiedName); }
 	}
 
 	[Fact]
 	public async Task UndeclaredInputCannotOverrideBuilderParameterAsync()
 	{
-		var command = Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT @Tenant * 100 + @Amount");
+		var command = database.Accessor.Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT @Tenant * 100 + @Amount");
 		command.Parameters.Add("@Amount", DataType.Int32);
 		var cancellation = TestContext.Current.CancellationToken;
 
@@ -150,7 +150,7 @@ public sealed class ExecutionStatementTest(DatabaseFixture database)
 			await new DataExecuteExecutor().ExecuteAsync(context, Assert.IsType<ExecutionStatement>(statements.Current), cancellation);
 			Assert.Equal(4217L, context.Result);
 		}
-		finally { Mapping.Commands.Remove(command.QualifiedName); }
+		finally { database.Accessor.Mapping.Commands.Remove(command.QualifiedName); }
 	}
 
 	[Theory]
@@ -158,7 +158,7 @@ public sealed class ExecutionStatementTest(DatabaseFixture database)
 	[InlineData(true)]
 	public async Task ExplicitPrefixesDisambiguateAnonymousParameterAsync(bool strict)
 	{
-		var command = Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT @p1 * 100 + :p1");
+		var command = database.Accessor.Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT @p1 * 100 + :p1");
 		var first = command.Parameters.Add("Amount", DataType.Int32);
 		first.Alias = "?";
 		command.Parameters.Add("Other", DataType.Int32).Alias = ":p1";
@@ -169,7 +169,7 @@ public sealed class ExecutionStatementTest(DatabaseFixture database)
 			first.Alias = "@p1";
 			Assert.Equal(1742L, await ExecuteAsync());
 		}
-		finally { Mapping.Commands.Remove(command.QualifiedName); }
+		finally { database.Accessor.Mapping.Commands.Remove(command.QualifiedName); }
 
 		Task<object> ExecuteAsync() => database.Accessor.ExecuteScalarAsync(command.QualifiedName,
 			[new("Amount", 17), new("Other", 42)], new DataExecuteOptions { Strict = strict }, TestContext.Current.CancellationToken).AsTask();
@@ -180,7 +180,7 @@ public sealed class ExecutionStatementTest(DatabaseFixture database)
 	[InlineData(true)]
 	public async Task RejectPhysicalAliasesDifferingOnlyByCaseAsync(bool strict)
 	{
-		var command = Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT @A * 100 + @a");
+		var command = database.Accessor.Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT @A * 100 + @a");
 		command.Parameters.Add("First", DataType.Int32).Alias = "@A";
 		command.Parameters.Add("Second", DataType.Int32).Alias = "@a";
 
@@ -189,7 +189,7 @@ public sealed class ExecutionStatementTest(DatabaseFixture database)
 			await Assert.ThrowsAsync<ArgumentException>(() => database.Accessor.ExecuteScalarAsync(command.QualifiedName,
 				[new("First", 17), new("Second", 42)], new DataExecuteOptions { Strict = strict }, TestContext.Current.CancellationToken).AsTask());
 		}
-		finally { Mapping.Commands.Remove(command.QualifiedName); }
+		finally { database.Accessor.Mapping.Commands.Remove(command.QualifiedName); }
 	}
 
 	[Theory]
@@ -198,7 +198,7 @@ public sealed class ExecutionStatementTest(DatabaseFixture database)
 	[InlineData(DateTimeKind.Utc)]
 	public async Task PreserveDeclaredTypesAndDirectionsAsync(DateTimeKind kind)
 	{
-		var command = Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT 1");
+		var command = database.Accessor.Mapping.Commands.Add($"Bind{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT 1");
 		command.Parameters.Add("Date", DataType.Date);
 		command.Parameters.Add("Clock", DataType.Time);
 		command.Parameters.Add("Stamp", DataType.DateTime);
@@ -254,7 +254,7 @@ public sealed class ExecutionStatementTest(DatabaseFixture database)
 		}
 		finally
 		{
-			Mapping.Commands.Remove(command.QualifiedName);
+			database.Accessor.Mapping.Commands.Remove(command.QualifiedName);
 		}
 
 		async Task<ParameterExpressionCollection> BindAsync()

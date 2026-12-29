@@ -25,27 +25,34 @@ namespace Zongsoft.Data;
 [Service<
 	IServiceProvider<IDataAccess>,
 	IServiceProvider<DataAccessBase>,
-	IServiceProvider<DataAccess>>(Members = nameof(Instance))]
+	IServiceProvider<DataAccess>>]
 public class DataAccessProvider : DataAccessProviderBase<DataAccess>
 {
 	#region 单例字段
-	public static readonly DataAccessProvider Instance = new();
+	private static readonly DataAccessProvider _instance = new();
+	public static DataAccessProvider Instance => ApplicationContext.Current?.Services.Resolve<DataAccessProvider>() ?? _instance;
+	#endregion
+
+	#region 构造函数
+	public DataAccessProvider(IApplicationContext application = null, IServiceProvider<Mapping> mappings = null) : base(application, mappings) { }
 	#endregion
 
 	#region 公共方法
 	/// <summary>按指定名称或来源组取得共享访问器。找不到时返回假，不回退到默认连接。</summary>
 	/// <param name="name">连接或来源组名称。</param>
 	/// <param name="accessor">成功时返回由提供程序管理的访问器。</param>
+	/// <param name="mapping">显式指定的映射。</param>
 	/// <returns>指定名称存在则返回真，未找到则返回假。</returns>
-	public bool TryGetAccessor(string name, out DataAccess accessor) =>
-		this.TryGetAccessor(name, ApplicationContext.Current?.Configuration?.GetOption<ConnectionSettingsCollection>("/Data/ConnectionSettings"), out accessor);
+	public bool TryGetAccessor(string name, out DataAccess accessor, Mapping mapping = null) =>
+		this.TryGetAccessor(name, this.GetConnectionSettings(), out accessor, mapping);
 
 	/// <summary>从指定的连接设置集中严格选择名称或来源组。</summary>
 	/// <param name="name">连接或来源组名称。</param>
 	/// <param name="connections">用于查找的连接设置集。</param>
 	/// <param name="accessor">成功时返回由提供程序管理的访问器。</param>
+	/// <param name="mapping">显式指定的映射。</param>
 	/// <returns>指定名称存在则返回真，未找到则返回假。</returns>
-	public bool TryGetAccessor(string name, ConnectionSettingsCollection connections, out DataAccess accessor)
+	public bool TryGetAccessor(string name, ConnectionSettingsCollection connections, out DataAccess accessor, Mapping mapping = null)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(name);
 		accessor = null;
@@ -53,15 +60,15 @@ public class DataAccessProvider : DataAccessProviderBase<DataAccess>
 		if(connections == null || connections.Count == 0)
 			return false;
 
-		var settings = connections.Where(setting => Common.DataSourceProvider.Matches(setting.Name, name)).ToArray();
+		name = name.Trim();
+		var settings = GetSettings(connections, name);
 		if(settings.Length == 0)
 			return false;
 
 		Validate(settings);
 
-		var canonical = connections.TryGetValue(name, out var primary) ? primary.Name : settings[0].Name[..name.Length];
-		var result = this.GetAccessor(canonical, new DataAccessOptions(settings));
-		var sources = result.Provider.Multiplexer.Provider.GetSources(canonical);
+		var result = this.GetAccessor(name, new DataAccessOptions(settings, mapping: mapping));
+		var sources = result.Provider.Multiplexer.Provider.GetSources(name);
 
 		//使用已缓存的访问器时也校验实际来源，避免同名但配置不同的实例被借用。
 		using var iterator = sources.GetEnumerator();
@@ -89,13 +96,16 @@ public class DataAccessProvider : DataAccessProviderBase<DataAccess>
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(name);
 
+		name = name.Trim();
+		var mapping = options?.Mapping;
 		var settings = options?.Settings?.ToArray();
+
 		if(settings is null or { Length: 0 })
 			throw new ArgumentException(null, nameof(options));
 
 		Validate(settings);
 
-		return this.CreateAccessor(name, new DataAccessOptions(settings, options.Filters));
+		return this.CreateAccessor(name, new DataAccessOptions(settings, options.Filters, mapping ?? this.GetMapping(name)));
 	}
 	#endregion
 
@@ -108,16 +118,20 @@ public class DataAccessProvider : DataAccessProviderBase<DataAccess>
 	{
 		var result = new DataAccess(name, options);
 
-		if(ApplicationContext.Current == null)
-			return result;
+		var services = this.GetServices(name);
+		if(services != null)
+			ServiceInjector.Inject(services, result);
 
-		var services = ApplicationContext.Current.Services;
-
-		if(!string.IsNullOrEmpty(name) && ApplicationContext.Current.Modules.TryGetValue(name, out var module))
-			services = module.Services;
-
-		ServiceInjector.Inject(services, result);
 		return result;
+	}
+	#endregion
+
+	#region 内部方法
+	internal static string GetDefaultName() => GetGroupName(Instance.GetConnectionSettings()?.Default);
+	internal static IConnectionSettings[] GetSources(ConnectionSettingsCollection connections, string name)
+	{
+		var settings = GetSettings(connections, name);
+		return settings.Length > 0 ? settings : GetSettings(connections, GetGroupName(connections.Default));
 	}
 	#endregion
 

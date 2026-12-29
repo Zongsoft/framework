@@ -54,16 +54,16 @@ public class DeleteStatement : MutateStatement
 		public async ValueTask OnExecutingAsync(IDataAccessContext context, IReadOnlyList<IStatementBase> statements, CancellationToken cancellation = default)
 		{
 			//每次操作读取当前映射，避免保留过期的导航行为配置。
-			var restrictions = Mapping.Entities.SelectMany(entity => entity.Properties)
+			var restrictions = context.DataAccess.Mapping.Entities.SelectMany(entity => entity.Properties)
 				.OfType<IDataEntityComplexProperty>()
 				.Where(property => (property.Behaviors & DataEntityComplexPropertyBehaviors.Restricts) != 0)
-				.ToLookup(property => property.Foreign.QualifiedName, StringComparer.OrdinalIgnoreCase);
+				.ToLookup(property => property.Foreign, ReferenceEqualityComparer.Instance);
 
 			foreach(var deletion in statements.OfType<DeleteStatement>())
 			{
 				foreach(var target in deletion.Tables)
 				{
-					foreach(var property in restrictions[target.Entity.QualifiedName])
+					foreach(var property in restrictions[target.Entity])
 					{
 						cancellation.ThrowIfCancellationRequested();
 						await CheckAsync(context, deletion, target, property, cancellation).ConfigureAwait(false);
@@ -107,16 +107,12 @@ public class DeleteStatement : MutateStatement
 
 			foreach(var link in property.Links)
 			{
-				string path = null;
 				ISource source = reference;
 
 				foreach(var anchor in link.GetAnchors())
 				{
 					if(anchor is IDataEntityComplexProperty navigation)
-					{
-						path = path == null ? navigation.Name : $"{path}.{navigation.Name}";
-						source = references.Join(aliaser, source, navigation, path);
-					}
+						source = references.Join(aliaser, source, navigation);
 					else
 						where.Add(Expression.Equal(source.CreateField(anchor), target.CreateField(link.ForeignKey)));
 				}

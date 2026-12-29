@@ -68,22 +68,6 @@ public class SQLiteExpressionVisitor : ExpressionVisitorBase
 				throw new DataException(string.Format(Properties.Resources.ExpressionVisitor_StatementUnsupported_Message, statement));
 		}
 	}
-
-	protected override void VisitFunction(ExpressionVisitorContext context, MethodExpression expression)
-	{
-		if(expression is CastFunctionExpression casting)
-		{
-			context.Write("CONVERT(");
-			this.OnVisit(context, casting.Value);
-			context.Write(",");
-			context.Write(this.Dialect.GetDataType(casting.Type, casting.Length, casting.Precision, casting.Scale));
-			context.Write(")");
-
-			return;
-		}
-
-		base.VisitFunction(context, expression);
-	}
 	#endregion
 
 	#region 嵌套子类
@@ -103,7 +87,8 @@ public class SQLiteExpressionVisitor : ExpressionVisitorBase
 
 		#region 公共方法
 		public string GetAlias(string alias) => $"'{alias}'";
-		public string GetSymbol(Operator @operator) => null;
+		public string GetSymbol(Operator @operator) => @operator == Operator.Xor ?
+			throw new NotSupportedException(string.Format(Properties.Resources.ExpressionVisitor_OperatorUnsupported_Message, @operator)) : null;
 		public string GetIdentifier(string name) => $"\"{name}\"";
 		public string GetIdentifier(IIdentifier identifier) => this.GetIdentifier(identifier.Name);
 		public string GetIdentifier(ReturningKind kind) => null;
@@ -177,10 +162,6 @@ public class SQLiteExpressionVisitor : ExpressionVisitorBase
 			DataAggregateFunction.Average => "AVG",
 			DataAggregateFunction.Maximum => "MAX",
 			DataAggregateFunction.Minimum => "MIN",
-			DataAggregateFunction.Deviation => "STDEV",
-			DataAggregateFunction.DeviationPopulation => "STDEV_POP",
-			DataAggregateFunction.Variance => "VARIANCE",
-			DataAggregateFunction.VariancePopulation => "VAR_POP",
 			_ => throw new NotSupportedException(string.Format(Properties.Resources.ExpressionVisitor_AggregateInvalid_Message, function)),
 		};
 

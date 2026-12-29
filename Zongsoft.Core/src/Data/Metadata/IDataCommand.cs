@@ -21,6 +21,9 @@ namespace Zongsoft.Data.Metadata;
 /// <summary>表示数据命令的元数据类。</summary>
 public interface IDataCommand
 {
+	/// <summary>获取登记此定义的映射，未登记时为空。</summary>
+	Mapping Mapping { get; }
+
 	/// <summary>获取所属命名空间。</summary>
 	string Namespace { get; }
 

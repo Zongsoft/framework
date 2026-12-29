@@ -56,6 +56,8 @@ public interface IDataAccess : IAsyncDisposable
 	#region 属性声明
 	/// <summary>获取数据访问的应用（子系统/业务模块）名。</summary>
 	string Name { get; }
+	/// <summary>获取当前数据访问所使用的数据映射。</summary>
+	Mapping Mapping { get; }
 	/// <summary>获取数据模式解析器。</summary>
 	ISchemaParser Schema { get; }
 	/// <summary>获取或设置数据序号程序。</summary>

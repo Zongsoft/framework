@@ -77,8 +77,9 @@ public class ExceptionFilter : IExceptionFilter
 					context.ModelState.AddModelError(constraintException.Name, constraintException.Message);
 
 				var problem = GetProblem(context, StatusCodes.Status409Conflict);
-				var principal = Translate(constraintException.Principal);
-				var foreigner = Translate(constraintException.Foreigner);
+				var mapping = constraintException.Data[typeof(Mapping)] as Mapping;
+				var principal = Translate(mapping, constraintException.Principal);
+				var foreigner = Translate(mapping, constraintException.Foreigner);
 
 				if(constraintException.Principal != null)
 				{
@@ -87,7 +88,8 @@ public class ExceptionFilter : IExceptionFilter
 					else
 						problem.Extensions.Add(nameof(constraintException.Principal), principal);
 
-					problem.Title = problem.Detail = string.Format(Properties.Resources.ConstraintException_Unique_Message, principal.GetTitle(), principal.GetFields(), constraintException.Value);
+					if(!principal.IsEmpty)
+						problem.Title = problem.Detail = string.Format(Properties.Resources.ConstraintException_Unique_Message, principal.GetTitle(), principal.GetFields(), constraintException.Value);
 				}
 
 				if(constraintException.Foreigner != null)
@@ -97,7 +99,8 @@ public class ExceptionFilter : IExceptionFilter
 					else
 						problem.Extensions.Add(nameof(constraintException.Foreigner), foreigner);
 
-					problem.Title = problem.Detail = string.Format(Properties.Resources.ConstraintException_Dependency_Message, principal.GetTitle(), principal.GetFields(), foreigner.GetTitle(), foreigner.GetFields(), constraintException.Value);
+					if(!principal.IsEmpty && !foreigner.IsEmpty)
+						problem.Title = problem.Detail = string.Format(Properties.Resources.ConstraintException_Dependency_Message, principal.GetTitle(), principal.GetFields(), foreigner.GetTitle(), foreigner.GetFields(), constraintException.Value);
 				}
 
 				context.Result = new ObjectResult(problem);
@@ -155,17 +158,21 @@ public class ExceptionFilter : IExceptionFilter
 		return result;
 	}
 
-	private static ConstraintDescriptor Translate(DataConstraintException.Actor actor)
+	private static ConstraintDescriptor Translate(Mapping mapping, DataConstraintException.Actor actor)
 	{
-		if(actor == null || string.IsNullOrEmpty(actor.Name))
+		if(mapping == null || actor == null || string.IsNullOrEmpty(actor.Name))
 			return default;
 
 		var entity = Find(actor.Name);
+		if(entity == null)
+			return default;
+
 		var fields = new List<ConstraintDescriptor.Field>(actor.Fields.Length);
 
 		for(int i = 0; i < actor.Fields.Length; i++)
 		{
-			if(entity.Properties.TryGetValue(actor.Fields[i], out var property))
+			if(entity.Properties.TryGetValue(actor.Fields[i], out var property) ||
+				(property = entity.Properties.OfType<IDataEntitySimplexProperty>().FirstOrDefault(item => string.Equals(item.Alias, actor.Fields[i], StringComparison.OrdinalIgnoreCase))) != null)
 				fields.Add(new ConstraintDescriptor.Field(property.Name, property.GetLabel()));
 		}
 
@@ -174,12 +181,12 @@ public class ExceptionFilter : IExceptionFilter
 
 		return default;
 
-		static IDataEntity Find(string name)
+		IDataEntity Find(string name)
 		{
-			if(Mapping.Entities.TryGetValue(name, out var found))
+			if(mapping.Entities.TryGetValue(name, out var found))
 				return found;
 
-			foreach(var entity in Mapping.Entities)
+			foreach(var entity in mapping.Entities)
 			{
 				if(string.Equals(name, entity.Alias, StringComparison.OrdinalIgnoreCase))
 					return entity;

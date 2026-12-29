@@ -20,7 +20,7 @@ public sealed class ExecutionParameterTest : IAsyncDisposable
 	{
 		_command.Parameters.Add("Value", DataType.Int32);
 		((DataProvider)_access.Provider).Multiplexer = new Multiplexer(new DataConnectorTest.DataSourceMocker(_driver));
-		Mapping.Commands.Add(_command);
+		Mapping.Default.Commands.Add(_command);
 	}
 
 	public async ValueTask DisposeAsync()
@@ -31,7 +31,7 @@ public sealed class ExecutionParameterTest : IAsyncDisposable
 		}
 		finally
 		{
-			Mapping.Commands.Remove(_command.QualifiedName);
+			Mapping.Default.Commands.Remove(_command.QualifiedName);
 		}
 	}
 

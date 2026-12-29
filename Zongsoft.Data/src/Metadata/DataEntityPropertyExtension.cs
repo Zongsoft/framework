@@ -61,6 +61,16 @@ public static class DataEntityPropertyExtension
 		}
 	}
 
+	internal static IEnumerable<IDataEntityComplexProperty> GetAssociations(this IDataEntityComplexProperty property)
+	{
+		//先校验完整跳跃链，防止调用方只枚举部分属性时遗漏循环。
+		if(property.ForeignProperty is IDataEntityComplexProperty)
+			_ = property.GetTarget();
+
+		for(var current = property; current != null; current = current.ForeignProperty as IDataEntityComplexProperty)
+			yield return current;
+	}
+
 	/// <summary>获取指定导航属性是否有约束定义。</summary>
 	/// <param name="property">指定的导航属性。</param>
 	/// <returns>如果指定的导航属性定义了约束则返回真(True)，否则返回假(False)。</returns>

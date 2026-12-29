@@ -30,10 +30,10 @@ public class DataSequencerTest : IDisposable
 		_scoped = _entity.Properties.Simplex("Id", DataType.Int64, false);
 		_local.Sequence = DataEntityPropertySequence.Create(_local, new DataPropertySequence("#", 101, 7));
 		_scoped.Sequence = DataEntityPropertySequence.Create(_scoped, new DataPropertySequence("#", 101, 7, "Tenant", "Region"));
-		Mapping.Entities.Add(_entity);
+		Mapping.Default.Entities.Add(_entity);
 	}
 
-	public void Dispose() => Mapping.Entities.Remove(_entity.QualifiedName);
+	public void Dispose() => Mapping.Default.Entities.Remove(_entity.QualifiedName);
 
 	[Theory]
 	[InlineData(false, false)]
@@ -192,7 +192,7 @@ public class DataSequencerTest : IDisposable
 		var provider = new RecordingSequence();
 		using var cancellation = new CancellationTokenSource();
 		await using var accessor = CreateAccessor(provider);
-		var schema = Assert.IsType<Schema>(SchemaParser.Instance.Parse(_entity.QualifiedName, "Id", data.GetType()));
+		var schema = Assert.IsType<Schema>(new SchemaParser(Mapping.Default).Parse(_entity.QualifiedName, "Id", data.GetType()));
 		using var context = new InsertContext(accessor, _entity.QualifiedName, data, schema);
 		await using var command = new OutputCommand();
 
@@ -225,7 +225,7 @@ public class DataSequencerTest : IDisposable
 		var provider = new RecordingSequence();
 		using var cancellation = new CancellationTokenSource();
 		await using var accessor = CreateAccessor(provider);
-		var schema = Assert.IsType<Schema>(SchemaParser.Instance.Parse(_entity.QualifiedName, "Id", typeof(SequenceItem)));
+		var schema = Assert.IsType<Schema>(new SchemaParser(Mapping.Default).Parse(_entity.QualifiedName, "Id", typeof(SequenceItem)));
 		var validator = new SequenceValidator(async (validationContext, property, token) =>
 		{
 			Assert.Same(data, validationContext.Data);

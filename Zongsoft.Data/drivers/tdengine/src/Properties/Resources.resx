@@ -133,6 +133,9 @@
 	<data name="ExpressionVisitor.DataTypeUnsupported.Message" xml:space="preserve">
 		<value>Unsupported &apos;{0}&apos; data type.</value>
 	</data>
+	<data name="ExpressionVisitor.OperatorUnsupported.Message" xml:space="preserve">
+		<value>The TDengine driver does not support the &apos;{0}&apos; operator on scalar values.</value>
+	</data>
 	<data name="ExpressionVisitor.AggregateInvalid.Message" xml:space="preserve">
 		<value>Invalid &apos;{0}&apos; aggregate method.</value>
 	</data>

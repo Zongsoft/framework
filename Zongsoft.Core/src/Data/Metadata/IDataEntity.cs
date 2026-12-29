@@ -22,6 +22,9 @@ namespace Zongsoft.Data.Metadata;
 public interface IDataEntity
 {
 	#region 属性声明
+	/// <summary>获取登记此定义的映射，未登记时为空。</summary>
+	Mapping Mapping { get; }
+
 	/// <summary>获取所属命名空间。</summary>
 	string Namespace { get; }
 

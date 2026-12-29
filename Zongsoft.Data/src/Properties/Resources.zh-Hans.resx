@@ -150,6 +150,12 @@
   <data name="MetadataFile.InvalidMultiplicity.Message" xml:space="preserve">
     <value>多重性特性的值“{0}”无效。</value>
   </data>
+  <data name="Paging.MissingResult.Message" xml:space="preserve">
+    <value>查询返回总数后未返回请求的分页结果集。</value>
+  </data>
+  <data name="Aggregate.InvalidAssociation.Message" xml:space="preserve">
+    <value>统计“{0}”的关联行数需要具有有效关联键的直接导航属性。</value>
+  </data>
   <data name="Aggregate.InvalidNavigationDepth.Message" xml:space="preserve">
     <value>聚合成员“{0}”的导航层级过深。</value>
   </data>
@@ -221,6 +227,9 @@
   </data>
   <data name="InsertStatement.ImmutableProperty.Message" xml:space="preserve">
     <value>“{0}”是不可变的复合（导航）属性，不支持新增操作。</value>
+  </data>
+  <data name="UpdateStatement.IndirectNavigationUnsupported.Message" xml:space="preserve">
+    <value>当前更新操作不支持跳跃关联属性“{0}”。</value>
   </data>
   <data name="UpdateStatement.ImmutableProperty.Message" xml:space="preserve">
     <value>“{0}”是不可变的复合（导航）属性，不支持更新操作。</value>
@@ -377,6 +386,9 @@
   </data>
   <data name="TableIdentifier.FieldRequiresSimplex.Message" xml:space="preserve">
     <value>指定属性“{0}”不是单值属性，无法为其创建字段标识符。</value>
+  </data>
+  <data name="JoinClause.CircularAnchor.Message" xml:space="preserve">
+    <value>导航属性“{0}”的关联锚点存在循环依赖。</value>
   </data>
   <data name="JoinClause.SourceTableNotFound.Message" xml:space="preserve">
     <value>指定源“{0}”没有对应的数据表，无法基于它创建继承表关联。</value>

@@ -53,7 +53,7 @@ public class DataEntityLoader : Mapping.Loader
 					entities.Add(entity);
 			}
 
-			yield return new(assembly.GetName().Name, entities, []);
+			yield return new(null, assembly.GetName().Name, entities);
 		}
 	}
 	#endregion

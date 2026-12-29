@@ -16,8 +16,8 @@ public sealed class DataContextDictionaryTest : IDisposable
 	private readonly string _name = $"AsyncDictionary_{Guid.NewGuid():N}";
 	private readonly IDataAccess _accessor = DispatchProxy.Create<IDataAccess, DataValidationTest.UnusedAccessor>();
 
-	public DataContextDictionaryTest() => Mapping.Entities.Add(new DataEntity(null, _name));
-	public void Dispose() => Mapping.Entities.Remove(_name);
+	public DataContextDictionaryTest() => Mapping.Default.Entities.Add(new DataEntity(null, _name));
+	public void Dispose() => Mapping.Default.Entities.Remove(_name);
 
 	[Theory]
 	[InlineData(false, false)]

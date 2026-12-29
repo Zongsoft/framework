@@ -309,7 +309,7 @@ public class DataExecutorUtilityTest
 		var events = new List<string>();
 		var driver = new Driver();
 		var entity = new DataEntity(null, $"Features{Guid.NewGuid():N}");
-		Mapping.Entities.Add(entity);
+		Mapping.Default.Entities.Add(entity);
 		await using var access = new DataAccess("Features");
 		access.Provider.Multiplexer = new Multiplexer(new DataConnectorTest.DataSourceMocker(driver));
 		access.Provider.Executor = new Executor((_, _, _) => { events.Add("execute"); return ValueTask.CompletedTask; });
@@ -323,7 +323,7 @@ public class DataExecutorUtilityTest
 			Assert.Equal(2, events.Count(item => item == "execute"));
 			Assert.Empty(driver.Commands);
 		}
-		finally { Mapping.Entities.Remove(entity.Name); }
+		finally { Mapping.Default.Entities.Remove(entity.Name); }
 
 		async IAsyncEnumerable<IStatementBase> Build([EnumeratorCancellation] CancellationToken cancellation)
 		{
@@ -368,7 +368,7 @@ public class DataExecutorUtilityTest
 			return ValueTask.CompletedTask;
 		};
 
-		Mapping.Commands.Add(command);
+		Mapping.Default.Commands.Add(command);
 
 		try
 		{
@@ -385,7 +385,7 @@ public class DataExecutorUtilityTest
 			else
 				Assert.Same(cause, failure);
 		}
-		finally { Mapping.Commands.Remove(command.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(command.QualifiedName); }
 
 		async IAsyncEnumerable<IStatementBase> Build([EnumeratorCancellation] CancellationToken cancellation)
 		{
@@ -430,7 +430,7 @@ public class DataExecutorUtilityTest
 		};
 		await using var access = new DataAccess("Preparation");
 		access.Provider.Multiplexer = new Multiplexer(new DataConnectorTest.DataSourceMocker(driver));
-		Mapping.Commands.Add(command);
+		Mapping.Default.Commands.Add(command);
 
 		try
 		{
@@ -451,7 +451,7 @@ public class DataExecutorUtilityTest
 			else
 				Assert.Same(failCleanup ? cleanup : cause, failure);
 		}
-		finally { Mapping.Commands.Remove(command.QualifiedName); }
+		finally { Mapping.Default.Commands.Remove(command.QualifiedName); }
 
 		async IAsyncEnumerable<IStatementBase> Build([EnumeratorCancellation] CancellationToken cancellation)
 		{

@@ -65,7 +65,7 @@ public class DataAssociationLink
 			if(entity.Properties.TryGetValue(parts[i], out property) && property.IsComplex)
 			{
 				result[i] = property;
-				entity = ((IDataEntityComplexProperty)property).Foreign;
+				entity = ((IDataEntityComplexProperty)property).GetTarget();
 			}
 			else
 				throw new DataException(string.Format(Properties.Resources.DataAssociation_InvalidAnchor_Message, _anchor, _owner));

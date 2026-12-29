@@ -25,9 +25,9 @@ public sealed class StatementBinderTest : IDisposable
 	{
 		_entity = new DataEntity(null, $"TDengineBinder_{Guid.NewGuid():N}");
 		_entity.Properties.Simplex(nameof(Row.Value), DataType.Int32, false);
-		Mapping.Entities.Add(_entity);
+		Mapping.Default.Entities.Add(_entity);
 	}
-	public void Dispose() => Mapping.Entities.Remove(_entity.Name);
+	public void Dispose() => Mapping.Default.Entities.Remove(_entity.Name);
 
 	[Fact]
 	public async Task BindAsync_DeleteRemovesInlinedParameters()
@@ -58,7 +58,7 @@ public sealed class StatementBinderTest : IDisposable
 		using var cancellation = new CancellationTokenSource();
 		await using var accessor = new DataAccess("TDengineBinder");
 		var row = new Row { Value = 17 };
-		var schema = Assert.IsType<Schema>(SchemaParser.Instance.Parse(_entity.Name, nameof(Row.Value), typeof(Row)));
+		var schema = Assert.IsType<Schema>(new SchemaParser(Mapping.Default).Parse(_entity.Name, nameof(Row.Value), typeof(Row)));
 		var member = Assert.Single(schema.Members);
 		using var context = new InsertContext(accessor, _entity.Name, row, schema);
 		await using var command = new LocalCommand();

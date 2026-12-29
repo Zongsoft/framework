@@ -525,7 +525,7 @@ public sealed class DataServiceEventFilterTest
 			if(key)
 				entity.SetKey(nameof(Record.TenantId), nameof(Record.Id));
 
-			Mapping.Entities.Add(entity);
+			Mapping.Default.Entities.Add(entity);
 		}
 		public IDataAccessContextBase Create(DataAccessMethod method, object data = null, bool multiple = false, ICondition criteria = null, IDataMutateOptions options = null)
 		{
@@ -547,7 +547,7 @@ public sealed class DataServiceEventFilterTest
 			foreach(var operation in _operations)
 				operation.Dispose();
 
-			Mapping.Entities.Remove(_name);
+			Mapping.Default.Entities.Remove(_name);
 			await _accessor.DisposeAsync();
 		}
 	}

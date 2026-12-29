@@ -26,7 +26,10 @@
 	<ItemGroup>
 		<PackageReference Include="Microsoft.Data.Sqlite" VersionOverride="10.0.12" />
 		<PackageReference Include="Microsoft.Extensions.Caching.Memory" />
+		<PackageReference Include="Microsoft.Extensions.Configuration" />
 		<PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" />
+		<PackageReference Include="Microsoft.Extensions.Configuration.FileExtensions" />
+		<PackageReference Include="Microsoft.Extensions.DependencyInjection" />
 		<PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
 	</ItemGroup>
 
@@ -45,7 +48,9 @@
 		<Compile Include="..\..\..\test\DataSessionTestExtensions.cs" Link="DataSessionTestExtensions.cs" />
 		<Compile Include="..\..\..\test\DeleteRestrictionTestBase.cs" Link="DeleteRestrictionTestBase.cs" />
 		<Compile Include="..\..\..\test\TemporalTestBase.cs" Link="TemporalTestBase.cs" />
+		<Compile Include="..\..\..\test\ExpressionVisitorTestBase.cs" Link="ExpressionVisitorTestBase.cs" />
 		<Compile Include="..\..\..\test\DriverFeatureTestBase.cs" Link="DriverFeatureTestBase.cs" />
+		<Compile Include="..\..\..\test\NavigationAggregateTest.cs" Link="NavigationAggregateTest.cs" />
 		<Compile Include="..\..\..\test\ReturningMutationTestBase.cs" Link="ReturningMutationTestBase.cs" />
 		<Compile Include="..\..\..\test\SequenceMocker.cs" Link="SequenceMocker.cs" />
 		<Compile Include="..\..\..\test\Models\AddressConditionConverter.cs" Link="Models\AddressConditionConverter.cs" />

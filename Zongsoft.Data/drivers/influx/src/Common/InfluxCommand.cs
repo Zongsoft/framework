@@ -79,7 +79,12 @@ public class InfluxCommand : DbCommand
 
 	public override object ExecuteScalar() => throw new NotSupportedException();
 	public override int ExecuteNonQuery() => throw new NotSupportedException();
-	public override Task<object> ExecuteScalarAsync(CancellationToken cancellation) => throw new NotSupportedException();
+
+	public override async Task<object> ExecuteScalarAsync(CancellationToken cancellation)
+	{
+		await using var reader = await this.ExecuteDbDataReaderAsync(CommandBehavior.SingleResult | CommandBehavior.SingleRow, cancellation).ConfigureAwait(false);
+		return await reader.ReadAsync(cancellation).ConfigureAwait(false) ? reader.GetValue(0) : null;
+	}
 
 	/// <summary>异步写入插入语句中的数据点。</summary>
 	/// <param name="cancellation">用于取消写入操作的令牌。</param>

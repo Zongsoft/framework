@@ -123,7 +123,7 @@ public class ServiceController<TModel, TService> : ServiceControllerBase<TModel,
 
 		if(await this.OnCreateAsync(model, null, cancellation) > 0)
 		{
-			var keys = Mapping.Entities.TryGetValue(this.DataService.Name, out var entity) ? entity.Key : null;
+			var keys = this.DataService.GetEntity()?.Key;
 
 			if(keys == null || keys.Length == 0)
 				return this.CreatedAtAction("Get", this.RouteData.Values, model);

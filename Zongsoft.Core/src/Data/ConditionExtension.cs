@@ -22,6 +22,14 @@ namespace Zongsoft.Data;
 /// <summary>提供条件操作的扩展方法。</summary>
 public static class ConditionExtension
 {
+	#region 格式化
+	/// <summary>使用 X 格式生成可解析的条件表达式。</summary>
+	/// <param name="condition">待格式化的条件。</param>
+	/// <param name="format">格式说明符。</param>
+	/// <returns>格式化后的文本。</returns>
+	public static string ToString(this ICondition condition, string format) => Condition.Formatter.Format(condition, format);
+	#endregion
+
 	#region 取值方法
 	/// <summary>尝试从独立条件或 AND 链中取得指定字段的确定等值。</summary>
 	/// <param name="criteria">待查找的条件。</param>

@@ -13,7 +13,7 @@ internal static class ImportFailure
 	{
 		var entity = new DataEntity(null, $"Import{Guid.NewGuid():N}") { Alias = "Log" };
 		entity.Properties.Simplex(nameof(Row.UserId), type, false);
-		Mapping.Entities.Add(entity);
+		accessor.Mapping.Entities.Add(entity);
 
 		try
 		{
@@ -31,7 +31,7 @@ internal static class ImportFailure
 			Assert.Equal(1, input.Disposals);
 			Assert.Equal(0, context.Count);
 		}
-		finally { Mapping.Entities.Remove(entity.QualifiedName); }
+		finally { accessor.Mapping.Entities.Remove(entity.QualifiedName); }
 	}
 
 	// 测试数据源在创建连接时抛出 NotSupportedException，借用失败时不得先消费输入。
@@ -39,7 +39,7 @@ internal static class ImportFailure
 	{
 		var entity = new DataEntity(null, $"Import{Guid.NewGuid():N}");
 		entity.Properties.Simplex(nameof(Row.UserId), DataType.Int32, false);
-		Mapping.Entities.Add(entity);
+		accessor.Mapping.Entities.Add(entity);
 
 		try
 		{
@@ -66,7 +66,7 @@ internal static class ImportFailure
 				yield break;
 			}
 		}
-		finally { Mapping.Entities.Remove(entity.QualifiedName); }
+		finally { accessor.Mapping.Entities.Remove(entity.QualifiedName); }
 	}
 
 	private sealed class Row(Exception failure)
