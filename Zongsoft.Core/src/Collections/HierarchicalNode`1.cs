@@ -28,7 +28,7 @@ public abstract class HierarchicalNode<TNode> : HierarchicalNode, IHierarchicalN
 	protected HierarchicalNode(string name) : base(name) { }
 	#endregion
 
-	#region 公共属性
+	#region 保护属性
 	[SerializationMember(Ignored = true)]
 	[System.Text.Json.Serialization.JsonIgnore]
 	protected abstract TNode Parent { get; }
@@ -40,6 +40,10 @@ public abstract class HierarchicalNode<TNode> : HierarchicalNode, IHierarchicalN
 	#endregion
 
 	#region 公共方法
+	public TNode Find(ReadOnlySpan<char> path) => this.FindNode(path);
+	#endregion
+
+	#region 保护方法
 	protected TNode FindRoot()
 	{
 		var current = (TNode)this;
@@ -63,10 +67,7 @@ public abstract class HierarchicalNode<TNode> : HierarchicalNode, IHierarchicalN
 
 		return current;
 	}
-	#endregion
 
-	#region 公共方法
-	public TNode Find(ReadOnlySpan<char> path) => this.FindNode(path);
 	protected TNode FindNode(ReadOnlySpan<char> path, Func<HierarchicalNodeToken, TNode> onStep = null)
 	{
 		//注意：一定要确保空字符串路径是返回自身
@@ -77,7 +78,7 @@ public abstract class HierarchicalNode<TNode> : HierarchicalNode, IHierarchicalN
 		this.OnFinding(path);
 
 		//当前节点默认为本节点
-		TNode current = (TNode)this;
+		var current = (TNode)this;
 
 		int last = 0;
 		int spaces = 0;
