@@ -137,5 +137,15 @@ public sealed class ClickHouseConnectionSettings : ConnectionSettingsBase<ClickH
 		get => this.GetValue<bool>();
 		set => this.SetValue(value);
 	}
+
+	/// <summary>获取或设置是否通过 HTTP 表单提交查询参数，避免长参数占用请求地址。</summary>
+	[Category("Other")]
+	[DefaultValue(true)]
+	[Alias(nameof(ClickHouseConnectionStringBuilder.UseFormDataParameters))]
+	public bool UseFormDataParameters
+	{
+		get => this.GetValue<bool>();
+		set => this.SetValue(value);
+	}
 	#endregion
 }

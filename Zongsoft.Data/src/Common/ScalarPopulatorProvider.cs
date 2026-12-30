@@ -40,9 +40,17 @@ public class ScalarPopulatorProvider : IDataPopulatorProvider
 
 	#region 公共方法
 	public bool CanPopulate(Type type) => Zongsoft.Common.TypeExtension.IsScalarType(type);
-	public IDataPopulator GetPopulator(IDataDriver driver, Type type, IDataRecord record, Metadata.IDataEntity entity = null) => Zongsoft.Common.TypeExtension.IsNullable(type, out var underlyingType) ?
-		this.GetPopulator(underlyingType, true) :
-		this.GetPopulator(type, false);
+	public IDataPopulator GetPopulator(IDataDriver driver, Type type, IDataRecord record, Metadata.IDataEntity entity = null)
+	{
+		if(driver?.Getter is IDataPopulatorProvider provider && provider.CanPopulate(type))
+			return provider.GetPopulator(driver, type, record, entity);
+
+		var nullable = Zongsoft.Common.TypeExtension.IsNullable(type, out var underlyingType);
+		if(nullable)
+			type = underlyingType;
+
+		return this.GetPopulator(type, nullable);
+	}
 	#endregion
 
 	#region 私有方法

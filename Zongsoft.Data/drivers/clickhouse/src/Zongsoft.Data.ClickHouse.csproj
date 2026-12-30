@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
 		<Version>3.4.0</Version>
-		<PackageReleaseNotes>请配套使用 Core 8.10.0 和 Data 8.5.0。按位运算使用 bitNot、bitAnd、bitOr 和 bitXor 函数。</PackageReleaseNotes>
+		<PackageReleaseNotes>请配套使用 Core 8.10.0 和 Data 8.5.0。使用 ClickHouse.Driver 1.7.0，支持按位运算、可空关联汇总、分页和统计查询。默认通过 HTTP 表单传递参数。</PackageReleaseNotes>
 		<Product>Zongsoft Data Driver for ClickHouse</Product>
 		<Description>This is a data driver for ClickHouse of the Zongsoft data engine.</Description>
 		<Copyright>Copyright(C) Zongsoft Studio 2010-2024. All rights reserved.</Copyright>
@@ -17,7 +17,7 @@
 	<ItemGroup>
 		<PackageReference Include="Microsoft.Extensions.Configuration" />
 		<PackageReference Include="Microsoft.Extensions.DependencyInjection" />
-		<PackageReference Include="ClickHouse.Driver" VersionOverride="1.4.0" />
+		<PackageReference Include="ClickHouse.Driver" VersionOverride="1.7.0" />
 	</ItemGroup>
 
 	<ItemGroup>

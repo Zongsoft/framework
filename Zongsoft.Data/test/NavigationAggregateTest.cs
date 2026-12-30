@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Data.Common;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 
@@ -14,9 +15,34 @@ internal static class NavigationAggregateTest
 	public static async Task VerifyAsync(IDataDriver driver, IConnectionSettings settings)
 	{
 		var cancellation = TestContext.Current.CancellationToken;
+		await using var connection = driver.CreateConnection(settings.Value);
+		await connection.OpenAsync(cancellation);
+		await using var command = connection.CreateCommand();
+		command.CommandText = """
+			CREATE TABLE Sales(TenantId INTEGER, Id INTEGER, StoreNo INTEGER, Amount INTEGER, Enabled INTEGER);
+			CREATE TABLE Stores(Id INTEGER, Code VARCHAR);
+			CREATE TABLE Lines(Tenant INTEGER, OwnerId INTEGER, Kind INTEGER, Price INTEGER);
+			""";
+		await command.ExecuteNonQueryAsync(cancellation);
+
+		DataEnvironment.Drivers.Add(driver);
+
+		try
+		{
+			await VerifyAsync(settings, command, string.Empty);
+		}
+		finally
+		{
+			DataEnvironment.Drivers.Remove(driver);
+		}
+	}
+
+	public static async Task VerifyAsync(IConnectionSettings settings, DbCommand command, string prefix)
+	{
+		var cancellation = TestContext.Current.CancellationToken;
 		var mapping = new Mapping();
 		var name = Model.Naming.Get<Sale>();
-		var sale = new DataEntity(null, name) { Alias = "Sales" };
+		var sale = new DataEntity(null, name) { Alias = prefix + "Sales" };
 		sale.Property("TenantId", DataType.Int32).Property("Id", DataType.Int32)
 			.Property("Amount", DataType.Int32).Property("Enabled", DataType.Int32);
 		var storeId = sale.Properties.Simplex("StoreId", DataType.Int32, true);
@@ -25,13 +51,13 @@ internal static class NavigationAggregateTest
 		sale.SetKey("TenantId", "Id");
 		mapping.Entities.Add(sale);
 
-		var lines = new DataEntity(null, "Lines");
+		var lines = new DataEntity(null, "Lines") { Alias = prefix + "Lines" };
 		lines.Properties.Simplex("TenantId", DataType.Int32, false).Alias = "Tenant";
 		lines.Properties.Simplex("SaleId", DataType.Int32, false).Alias = "OwnerId";
 		lines.Property("Kind", DataType.Int32).Property("Price", DataType.Int32);
 		mapping.Entities.Add(lines);
 
-		var stores = new DataEntity(null, "Stores");
+		var stores = new DataEntity(null, "Stores") { Alias = prefix + "Stores" };
 		stores.Property("Id", DataType.Int32, false).Property("Code", DataType.String, false);
 		mapping.Entities.Add(stores);
 		var storeLink = sale.Properties.Complex("Store", "Stores");
@@ -41,75 +67,67 @@ internal static class NavigationAggregateTest
 		AddNavigation("Details", 1);
 		AddNavigation("Refunds", 2);
 
-		await using var connection = driver.CreateConnection(settings.Value);
-		await connection.OpenAsync(cancellation);
-		await using var command = connection.CreateCommand();
-		command.CommandText = """
-			CREATE TABLE Sales(TenantId INTEGER, Id INTEGER, StoreNo INTEGER, Amount INTEGER, Enabled INTEGER);
-			CREATE TABLE Stores(Id INTEGER, Code VARCHAR);
-			INSERT INTO Stores VALUES (10,'Alpha'),(20,'Beta'),(30,'Gamma');
-			CREATE TABLE Lines(Tenant INTEGER, OwnerId INTEGER, Kind INTEGER, Price INTEGER);
-			INSERT INTO Sales VALUES (1,1,10,20,1),(1,2,10,30,1),(1,3,20,70,0),(1,4,30,80,1),(2,1,10,60,1);
-			INSERT INTO Lines VALUES (1,1,1,5),(1,1,1,NULL),(1,1,2,4),(1,1,2,3),(1,2,1,7),(1,3,1,9),(2,1,1,1);
-			INSERT INTO Sales VALUES (4,1,10,100,1),(4,2,10,200,1),(4,3,10,100,1),(4,4,NULL,50,1),(4,5,20,10,1),(4,6,30,20,1);
-			INSERT INTO Sales VALUES (5,1,88,10,1),(5,2,88,20,1),(5,3,99,10,1),(5,4,NULL,30,1),(5,5,NULL,30,1);
-			INSERT INTO Lines VALUES (4,1,1,10),(4,1,1,10),(4,1,1,10),(4,1,1,NULL),(4,2,1,10),(4,2,1,41),
+		var data = $"""
+			INSERT INTO {prefix}Stores VALUES (10,'Alpha'),(20,'Beta'),(30,'Gamma');
+			INSERT INTO {prefix}Sales VALUES (1,1,10,20,1),(1,2,10,30,1),(1,3,20,70,0),(1,4,30,80,1),(2,1,10,60,1);
+			INSERT INTO {prefix}Lines VALUES (1,1,1,5),(1,1,1,NULL),(1,1,2,4),(1,1,2,3),(1,2,1,7),(1,3,1,9),(2,1,1,1);
+			INSERT INTO {prefix}Sales VALUES (4,1,10,100,1),(4,2,10,200,1),(4,3,10,100,1),(4,4,NULL,50,1),(4,5,20,10,1),(4,6,30,20,1);
+			INSERT INTO {prefix}Sales VALUES (5,1,88,10,1),(5,2,88,20,1),(5,3,99,10,1),(5,4,NULL,30,1),(5,5,NULL,30,1);
+			INSERT INTO {prefix}Lines VALUES (4,1,1,10),(4,1,1,10),(4,1,1,10),(4,1,1,NULL),(4,2,1,10),(4,2,1,41),
 				(4,1,2,5),(4,3,2,7),(4,4,1,23),(4,5,1,NULL);
 			""";
-		await command.ExecuteNonQueryAsync(cancellation);
 
-		DataEnvironment.Drivers.Add(driver);
-
-		try
+		foreach(var insert in data.Split(';', System.StringSplitOptions.RemoveEmptyEntries | System.StringSplitOptions.TrimEntries))
 		{
-			await using var accessor = new DataAccessProvider().Create("Test", new DataAccessOptions([settings], mapping: mapping));
-			var tenant = Condition.Equal("TenantId", 1);
-			var empty = Condition.Equal("TenantId", 3);
-			Assert.Equal(12, await accessor.CountAsync<Sale>("Details.*", (ICondition)null, cancellation));
-			Assert.Equal(3, await accessor.CountAsync<Sale>("Details.*", tenant, cancellation));
-			var cast = Condition.Expression.Parse("CAST(#COUNT(Details.*) AS Int32) > 1").Bind();
-			Assert.Equal(1, await accessor.CountAsync<Sale>("*", ConditionCollection.And(tenant, cast), cancellation));
-			Assert.Equal(0, await accessor.CountAsync<Sale>("Details.*", Condition.Equal("StoreId", 30), cancellation));
-			Assert.Equal(0, await accessor.CountAsync<Sale>("Details.*", empty, cancellation));
-
-			var grouping = Grouping.Group("StoreId").Count().Sum("Amount").Count("Details.*").Count("Refunds.*")
-				.Count("Details.*", true, "Lines").Count("Refunds.*", "Returns");
-			var totals = await accessor.SelectAsync<Total>(name, grouping, tenant, paging: null, [Sorting.Descending("StoreId")], cancellation).ToArrayAsync(cancellation);
-			Assert.Equal([30, 20, 10], totals.Select(item => item.StoreId));
-			var store = Assert.Single(totals, item => item.StoreId == 10);
-			Assert.Equal(2, store.Count);
-			Assert.Equal(50, store.AmountSum);
-			Assert.Equal(3, store.DetailsCount);
-			Assert.Equal(3, store.Lines);
-			Assert.Equal(2, store.RefundsCount);
-			Assert.Equal(2, store.Returns);
-			Assert.All(totals.Where(item => item.StoreId != 10), item =>
-			{
-				Assert.Equal(0, item.DetailsCount);
-				Assert.Equal(0, item.RefundsCount);
-				Assert.Equal(0, item.Lines);
-				Assert.Equal(0, item.Returns);
-			});
-			Assert.Empty(await accessor.SelectAsync<Total>(name, grouping, empty, cancellation).ToArrayAsync(cancellation));
-
-			var summary = Grouping.Group(string.Empty).Count("Details.*");
-			Assert.Equal(3, Assert.Single(await accessor.SelectAsync<Total>(name, summary, tenant, cancellation).ToArrayAsync(cancellation)).DetailsCount);
-			Assert.Equal(0, Assert.Single(await accessor.SelectAsync<Total>(name, summary, empty, cancellation).ToArrayAsync(cancellation)).DetailsCount);
-
-			grouping.Filter = Condition.Expression.Parse("#COUNT(*) > 1").Bind();
-			var paging = Paging.Page(1, 1);
-			var page = await accessor.SelectAsync<Total>(name, grouping, tenant, paging, cancellation).ToArrayAsync(cancellation);
-			Assert.Equal(3, Assert.Single(page).DetailsCount);
-			Assert.Equal(1, paging.Total);
-			await VerifyFieldsAsync(accessor, name);
-			await VerifyDistinctAsync(accessor, name);
-			await VerifyPagesAsync(accessor, name, 1);
-			await VerifyPagesAsync(accessor, name, 2);
+			command.CommandText = insert;
+			await command.ExecuteNonQueryAsync(cancellation);
 		}
-		finally
+
+		await using var accessor = new DataAccessProvider().Create("Test", new DataAccessOptions([settings], mapping: mapping));
+		var tenant = Condition.Equal("TenantId", 1);
+		var empty = Condition.Equal("TenantId", 3);
+		Assert.Equal(12, await accessor.CountAsync<Sale>("Details.*", (ICondition)null, cancellation));
+		Assert.Equal(3, await accessor.CountAsync<Sale>("Details.*", tenant, cancellation));
+		var none = Condition.Expression.Parse("#COUNT(Details.*) = 0").Bind();
+		Assert.Equal(2, await accessor.CountAsync<Sale>("*", ConditionCollection.And(tenant, none), cancellation));
+		var cast = Condition.Expression.Parse("CAST(#COUNT(Details.*) AS Int32) > 1").Bind();
+		Assert.Equal(1, await accessor.CountAsync<Sale>("*", ConditionCollection.And(tenant, cast), cancellation));
+		Assert.Equal(0, await accessor.CountAsync<Sale>("Details.*", Condition.Equal("StoreId", 30), cancellation));
+		Assert.Equal(0, await accessor.CountAsync<Sale>("Details.*", empty, cancellation));
+
+		var grouping = Grouping.Group("StoreId").Count().Sum("Amount").Count("Details.*").Count("Refunds.*")
+			.Count("Details.*", true, "Lines").Count("Refunds.*", "Returns");
+		var totals = await accessor.SelectAsync<Total>(name, grouping, tenant, paging: null, [Sorting.Descending("StoreId")], cancellation).ToArrayAsync(cancellation);
+		Assert.Equal([30, 20, 10], totals.Select(item => item.StoreId));
+		var store = Assert.Single(totals, item => item.StoreId == 10);
+		Assert.Equal(2, store.Count);
+		Assert.Equal(50, store.AmountSum);
+		Assert.Equal(3, store.DetailsCount);
+		Assert.Equal(3, store.Lines);
+		Assert.Equal(2, store.RefundsCount);
+		Assert.Equal(2, store.Returns);
+		Assert.All(totals.Where(item => item.StoreId != 10), item =>
 		{
-			DataEnvironment.Drivers.Remove(driver);
-		}
+			Assert.Equal(0, item.DetailsCount);
+			Assert.Equal(0, item.RefundsCount);
+			Assert.Equal(0, item.Lines);
+			Assert.Equal(0, item.Returns);
+		});
+		Assert.Empty(await accessor.SelectAsync<Total>(name, grouping, empty, cancellation).ToArrayAsync(cancellation));
+
+		var summary = Grouping.Group(string.Empty).Count("Details.*");
+		Assert.Equal(3, Assert.Single(await accessor.SelectAsync<Total>(name, summary, tenant, cancellation).ToArrayAsync(cancellation)).DetailsCount);
+		Assert.Equal(0, Assert.Single(await accessor.SelectAsync<Total>(name, summary, empty, cancellation).ToArrayAsync(cancellation)).DetailsCount);
+
+		grouping.Filter = Condition.Expression.Parse("#COUNT(*) > 1").Bind();
+		var paging = Paging.Page(1, 1);
+		var page = await accessor.SelectAsync<Total>(name, grouping, tenant, paging, cancellation).ToArrayAsync(cancellation);
+		Assert.Equal(3, Assert.Single(page).DetailsCount);
+		Assert.Equal(1, paging.Total);
+		await VerifyFieldsAsync(accessor, name);
+		await VerifyDistinctAsync(accessor, name);
+		await VerifyPagesAsync(accessor, name, 1);
+		await VerifyPagesAsync(accessor, name, 2);
 
 		void AddNavigation(string member, int kind)
 		{

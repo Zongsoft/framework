@@ -13,6 +13,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<Compile Include="..\..\..\test\NavigationAggregateTest.cs" Link="NavigationAggregateTest.cs" />
 		<Compile Include="..\..\..\test\ImportFailure.cs" Link="ImportFailure.cs" />
 		<Compile Include="..\..\..\test\TemporalTestBase.cs" Link="TemporalTestBase.cs" />
 		<Compile Include="..\..\..\test\ExpressionVisitorTestBase.cs" Link="ExpressionVisitorTestBase.cs" />

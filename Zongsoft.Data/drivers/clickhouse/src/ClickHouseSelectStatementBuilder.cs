@@ -28,6 +28,14 @@ public class ClickHouseSelectStatementBuilder : SelectStatementBuilder
 	#endregion
 
 	#region 重写方法
-	protected override SelectStatement CreateStatement(DataSelectContext context) => new(context.Entity) { Paging = context.Paging?.ToLimited() };
+	protected override SelectStatement CreateStatement(DataSelectContext context)
+	{
+		var paging = context.Paging;
+		return new SelectStatement(context.Entity)
+		{
+			Paging = paging != null && paging.IsPaged(out var index, out var size) ?
+				Paging.Limit(size, (long)(index - 1) * size) : paging?.ToLimited(),
+		};
+	}
 	#endregion
 }

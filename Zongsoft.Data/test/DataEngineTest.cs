@@ -528,6 +528,67 @@ public sealed class DataEngineTest
 		Assert.Equal(Transactions.TransactionStatus.Committed, root.Context.Status);
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task Paginated_SeparateCountReleasesReaderBeforePage(bool ambient)
+	{
+		await using var scope = new Scope();
+		await using var root = ambient ? new Transaction() : null;
+		var paging = Paging.Page(1, 20);
+		using var context = new DataSelectContext(scope.Access, scope.Name, typeof(int), null, null, null, paging, null);
+		await using var session = context.Session;
+		await new DataSelectExecutor().ExecuteAsync(context, new SelectStatement(scope.Entity) { Paging = paging.ToLimited() }, CancellationToken.None);
+
+		if(!ambient)
+			await session.CommitAsync();
+
+		var result = Assert.IsAssignableFrom<IAsyncEnumerable<int>>(context.Result);
+		int events = 0;
+		Assert.IsAssignableFrom<IPageable>(result).Paginated += (_, args, _) =>
+		{
+			events++;
+			Assert.Equal(1, args.Paging.Total);
+			Assert.Equal(2, scope.Driver.Commands.Length);
+			Assert.Equal(1, scope.Driver.Commands[0].Reader.DisposeCount);
+			Assert.Equal(1, scope.Driver.Commands[0].DisposeCount);
+			Assert.Equal(0, scope.Driver.Commands[1].Reader.DisposeCount);
+			return ValueTask.CompletedTask;
+		};
+
+		await using(var iterator = result.GetAsyncEnumerator())
+			Assert.True(await iterator.MoveNextAsync());
+
+		Assert.Equal(1, events);
+		Assert.Equal(1, scope.Driver.Commands[1].Reader.DisposeCount);
+
+		if(ambient)
+			await root.CommitAsync();
+	}
+
+	[Fact]
+	public async Task Paginated_SeparateCountPreservesFailuresAndSkipsPage()
+	{
+		await using var scope = new Scope();
+		var paging = Paging.Page(1, 20);
+		using var context = new DataSelectContext(scope.Access, scope.Name, typeof(int), null, null, null, paging, null);
+		await using var session = context.Session;
+		await new DataSelectExecutor().ExecuteAsync(context, new SelectStatement(scope.Entity) { Paging = paging.ToLimited() }, CancellationToken.None);
+		await session.CommitAsync();
+
+		var read = new InvalidOperationException();
+		var reader = new InvalidOperationException();
+		var command = new InvalidOperationException();
+		scope.Driver.Read = _ => throw read;
+		scope.Driver.ReaderDispose = () => throw reader;
+		scope.Driver.CommandDispose = () => throw command;
+		var result = Assert.IsAssignableFrom<IAsyncEnumerable<int>>(context.Result);
+		await using var iterator = result.GetAsyncEnumerator();
+		var error = await Assert.ThrowsAsync<AggregateException>(() => iterator.MoveNextAsync().AsTask());
+		Assert.Equal([read, reader, command], error.InnerExceptions);
+		Assert.Equal(1, Assert.Single(scope.Driver.Commands).Reader.DisposeCount);
+	}
+
 	[Fact]
 	public async Task Paginated_RejectsMissingPageResult()
 	{

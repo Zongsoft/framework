@@ -15,6 +15,8 @@
  */
 
 using System;
+using System.Data;
+using System.Linq;
 
 using Zongsoft.Data.Common;
 using Zongsoft.Data.Common.Expressions;
@@ -29,5 +31,15 @@ public class ClickHouseExecutionStatementVisitor : ExecutionStatementVisitor
 
 	#region 构造函数
 	private ClickHouseExecutionStatementVisitor() { }
+	#endregion
+
+	#region 重写方法
+	protected override void OnVisit(ExpressionVisitorContext context, ExecutionStatement statement)
+	{
+		if(statement.IsProcedure || statement.Parameters.Any(parameter => parameter.Direction != ParameterDirection.Input))
+			throw new NotSupportedException(string.Format(Properties.Resources.ExpressionVisitor_StatementUnsupported_Message, statement.Command.Name));
+
+		base.OnVisit(context, statement);
+	}
 	#endregion
 }

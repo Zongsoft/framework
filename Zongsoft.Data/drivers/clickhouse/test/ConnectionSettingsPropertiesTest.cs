@@ -33,7 +33,7 @@ public class ConnectionSettingsPropertiesTest
 	public void ProviderSettingsPreserveValues(bool enabled)
 	{
 		var settings = Configuration.ClickHouseConnectionSettingsDriver.Instance.GetSettings(
-			$"Server=localhost;Port=8443;Protocol=https;Path=/clickhouse;Database=sample;UserName=reader;Timeout=45s;Compression={enabled};UseSession={enabled};SessionId=sample-session;UseCustomDecimals={enabled}");
+			$"Server=localhost;Port=8443;Protocol=https;Path=/clickhouse;Database=sample;UserName=reader;Timeout=45s;Compression={enabled};UseSession={enabled};SessionId=sample-session;UseCustomDecimals={enabled};UseFormDataParameters={enabled}");
 		var options = settings.GetOptions();
 
 		Assert.Equal(TimeSpan.FromSeconds(45), options.Timeout);
@@ -50,6 +50,7 @@ public class ConnectionSettingsPropertiesTest
 		Assert.Equal(enabled, connection.Settings.UseSession);
 		Assert.Equal("sample-session", connection.Settings.SessionId);
 		Assert.Equal(enabled, connection.Settings.UseCustomDecimals);
+		Assert.Equal(enabled, connection.Settings.UseFormDataParameters);
 	}
 
 	[Fact]
@@ -57,6 +58,7 @@ public class ConnectionSettingsPropertiesTest
 	{
 		using var connection = Assert.IsType<ClickHouseConnection>(ClickHouseDriver.Instance.CreateConnection("Server=localhost;Database=sample"));
 		Assert.Equal(TimeSpan.FromSeconds(30), connection.Settings.Timeout);
+		Assert.True(connection.Settings.UseFormDataParameters);
 	}
 
 	[Fact]

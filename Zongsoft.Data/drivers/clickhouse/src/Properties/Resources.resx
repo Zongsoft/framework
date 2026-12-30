@@ -48,6 +48,9 @@
   <data name="ClickHouse.Settings.UseCustomDecimals" xml:space="preserve">
     <value>Use Custom Decimals</value>
   </data>
+  <data name="ClickHouse.Settings.UseFormDataParameters" xml:space="preserve">
+    <value>Send Query Parameters as Form Data</value>
+  </data>
 	<data name="ExpressionVisitor.StatementUnsupported.Message" xml:space="preserve">
 		<value>Not supported &apos;{0}&apos; statement.</value>
 	</data>

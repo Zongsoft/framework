@@ -66,7 +66,28 @@ Console.WriteLine(data.Name);
 
 宿主装配与具名访问器的用法见 [Data 插件示例](../../README.zh-Hans.md#plugin-quickstart)。准备与所选数据库匹配的表结构和字段类型，并使用本驱动支持的操作；业务服务通过公共契约访问数据。
 
-提供程序为 `ClickHouse.Driver` 1.4.0。`Compression` 设置同时控制批量写入压缩；没有 `UseServerTimezone` 设置，日期时间行为由 ClickHouse 列类型及显式查询转换确定。
+`Compression` 设置同时控制批量写入压缩；没有 `UseServerTimezone` 设置，日期时间行为由 ClickHouse 列类型及显式查询转换确定。
+
+## 报表查询
+
+开发版 `Zongsoft.Data.ClickHouse` 3.4.0 配套使用 `Zongsoft.Data` 8.5.0 和 `ClickHouse.Driver` 1.7.0。建议以 ClickHouse 26.9 为基线。使用关联筛选时，服务器需要支持相关子查询。
+
+实体查询支持投影、可选关联、集合导航、条件筛选、排序、去重、分组、`HAVING` 和分页。未匹配的可选关联保留空值，关联计数为零。没有有效值的求和、平均值和极值返回空值。样本方差和样本标准差需要至少两个有效值。中位数按精确分位数计算，内存用量随组内数据量增加。
+
+`Paging.Page` 分两次读取总数和当页数据。分组查询按组计数，去重查询按完整投影计数。并发写入可能让两次读取看到不同的数据。建议按包含唯一键的字段组合排序，只取一段数据时使用 `Paging.Limit`。
+
+在 `.mapping` 的只读命令中为 `script` 指定 `driver="ClickHouse"`，使用单条原生 SQL 表达窗口函数和数组过滤。假设 `Sales` 包含 `City String` 和 `Amount Decimal(18,4)`，声明输入参数 `cities` 为 `string[]`、`minimum` 为 `decimal`，脚本可写成以下形式。
+
+```sql
+SELECT City, count() AS Quantity, sum(Amount) AS Revenue,
+	row_number() OVER (ORDER BY sum(Amount) DESC, City) AS Ranking
+FROM Sales
+WHERE City IN {cities:Array(String)} AND Amount >= {minimum:Decimal(18,4)}
+GROUP BY City
+ORDER BY Ranking
+```
+
+占位符使用 `{名称:类型}`，参数名不带 `@`。通过 `ExecuteAsync<T>` 传入参数并按列别名接收结果。每条命令返回一个结果集，不支持存储过程和输出参数。默认 `UseFormDataParameters=true`，通过 HTTP 表单发送参数，适合较长的筛选列表。若代理只接受 URL 参数，可设为 `false` 并核对请求地址长度限制。
 
 ## 运行行为
 
@@ -76,7 +97,7 @@ ClickHouse 默认禁用数据库事务。在环境事务中独立导入时，驱
 
 环境事务可执行查询、存在性判断、聚合和只读命名命令。写入和普通导入会抛出 `NotSupportedException`。需要独立写入时，在 `TransactionContext.SuppressAsync` 中执行，或为独立导入设置 `DataImportOptions.TransactionSuppressed`。外层回滚不会撤销这些写入。
 
-数据库操作通过 `IDataAccess` / `IDataService<T>` 的异步方法执行，查询结果使用 `await foreach` 消费；事务提交、回滚和资源释放均需要等待完成。导入支持内存集合与异步数据源，取消令牌传递给实际操作。 本驱动尚未完整实现，异步 API 不表示所有查询或写入能力均可用；未支持的操作会明确失败，使用前须验证所需功能。
+数据库操作通过 `IDataAccess` / `IDataService<T>` 的异步方法执行，查询结果使用 `await foreach` 消费；事务提交、回滚和资源释放均需要等待完成。导入支持内存集合与异步数据源，取消令牌传递给实际操作。更新、删除和增改受表引擎限制，使用前需单独验证。
 
 🚨 切勿提交生产连接字符串。请使用部署期配置或秘密提供程序、为数据库身份授予最小权限，并先在可丢弃数据库中验证破坏性变更。
 

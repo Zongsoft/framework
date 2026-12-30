@@ -15,7 +15,6 @@
  */
 
 using System;
-using System.Linq;
 
 using Zongsoft.Data.Common;
 using Zongsoft.Data.Common.Expressions;
@@ -53,31 +52,9 @@ public class ClickHouseSelectStatementVisitor : SelectStatementVisitor
 				this.VisitLimit(context, count, offset);
 		}
 
-		VisitSettings(context, statement);
+		ClickHouseExpressionVisitor.VisitSettings(context);
 	}
-	#endregion
 
-	#region 内部方法
-	internal static void VisitSettings(ExpressionVisitorContext context, SelectStatementBase statement)
-	{
-		if(context.Depth != 0)
-			return;
-
-		//分页总数查询在派生表内执行分组，设置只在最外层输出一次。
-		if(statement.From is [SelectStatement rows])
-			statement = rows;
-
-		if(!statement.From.Any(source => source is JoinClause { Type: JoinType.Left }))
-			return;
-
-		//可选关联的空分组键必须与零值分开，未匹配的汇总列也应保留空值。
-		if(statement is SelectStatement { GroupBy: not null } ||
-			statement.Select.Members.Any(member => member is AggregateExpression or MethodExpression { Name: Functions.Coalesce, Arguments: [AggregateExpression, _] }))
-			context.Write(" SETTINGS join_use_nulls = 1");
-	}
-	#endregion
-
-	#region 虚拟方法
 	protected virtual void VisitPage(ExpressionVisitorContext context, int index, int size)
 	{
 		if(context.Output.Length > 0)
@@ -86,7 +63,7 @@ public class ClickHouseSelectStatementVisitor : SelectStatementVisitor
 		context.Write($"LIMIT {size}");
 
 		if(index > 1)
-			context.Write($" OFFSET {(index - 1) * size}");
+			context.Write($" OFFSET {(long)(index - 1) * size}");
 	}
 
 	protected virtual void VisitLimit(ExpressionVisitorContext context, int count, long offset)

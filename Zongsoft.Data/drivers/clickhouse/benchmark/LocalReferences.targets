@@ -1,0 +1,10 @@
+<Project>
+	<!-- 仅供 ClickHouse 基准从工作区构建 Release 依赖。 -->
+	<ItemGroup Condition="'$(MSBuildProjectName)' == 'Zongsoft.Data' or '$(MSBuildProjectName)' == 'Zongsoft.Data.ClickHouse' or '$(MSBuildProjectName)' == 'Zongsoft.Data.ClickHouse.Benchmarks'">
+		<PackageReference Remove="Zongsoft.Core;Zongsoft.Data" />
+		<Reference Remove="Zongsoft.Core;Zongsoft.Data" />
+		<Reference Include="Zongsoft.Core" HintPath="$(ArtifactsPath)\bin\Zongsoft.Core\release_$(TargetFramework)\Zongsoft.Core.dll" />
+		<Reference Include="Zongsoft.Data" HintPath="$(ArtifactsPath)\bin\Zongsoft.Data\release_$(TargetFramework)\Zongsoft.Data.dll"
+		           Condition="'$(MSBuildProjectName)' != 'Zongsoft.Data'" />
+	</ItemGroup>
+</Project>

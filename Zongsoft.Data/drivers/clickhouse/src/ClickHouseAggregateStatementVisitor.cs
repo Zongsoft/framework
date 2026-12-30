@@ -35,7 +35,7 @@ public class ClickHouseAggregateStatementVisitor : AggregateStatementVisitor
 	protected override void OnVisit(ExpressionVisitorContext context, AggregateStatement statement)
 	{
 		base.OnVisit(context, statement);
-		ClickHouseSelectStatementVisitor.VisitSettings(context, statement);
+		ClickHouseExpressionVisitor.VisitSettings(context);
 	}
 	#endregion
 }

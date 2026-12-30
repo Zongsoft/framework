@@ -230,18 +230,39 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 			return array ? items.ToArray() : items;
 		}
 
+		// 延迟枚举时独立会话可能已经结束。总数与当页均通过只读读取器借用连接。
+		private async ValueTask<long> GetTotalAsync(CancellationToken cancellation)
+		{
+			var count = _statement.CreateCount();
+			var command = _context.Session.Build(_context, count);
+
+			long total;
+			DbDataReader reader = null;
+
+			try
+			{
+				StatementSlotter.Evaluate(_context, count, command);
+				reader = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
+				using var scope = new DataSession.Reading(reader);
+				total = await scope.ReadAsync(cancellation).ConfigureAwait(false) ? Convert.ToInt64(reader.GetValue(0)) : 0;
+			}
+			catch(Exception exception)
+			{
+				await DataSession.ReleaseReaderAsync(reader, command, exception).ConfigureAwait(false);
+				throw;
+			}
+
+			await DataSession.ReleaseReaderAsync(reader, command).ConfigureAwait(false);
+			return total;
+		}
+
 		private async ValueTask<LazyIterator> OpenAsync(CancellationToken cancellation)
 		{
 			var paged = _paging != null && _paging.IsPaged();
 			var separate = paged && _statement.Paging?.IsLimited() == true;
 
 			if(separate)
-			{
-				var count = _statement.CreateCount();
-				await using var total = _context.Session.Build(_context, count);
-				StatementSlotter.Evaluate(_context, count, total);
-				_paging.Total = Convert.ToInt64(await total.ExecuteScalarAsync(cancellation).ConfigureAwait(false));
-			}
+				_paging.Total = await this.GetTotalAsync(cancellation).ConfigureAwait(false);
 
 			var command = _context.Session.Build(_context, _statement);
 			DbDataReader reader = null;
@@ -257,6 +278,7 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 				}
 
 				reader = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
+
 				if(paged)
 				{
 					if(!separate)
@@ -430,7 +452,6 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 			private ValueTask DisposeAsync(Exception cause)
 			{
 				var reader = Interlocked.Exchange(ref _reader, null);
-
 				return reader == null ? ValueTask.CompletedTask : DataSession.ReleaseReaderAsync(reader, _command, cause);
 			}
 			#endregion

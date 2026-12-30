@@ -48,6 +48,9 @@
   <data name="ClickHouse.Settings.UseCustomDecimals" xml:space="preserve">
     <value>使用自定义小数</value>
   </data>
+  <data name="ClickHouse.Settings.UseFormDataParameters" xml:space="preserve">
+    <value>通过表单提交查询参数</value>
+  </data>
 	<data name="ExpressionVisitor.StatementUnsupported.Message" xml:space="preserve">
 		<value>不支持“{0}”语句。</value>
 	</data>

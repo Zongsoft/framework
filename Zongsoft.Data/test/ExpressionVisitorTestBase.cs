@@ -40,7 +40,7 @@ public abstract class ExpressionVisitorTestBase(ExpressionVisitorBase visitor, b
 		query.Select.Members.Add(query.Table.CreateField("Id"));
 		query.Where = query.Where(Condition.Expression.Parse("CAST(#COUNT(Details.*) AS Int32) > 1").Bind(), new Aliaser());
 		var sql = visitor.Visit(query);
-		Assert.Matches(@"(?:CAST\(|CONVERT\(int,)\(\s*SELECT COUNT\(\*\)", sql);
+		Assert.Matches(@"(?:CAST\(|CONVERT\(int,)\((?:coalesce\(\()?\s*SELECT COUNT\(\*\)", sql);
 		Assert.Contains("SaleId", sql);
 		Assert.DoesNotContain("LIMIT 1", sql);
 	}

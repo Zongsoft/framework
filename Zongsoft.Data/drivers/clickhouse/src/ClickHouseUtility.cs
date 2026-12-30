@@ -18,6 +18,7 @@ using System;
 using System.Data;
 
 using Zongsoft.Data.Metadata;
+using Zongsoft.Data.Common.Expressions;
 
 namespace Zongsoft.Data.ClickHouse;
 
@@ -25,32 +26,66 @@ namespace Zongsoft.Data.ClickHouse;
 public static class ClickHouseUtility
 {
 	public static string GetDataType(IDataEntityProperty property) => GetDataType(property as IDataEntitySimplexProperty);
-	public static string GetDataType(IDataEntitySimplexProperty property) => property == null ? throw new DataAccessException("ClickHouse", -1) : GetDataType(property.Type, property.Length, property.Precision, property.Scale, property.Nullable);
-	public static string GetDataType(DbType dbType, int length, int precision, int scale, bool nullable) => dbType switch
+	public static string GetDataType(IDataEntitySimplexProperty property)
 	{
-		DbType.Byte => nullable ? "Nullable(UInt8)" : "UInt8",
-		DbType.SByte => nullable ? "Nullable(Int8)" : "Int8",
-		DbType.Int16 => nullable ? "Nullable(Int16)" : "Int16",
-		DbType.Int32 => nullable ? "Nullable(Int32)" : "Int32",
-		DbType.Int64 => nullable ? "Nullable(Int64)" : "Int64",
-		DbType.UInt16 => nullable ? "Nullable(UInt16)" : "UInt16",
-		DbType.UInt32 => nullable ? "Nullable(UInt32)" : "UInt32",
-		DbType.UInt64 => nullable ? "Nullable(UInt64)" : "UInt64",
-		DbType.Single => nullable ? "Nullable(Float32)" : "Float32",
-		DbType.Double => nullable ? "Nullable(Float64)" : "Float64",
-		DbType.Decimal or DbType.Currency => nullable ? $"Nullable(Decimal({precision},{scale}))" : $"Decimal({precision},{scale})",
-		DbType.String => nullable ? "Nullable(String)" : "String",
-		DbType.AnsiString => nullable ? "Nullable(String)" : "String",
-		DbType.StringFixedLength => nullable ? $"Nullable(FixedString({length}))" : $"FixedString({length})",
-		DbType.AnsiStringFixedLength => nullable ? $"Nullable(FixedString({length}))" : $"FixedString({length})",
-		DbType.DateTime or DbType.DateTime2 => nullable ? "Nullable(DateTime)" : "DateTime",
-		DbType.DateTimeOffset => nullable ? "Nullable(DateTime)" : "DateTime",
-		DbType.Date => nullable ? "Nullable(Date)" : "Date",
-		DbType.Time => nullable ? "Nullable(Time)" : "Time",
-		DbType.Guid => nullable ? "Nullable(UUID)" : "UUID",
-		DbType.Boolean => nullable ? "Nullable(UInt8)" : "UInt8",
-		DbType.Binary => nullable ? "Nullable(Array(UInt8))" : "Array(UInt8)",
-		DbType.Xml => nullable ? "Nullable(String)" : "String",
-		_ => nullable ? "Nullable(Object)" : "Object",
-	};
+		if(property == null)
+			throw new DataAccessException(ClickHouseDriver.NAME, -1);
+
+		var type = GetDataType(property.Type, property.Length, property.Precision, property.Scale, property.Nullable && !property.Type.IsArray);
+		return property.Type.IsArray ? $"Array({type})" : type;
+	}
+
+	internal static string GetParameterType(ParameterExpression parameter)
+	{
+		if(parameter.Field?.Token.Property is IDataEntitySimplexProperty property)
+			return GetDataType(property);
+
+		var type = parameter.Type;
+		var nullable = parameter.Value is null or DBNull;
+
+		if(type.IsArray)
+			return $"Array({GetDataType(type, 0, 18, 2, false)})";
+
+		// 筛选值没有字段精度元数据，按实际小数位绑定，避免在比较前被截断。
+		if(type.DbType is DbType.Decimal or DbType.Currency or DbType.VarNumeric && parameter.Value is decimal number)
+			return $"Decimal(38,{number.Scale})";
+
+		if(type.DbType == DbType.DateTimeOffset ||
+			type.DbType is DbType.DateTime or DbType.DateTime2 && parameter.Value is DateTime { Kind: DateTimeKind.Utc } or DateTimeOffset)
+			return nullable ? "Nullable(DateTime64(7,'UTC'))" : "DateTime64(7,'UTC')";
+
+		if(type.DbType is DbType.DateTime or DbType.DateTime2)
+			return nullable ? "Nullable(DateTime64(7))" : "DateTime64(7)";
+
+		return GetDataType(type, 0, 18, 2, nullable);
+	}
+
+	public static string GetDataType(DbType dbType, int length, int precision, int scale, bool nullable)
+	{
+		var type = dbType switch
+		{
+			DbType.Byte => "UInt8",
+			DbType.SByte => "Int8",
+			DbType.Int16 => "Int16",
+			DbType.Int32 => "Int32",
+			DbType.Int64 => "Int64",
+			DbType.UInt16 => "UInt16",
+			DbType.UInt32 => "UInt32",
+			DbType.UInt64 => "UInt64",
+			DbType.Single => "Float32",
+			DbType.Double => "Float64",
+			DbType.Decimal or DbType.Currency or DbType.VarNumeric => precision > 0 ? $"Decimal({precision},{scale})" : "Decimal(18,2)",
+			DbType.String or DbType.AnsiString or DbType.Xml => "String",
+			DbType.StringFixedLength or DbType.AnsiStringFixedLength => length > 0 ? $"FixedString({length})" : "String",
+			DbType.DateTime or DbType.DateTime2 or DbType.DateTimeOffset => "DateTime",
+			DbType.Date => "Date",
+			DbType.Time => "Time",
+			DbType.Guid => "UUID",
+			DbType.Boolean => "Bool",
+			DbType.Binary => "Array(UInt8)",
+			_ => "Object",
+		};
+
+		return nullable && dbType != DbType.Binary ? $"Nullable({type})" : type;
+	}
 }

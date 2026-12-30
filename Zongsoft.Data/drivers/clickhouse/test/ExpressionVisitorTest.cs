@@ -1,3 +1,6 @@
+using System;
+using System.Data;
+
 using Zongsoft.Data.Metadata;
 using Zongsoft.Data.Common.Expressions;
 
@@ -6,14 +9,23 @@ namespace Zongsoft.Data.ClickHouse.Tests;
 public class ExpressionVisitorTest() : Zongsoft.Data.Tests.ExpressionVisitorTestBase(new ClickHouseExpressionVisitor(), singleResult: true, aggregateSuffix: "OrNull")
 {
 	[Fact]
+	public void CharacterConstants()
+	{
+		var visitor = new ClickHouseExpressionVisitor();
+		Assert.Equal("'A'", visitor.Visit(Expression.Constant('A')));
+		Assert.Equal("'\\''", visitor.Visit(Expression.Constant('\'')));
+		Assert.Equal("'\\\\'", visitor.Visit(Expression.Constant('\\')));
+	}
+
+	[Fact]
 	public void Statistics()
 	{
 		var visitor = new ClickHouseExpressionVisitor();
 
-		Assert.StartsWith("medianOrNull(", Render(DataAggregateFunction.Median));
-		Assert.StartsWith("stddevSampOrNull(", Render(DataAggregateFunction.Deviation));
+		Assert.StartsWith("quantileExactInclusiveOrNull(0.5)(", Render(DataAggregateFunction.Median));
+		Assert.StartsWith("ifNotFinite(stddevSampOrNull(", Render(DataAggregateFunction.Deviation));
 		Assert.StartsWith("stddevPopOrNull(", Render(DataAggregateFunction.DeviationPopulation));
-		Assert.StartsWith("varSampOrNull(", Render(DataAggregateFunction.Variance));
+		Assert.StartsWith("ifNotFinite(varSampOrNull(", Render(DataAggregateFunction.Variance));
 		Assert.StartsWith("varPopOrNull(", Render(DataAggregateFunction.VariancePopulation));
 
 		string Render(DataAggregateFunction function) => visitor.Visit(new AggregateExpression(function, false, new FieldIdentifier("Price")));
@@ -27,11 +39,83 @@ public class ExpressionVisitorTest() : Zongsoft.Data.Tests.ExpressionVisitorTest
 		Assert.Equal("concat(`A`,`B`)", visitor.Visit(MethodExpression.Function(Functions.Concat, new FieldIdentifier("A"), new FieldIdentifier("B"))));
 	}
 
+	[Theory]
+	[InlineData(Functions.Length, "lengthUTF8")]
+	[InlineData(Functions.Lower, "lowerUTF8")]
+	[InlineData(Functions.Upper, "upperUTF8")]
+	[InlineData(Functions.Reverse, "reverseUTF8")]
+	[InlineData(Functions.TrimStart, "trimLeft")]
+	[InlineData(Functions.TrimEnd, "trimRight")]
+	[InlineData(Functions.Day, "toDayOfMonth")]
+	[InlineData(Functions.Month, "toMonth")]
+	[InlineData(Functions.Week, "toWeek")]
+	[InlineData(Functions.Hour, "toHour")]
+	[InlineData(Functions.Minute, "toMinute")]
+	[InlineData(Functions.Second, "toSecond")]
+	[InlineData(Functions.Ceiling, "ceil")]
+	[InlineData("toStartOfMonth", "toStartOfMonth")]
+	public void ScalarFunctions(string name, string expected)
+	{
+		var visitor = new ClickHouseExpressionVisitor();
+		Assert.Equal($"{expected}(`X`)", visitor.Visit(MethodExpression.Function(name, new FieldIdentifier("X"))));
+	}
+
+	[Fact]
+	public void ParameterTypes()
+	{
+		var visitor = new ClickHouseExpressionVisitor();
+		Assert.Equal("{amount:Decimal(38,5)}", visitor.Visit(new ParameterExpression("amount", DataType.Decimal, 23.01234m)));
+		Assert.Equal("{enabled:Bool}", visitor.Visit(new ParameterExpression("enabled", DataType.Boolean, true)));
+		Assert.Equal("{text:String}", visitor.Visit(new ParameterExpression("text", DataType.StringFixedLength, "A")));
+		Assert.Equal("{items:Array(Int32)}", visitor.Visit(new ParameterExpression("items", DataType.Get("int[]"), new[] { 1, 2 })));
+		Assert.Equal("{day:Date}", visitor.Visit(new ParameterExpression("day", DataType.Date, DateTime.UnixEpoch)));
+		Assert.Equal("{instant:DateTime64(7,'UTC')}", visitor.Visit(new ParameterExpression("instant", DataType.DateTimeOffset, DateTimeOffset.UnixEpoch)));
+	}
+
+	[Fact]
+	public void UnsupportedSequences()
+	{
+		var visitor = new ClickHouseExpressionVisitor();
+		Assert.Throws<DataException>(() => visitor.Visit(SequenceExpression.Next("Number")));
+		Assert.Throws<DataException>(() => visitor.Visit(SequenceExpression.Current("Number")));
+	}
+
+	[Fact]
+	public void NamedCommandsRequireTextAndInputs()
+	{
+		var visitor = new ClickHouseExpressionVisitor();
+		var procedure = new DataCommand(null, "Totals") { Type = DataCommandType.Procedure };
+		Assert.Throws<NotSupportedException>(() => visitor.Visit(new ExecutionStatement(procedure)));
+		var statement = new ExecutionStatement(new DataCommand(null, "Totals"));
+		statement.Parameters.Add("count", DataType.Int32, ParameterDirection.Output);
+		Assert.Throws<NotSupportedException>(() => visitor.Visit(statement));
+	}
+
+	[Fact]
+	public void NestedQuerySettingsAndPaging()
+	{
+		var visitor = new ClickHouseExpressionVisitor();
+		var entity = new DataEntity(null, "Sales") { Alias = "Analytics.Sales" };
+		var inner = new SelectStatement(entity, "Rows");
+		inner.Select.Members.Add(new CastFunctionExpression(inner.Table.CreateField("Amount"), DataType.Int32) { Alias = "Total" });
+		var join = new JoinClause("Store", new TableIdentifier(new DataEntity(null, "Stores"), "S"), JoinType.Left);
+		join.Conditions.Add(Expression.Equal(inner.Table.CreateField("StoreId"), join.CreateField("Id")));
+		inner.From.Add(join);
+		var query = new SelectStatement { Paging = Paging.Page(100001, 50000) };
+		query.From.Add(inner);
+		var sql = visitor.Visit(query);
+		Assert.Contains("`Analytics`.`Sales` AS T", sql);
+		Assert.Contains("LIMIT 50000 OFFSET 5000000000 SETTINGS join_use_nulls = 1, cast_keep_nullable = 1", sql);
+		Assert.Equal(2, sql.Split("SETTINGS").Length);
+		Assert.DoesNotContain("SETTINGS", visitor.Visit(new SelectStatement(entity)));
+	}
+
 	[Fact]
 	public void Cast()
 	{
 		var visitor = new ClickHouseExpressionVisitor();
 		var field = new FieldIdentifier("Price");
+		Assert.Equal("CAST(`Price` AS Array(Int32))", visitor.Visit(new CastFunctionExpression(field, DataType.Get("int[]"))));
 		Assert.Equal("CAST(`Price` AS Int32)", visitor.Visit(new CastFunctionExpression(field, DataType.Int32)));
 		Assert.Equal("CAST(`Price` AS String)", visitor.Visit(new CastFunctionExpression(field, DataType.String, 32)));
 		Assert.Equal("CAST(`Price` AS Decimal(12,3))", visitor.Visit(new CastFunctionExpression(field, DataType.Decimal, 12, 3)));
@@ -60,7 +144,7 @@ public class ExpressionVisitorTest() : Zongsoft.Data.Tests.ExpressionVisitorTest
 		query.From.Add(join);
 		var key = join.CreateField("Code");
 		query.Select.Members.Add(key);
-		Assert.DoesNotContain("join_use_nulls", visitor.Visit(query));
+		Assert.Contains(" SETTINGS join_use_nulls = 1", visitor.Visit(query));
 
 		query.GroupBy = new GroupByClause();
 		query.GroupBy.Keys.Add(key);

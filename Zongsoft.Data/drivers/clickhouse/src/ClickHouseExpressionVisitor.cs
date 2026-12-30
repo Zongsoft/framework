@@ -16,6 +16,9 @@
 
 using System;
 using System.Data;
+using System.Linq;
+using System.Globalization;
+using System.Collections.Generic;
 
 using Zongsoft.Data.Common;
 using Zongsoft.Data.Common.Expressions;
@@ -33,6 +36,8 @@ public class ClickHouseExpressionVisitor : ExpressionVisitorBase
 	#endregion
 
 	#region 重写方法
+	protected override ExpressionVisitorContext CreateContext() => new QueryContext(this);
+
 	/// <summary>生成 ClickHouse 参数占位符，按字段或参数类型标注数据类型。</summary>
 	/// <param name="context">当前表达式访问上下文。</param>
 	/// <param name="parameter">待输出的参数表达式。</param>
@@ -45,15 +50,91 @@ public class ClickHouseExpressionVisitor : ExpressionVisitorBase
 			return;
 		}
 
-		context.Write("{");
-		context.Write(parameter.Name);
-		context.Write(":");
+		context.Write('{').Write(parameter.Name).Write(':').Write(ClickHouseUtility.GetParameterType(parameter)).Write('}');
+	}
 
-		context.Write(parameter.Field?.Token.Property is Metadata.IDataEntitySimplexProperty property ?
-			ClickHouseUtility.GetDataType(property) :
-			ClickHouseUtility.GetDataType(parameter.Type, 0, 18, 2, parameter.Value is null or DBNull));
+	protected override void VisitFunction(ExpressionVisitorContext context, MethodExpression expression)
+	{
+		if(expression is CastFunctionExpression && context is QueryContext query)
+			query.HasCast = true;
 
-		context.Write("}");
+		var arguments = expression.Arguments;
+
+		if(expression is AggregateExpression { Function: DataAggregateFunction.Deviation or DataAggregateFunction.Variance } sample)
+		{
+			// 样本量不足时 ClickHouse 返回 NaN，数据引擎以空值表示无统计结果。
+			context.Write("ifNotFinite(");
+			base.VisitFunction(context, new AggregateExpression(sample.Function, sample.Distinct, [.. arguments]));
+			context.Write(",NULL)");
+		}
+		else if(expression.Name.Equals(Functions.Choose, StringComparison.OrdinalIgnoreCase) && expression.HasArguments)
+		{
+			if(arguments.Count == 1)
+				context.Write("NULL");
+			else
+			{
+				context.Write("CASE ");
+				VisitArgument(context, arguments[0]);
+
+				for(int i = 1; i < arguments.Count; i++)
+				{
+					context.Write($" WHEN {i} THEN ");
+					VisitArgument(context, arguments[i]);
+				}
+
+				context.Write(" ELSE NULL END");
+			}
+		}
+		else
+		{
+			MethodExpression function = null;
+			if(arguments is [var value] && (expression.Name.Equals(Functions.IsDate, StringComparison.OrdinalIgnoreCase) ||
+				expression.Name.Equals(Functions.IsNumeric, StringComparison.OrdinalIgnoreCase)))
+			{
+				var parse = expression.Name.Equals(Functions.IsDate, StringComparison.OrdinalIgnoreCase) ?
+					"parseDateTimeBestEffortOrNull" : "toFloat64OrNull";
+				function = MethodExpression.Function("isNotNull", MethodExpression.Function(parse, MethodExpression.Function("toString", value)));
+			}
+			else if(arguments is [var text, var start, var length, var replacement] && expression.Name.Equals(Functions.Stuff, StringComparison.OrdinalIgnoreCase))
+				function = MethodExpression.Function("overlayUTF8", text, replacement, start, length);
+			else if(!expression.HasArguments && expression.Name.Equals(Functions.Date, StringComparison.OrdinalIgnoreCase))
+				function = MethodExpression.Function("today");
+			else if(!expression.HasArguments && expression.Name.Equals(Functions.Time, StringComparison.OrdinalIgnoreCase))
+				function = MethodExpression.Function("toTime", MethodExpression.Function("now"));
+
+			if(function != null)
+				function.Alias = expression.Alias;
+
+			base.VisitFunction(context, function ?? expression);
+			return;
+		}
+
+		if(!string.IsNullOrEmpty(expression.Alias))
+			context.Write(" AS ").Write(this.Dialect.GetAlias(expression.Alias));
+	}
+
+	protected override void VisitConstant(ExpressionVisitorContext context, ConstantExpression constant)
+	{
+		var value = constant.Value;
+		if(value is null or DBNull)
+			context.Write("NULL");
+		else if(value is bool boolean)
+			context.Write(boolean ? "true" : "false");
+		else if(value is not char && Zongsoft.Common.TypeExtension.IsNumeric(value.GetType()))
+			context.Write(Convert.ToString(value, CultureInfo.InvariantCulture));
+		else
+		{
+			var text = value switch
+			{
+				DateOnly day => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+				TimeOnly time => time.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture),
+				DateTime date => date.ToString("yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture),
+				DateTimeOffset instant => instant.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture),
+				_ => Convert.ToString(value, CultureInfo.InvariantCulture),
+			};
+
+			context.Write('\'').Write(text.Replace("\\", "\\\\").Replace("'", "\\'")).Write('\'');
+		}
 	}
 
 	protected override void VisitUnary(ExpressionVisitorContext context, UnaryExpression unary)
@@ -62,6 +143,26 @@ public class ClickHouseExpressionVisitor : ExpressionVisitorBase
 			this.VisitFunction(context, MethodExpression.Function("bitNot", unary.Operand));
 		else
 			base.VisitUnary(context, unary);
+	}
+
+	protected override void VisitCondition(ExpressionVisitorContext context, ConditionExpression condition)
+	{
+		// 分组回连的等值或双空条件必须表达为单个可识别的连接键。
+		if(condition is { Combination: ConditionCombination.Or, Count: 2 } &&
+			condition.First() is BinaryExpression { Operator: Operator.Equal, Left: FieldIdentifier left, Right: FieldIdentifier right } &&
+			right.Table is JoinClause { Target: SelectStatement } join && context.Depth > 0 && ReferenceEquals(context.Stack.Take(1), join.Conditions) &&
+			condition.Last() is ConditionExpression { Combination: ConditionCombination.And, Count: 2 } both &&
+			IsNull(both.First(), left) && IsNull(both.Last(), right))
+		{
+			this.VisitFunction(context, MethodExpression.Function("isNotDistinctFrom", left, right));
+			return;
+		}
+
+		base.VisitCondition(context, condition);
+
+		static bool IsNull(IExpression expression, FieldIdentifier field) =>
+			expression is BinaryExpression { Operator: Operator.Equal or Operator.Is } binary &&
+			ReferenceEquals(binary.Left, field) && Expression.IsNull(binary.Right);
 	}
 
 	protected override void VisitBinary(ExpressionVisitorContext context, BinaryExpression expression)
@@ -99,13 +200,26 @@ public class ClickHouseExpressionVisitor : ExpressionVisitorBase
 
 	protected override void VisitStatement(ExpressionVisitorContext context, IStatementBase statement)
 	{
+		if(context is QueryContext query && statement is SelectStatementBase selection)
+			query.HasOuterJoin |= selection.From.Any(source => source is JoinClause { Type: JoinType.Left or JoinType.Right or JoinType.Full });
+
 		switch(statement)
 		{
 			case TableDefinition table:
 				ClickHouseTableDefinitionVisitor.Instance.Visit(context, table);
 				break;
 			case SelectStatement select:
+				// ClickHouse 对没有匹配行的关联标量子查询返回 NULL，计数必须先补零再参与外层运算。
+				var count = context.Depth > 0 && context.Stack.Take(1) is BinaryExpression or MethodExpression &&
+					select.GroupBy == null && select.Select.Members is [AggregateExpression { Function: DataAggregateFunction.Count }];
+
+				if(count)
+					context.Write("coalesce((");
+
 				ClickHouseSelectStatementVisitor.Instance.Visit(context, select);
+
+				if(count)
+					context.Write("),0)");
 				break;
 			case DeleteStatement delete:
 				ClickHouseDeleteStatementVisitor.Instance.Visit(context, delete);
@@ -134,11 +248,77 @@ public class ClickHouseExpressionVisitor : ExpressionVisitorBase
 	}
 	#endregion
 
+	#region 内部方法
+	internal static void VisitSettings(ExpressionVisitorContext context)
+	{
+		if(context is not QueryContext { Depth: 0 } query)
+			return;
+
+		if(query.HasOuterJoin)
+			context.Write(" SETTINGS join_use_nulls = 1");
+
+		if(query.HasCast)
+			context.Write(query.HasOuterJoin ? ", cast_keep_nullable = 1" : " SETTINGS cast_keep_nullable = 1");
+	}
+	#endregion
+
 	#region 嵌套子类
+	private sealed class QueryContext(ClickHouseExpressionVisitor visitor) : ExpressionVisitorContext(visitor)
+	{
+		public bool HasCast;
+		public bool HasOuterJoin;
+	}
+
 	private class ClickHouseExpressionDialect : IExpressionDialect
 	{
 		#region 单例字段
 		public static readonly ClickHouseExpressionDialect Instance = new();
+		#endregion
+
+		#region 静态字段
+		private static readonly Dictionary<string, string> _functions = new(StringComparer.OrdinalIgnoreCase)
+		{
+			[Functions.Coalesce] = "coalesce",
+			[Functions.Greatest] = "greatest",
+			[Functions.Least] = "least",
+			[Functions.Abs] = "abs",
+			[Functions.Floor] = "floor",
+			[Functions.Ceiling] = "ceil",
+			[Functions.Power] = "pow",
+			[Functions.Sqrt] = "sqrt",
+			[Functions.Round] = "round",
+			[Functions.Random] = "rand",
+			[Functions.Sin] = "sin",
+			[Functions.Cos] = "cos",
+			[Functions.Tan] = "tan",
+			[Functions.Asin] = "asin",
+			[Functions.Acos] = "acos",
+			[Functions.Atan] = "atan",
+			[Functions.Guid] = "generateUUIDv4",
+			[Functions.Date] = "toDate",
+			[Functions.Time] = "toTime",
+			[Functions.Now] = "now",
+			[Functions.Day] = "toDayOfMonth",
+			[Functions.Month] = "toMonth",
+			[Functions.Year] = "toYear",
+			[Functions.Week] = "toWeek",
+			[Functions.Hour] = "toHour",
+			[Functions.Minute] = "toMinute",
+			[Functions.Second] = "toSecond",
+			[Functions.Concat] = "concat",
+			[Functions.Format] = "format",
+			[Functions.Length] = "lengthUTF8",
+			[Functions.Trim] = "trim",
+			[Functions.TrimEnd] = "trimRight",
+			[Functions.TrimStart] = "trimLeft",
+			[Functions.Substring] = "substringUTF8",
+			[Functions.Stuff] = "overlayUTF8",
+			[Functions.Reverse] = "reverseUTF8",
+			[Functions.Replace] = "replaceAll",
+			[Functions.Replicate] = "repeat",
+			[Functions.Lower] = "lowerUTF8",
+			[Functions.Upper] = "upperUTF8",
+		};
 		#endregion
 
 		#region 私有构造
@@ -153,46 +333,28 @@ public class ClickHouseExpressionVisitor : ExpressionVisitorBase
 		public string GetAlias(string alias) => QuoteIdentifier(alias);
 		public string GetSymbol(Operator @operator) => null;
 		public string GetIdentifier(string name) => QuoteIdentifier(name);
-		public string GetIdentifier(IIdentifier identifier) => this.GetIdentifier(identifier.Name);
+		public string GetIdentifier(IIdentifier identifier) =>
+			identifier is TableIdentifier table && table.Name.Contains('.') ?
+				string.Join('.', table.Name.Split('.').Select(QuoteIdentifier)) : this.GetIdentifier(identifier.Name);
 		public string GetIdentifier(ReturningKind kind) => throw new NotSupportedException();
 
-		public string GetDataType(DataType type, int length, byte precision, byte scale) => type.DbType switch
+		public string GetDataType(DataType type, int length, byte precision, byte scale)
 		{
-			DbType.Object => type.ToString(),
-			DbType.Decimal or DbType.Currency when precision == 0 => "Decimal(18,2)",
-			DbType.VarNumeric => ClickHouseUtility.GetDataType(DbType.Decimal, length, precision > 0 ? precision : 18, scale, false),
-			DbType.StringFixedLength or DbType.AnsiStringFixedLength when length <= 0 => "String",
-			_ => ClickHouseUtility.GetDataType(type.DbType, length, precision, scale, false),
-		};
+			var name = type.DbType == DbType.Object ? type.Name :
+				ClickHouseUtility.GetDataType(type.DbType, length, precision, scale, false);
+			return type.IsArray ? $"Array({name})" : name;
+		}
 
 		public string GetMethodName(MethodExpression method)
 		{
-			if(method.Name.Equals(Functions.Concat, StringComparison.OrdinalIgnoreCase))
-				return "concat";
-			if(method.Name.Equals(Functions.Coalesce, StringComparison.OrdinalIgnoreCase))
-				return "coalesce";
 			if(method.Name.Equals(Functions.IsNull, StringComparison.OrdinalIgnoreCase))
-				return "IFNULL";
-			if(method.Name.Equals(Functions.Stuff, StringComparison.OrdinalIgnoreCase))
-				return "INSERT";
-			if(method.Name.Equals(Functions.Replicate, StringComparison.OrdinalIgnoreCase))
-				return "REPEAT";
-			if(method.Name.Equals(Functions.Substring, StringComparison.OrdinalIgnoreCase))
-				return "SUBSTR";
-			if(method.Name.Equals(Functions.TrimEnd, StringComparison.OrdinalIgnoreCase))
-				return "RTRIM";
-			if(method.Name.Equals(Functions.TrimStart, StringComparison.OrdinalIgnoreCase))
-				return "LTRIM";
-			if(method.Name.Equals(Functions.Random, StringComparison.OrdinalIgnoreCase))
-				return "RAND";
-			if(method.Name.Equals(Functions.Guid, StringComparison.OrdinalIgnoreCase))
-				return "UUID";
+				return method.Arguments?.Count == 1 ? "isNull" : "ifNull";
 
 			return method switch
 			{
 				AggregateExpression aggregate => GetAggregateName(aggregate.Function),
-				SequenceExpression sequence => GetSequenceName(sequence),
-				_ => method.Name,
+				SequenceExpression sequence => throw new DataException(string.Format(Properties.Resources.ExpressionVisitor_SequenceUnsupported_Message, sequence.Method)),
+				_ => _functions.TryGetValue(method.Name, out var name) ? name : method.Name,
 			};
 		}
 		#endregion
@@ -209,22 +371,13 @@ public class ClickHouseExpressionVisitor : ExpressionVisitorBase
 			DataAggregateFunction.Average => "avgOrNull",
 			DataAggregateFunction.Maximum => "maxOrNull",
 			DataAggregateFunction.Minimum => "minOrNull",
-			DataAggregateFunction.Median => "medianOrNull",
+			DataAggregateFunction.Median => "quantileExactInclusiveOrNull(0.5)",
 			DataAggregateFunction.Deviation => "stddevSampOrNull",
 			DataAggregateFunction.DeviationPopulation => "stddevPopOrNull",
 			DataAggregateFunction.Variance => "varSampOrNull",
 			DataAggregateFunction.VariancePopulation => "varPopOrNull",
 			_ => throw new NotSupportedException(string.Format(Properties.Resources.ExpressionVisitor_AggregateInvalid_Message, function)),
 		};
-
-		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-		private static string GetSequenceName(SequenceExpression sequence)
-		{
-			if(sequence.Method != SequenceMethod.Current)
-				throw new DataException(string.Format(Properties.Resources.ExpressionVisitor_SequenceUnsupported_Message, sequence.Method.ToString()));
-
-			return "LAST_INSERT_ID";
-		}
 		#endregion
 	}
 

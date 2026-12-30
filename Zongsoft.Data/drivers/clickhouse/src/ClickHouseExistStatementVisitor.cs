@@ -32,13 +32,19 @@ public class ClickHouseExistStatementVisitor : ExistStatementVisitor
 	#endregion
 
 	#region 重写方法
+	protected override void VisitSelect(ExpressionVisitorContext context, SelectClause clause) => context.WriteLine().Write("SELECT 1");
 	protected override void OnVisit(ExpressionVisitorContext context, ExistStatement statement)
 	{
 		//调用基类同名方法
 		base.OnVisit(context, statement);
-
 		//限制最多只返回一条记录
 		context.Write(" LIMIT 1");
+	}
+
+	protected override void OnVisited(ExpressionVisitorContext context, ExistStatement statement)
+	{
+		base.OnVisited(context, statement);
+		ClickHouseExpressionVisitor.VisitSettings(context);
 	}
 	#endregion
 }
