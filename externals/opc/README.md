@@ -16,6 +16,10 @@
 
 The raw dictionary exposes explicit parameters; typed reads supply defaults. `Value` retains all explicit main parameters and extension properties. Retaining an unknown entry does not mean the OPC client consumes it. See the [Core settings contract](../../Zongsoft.Core/docs/settings.md) for the complete rules.
 
+## Array Types
+
+[`OpcNodeType.Type`](src/OpcNodeType.cs) preserves the array rank declared by the node. A one-dimensional `Int32` array maps to `int[]` and a two-dimensional one to `int[,]`. A `ByteString` scalar maps to `byte[]` and a one-dimensional array of `ByteString` values to `byte[][]`. If the element type is unknown, the array retains its declared rank and uses `object` elements, as in `object[,]`.
+
 ## Asynchronous Notifications and Lifetime
 
 Use `Subscriber.Consume(Func<Subscriber, Entry, object, CancellationToken, ValueTask>)` for asynchronous notification handlers. Notifications are processed in order. `SubscriberOptions.NotificationCapacity` limits pending notifications and defaults to 2048; capacity overflow is reported by `FlushAsync` or `DisposeAsync`. The three-argument `Consume(Action)` overload is for local handlers that finish synchronously.

@@ -744,6 +744,12 @@
   <data name="TypeAlias.InvalidFirstCharacter.Message" xml:space="preserve">
 		<value>The type name or namespace must begin with a letter or an underscore.</value>
 	</data>
+  <data name="TypeAlias.InvalidSyntax.Message" xml:space="preserve">
+		<value>Invalid type alias at position {0}.</value>
+	</data>
+  <data name="TypeAlias.Unresolvable.Message" xml:space="preserve">
+		<value>Cannot resolve the type alias '{0}'.</value>
+	</data>
   <data name="Serialization.Immutable.Message" xml:space="preserve">
 		<value>The serialization options is immutable.</value>
 	</data>

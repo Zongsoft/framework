@@ -16,6 +16,10 @@
 
 原始字典只返回显式参数，默认值由类型化读取提供。`Value` 保留全部显式主参数与扩展属性；保留未知项不意味着 OPC 客户端会使用它们。完整规则见 [Core 设置契约](../../Zongsoft.Core/docs/settings.zh-Hans.md)。
 
+## 数组类型
+
+[`OpcNodeType.Type`](src/OpcNodeType.cs) 按节点声明的维数返回数组类型。一维 `Int32` 数组对应 `int[]`，二维对应 `int[,]`。`ByteString` 标量对应 `byte[]`，一维 `ByteString` 数组对应 `byte[][]`。无法识别元素类型时，已指定维数的数组仍保留维数，例如 `object[,]`。
+
 ## 异步通知与生命周期
 
 异步通知处理器使用 `Subscriber.Consume(Func<Subscriber, Entry, object, CancellationToken, ValueTask>)`，通知按顺序处理。`SubscriberOptions.NotificationCapacity` 限制待处理通知数量，默认值为 2048；超出容量时，通过 `FlushAsync` 或 `DisposeAsync` 报告错误。三参数 `Consume(Action)` 用于同步完成的本地处理器。

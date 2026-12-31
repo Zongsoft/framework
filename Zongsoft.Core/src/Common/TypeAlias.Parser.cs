@@ -15,8 +15,6 @@
  */
 
 using System;
-using System.Linq;
-using System.Text;
 using System.Reflection;
 using System.Collections.Generic;
 
@@ -25,11 +23,8 @@ namespace Zongsoft.Common;
 partial class TypeAlias
 {
 	#region 解析方法
-	private static TypeAliasToken ParseCore(ReadOnlySpan<char> text, Action<string> onError = null)
+	private static TypeAliasToken ParseCore(ReadOnlySpan<char> text, bool throwException)
 	{
-		if(text.IsEmpty)
-			return default;
-
 		var context = new AliasContext(text);
 
 		while(context.Move())
@@ -37,22 +32,14 @@ partial class TypeAlias
 			switch(context.State)
 			{
 				case AliasState.None:
+				case AliasState.Nested:
 					DoNone(ref context);
 					break;
 				case AliasState.Type:
 					DoType(ref context);
 					break;
-				case AliasState.Assembly:
-					DoAssembly(ref context);
-					break;
-				case AliasState.Nullable:
-					DoNullable(ref context);
-					break;
-				case AliasState.Arrayable:
-					DoArrayable(ref context);
-					break;
-				case AliasState.Generic:
-					DoGeneric(ref context);
+				case AliasState.TypeFinal:
+					DoTypeFinal(ref context);
 					break;
 				case AliasState.GenericStart:
 					DoGenericStart(ref context);
@@ -60,520 +47,332 @@ partial class TypeAlias
 				case AliasState.GenericFinal:
 					DoGenericFinal(ref context);
 					break;
+				case AliasState.Nullable:
+				case AliasState.ArrayFinal:
+					DoNullable(ref context);
+					break;
+				case AliasState.Arrayable:
+					DoArrayable(ref context);
+					break;
+				case AliasState.Assembly:
+					DoAssembly(ref context);
+					break;
 				case AliasState.Ending:
 					DoEnding(ref context);
 					break;
 			}
 
-			if(context.HasError(out var message))
-			{
-				onError?.Invoke(message);
-				return default;
-			}
+			if(context.State == AliasState.Error)
+				break;
 		}
 
-		return context.GetResult();
-	}
+		if(context.TryComplete(out var result))
+			return result;
 
+		if(throwException)
+			throw new InvalidOperationException(context.Position == 1 ?
+				Properties.Resources.TypeAlias_InvalidFirstCharacter_Message :
+				string.Format(Properties.Resources.TypeAlias_InvalidSyntax_Message, context.Position));
+
+		return default;
+	}
+	#endregion
+
+	#region 状态处理
 	private static void DoNone(ref AliasContext context)
 	{
-		if(context.IsLetter || context.Character == '_')
-			context.Accept(AliasState.Type);
-		else if(context.IsWhitespace)
-			context.Skip();
-		else
-			context.Error(Properties.Resources.TypeAlias_InvalidFirstCharacter_Message);
-	}
-
-	private static bool DoType(ref AliasContext context)
-	{
-		switch(context.Character)
-		{
-			case '.':
-			case '+': //nested type
-				context.Accept();
-
-				if(context.Move())
-				{
-					if(context.IsLetter || context.Character == '_')
-						context.Accept();
-					else
-						context.Error(Properties.Resources.TypeAlias_InvalidFirstCharacter_Message);
-				}
-				break;
-			case '@':
-				context.Accept(AliasState.Assembly);
-				break;
-			case ',':
-				if(context.Depth > 0)
-					context.Accept(AliasState.Generic);
-				else
-					context.Accept(AliasState.Assembly);
-				break;
-			case '<':
-				context.Accept(AliasState.GenericStart);
-				break;
-			case '>':
-				if(context.Depth > 0)
-					context.Accept(AliasState.GenericFinal);
-				else
-					context.Error($"Syntax error: The '>' symbol at {context.Position} character missing matching generic argument starter.");
-				break;
-			case '?':
-				context.Accept(AliasState.Nullable);
-				break;
-			case '[':
-				context.Accept(AliasState.Arrayable);
-				break;
-			default:
-				if(context.IsLetterOrDigit || context.Character == '_')
-					context.Accept();
-				else if(context.IsWhitespace)
-					context.Accept(AliasState.Ending);
-				else
-					context.Error($"The type name contains the illegal character '{context.Character}', located at the {context.Position} character.");
-				break;
-		}
-
-		return context.State != AliasState.Type;
-	}
-
-	private static bool DoAssembly(ref AliasContext context)
-	{
-		switch(context.Character)
-		{
-			case '.':
-				context.Accept();
-
-				if(context.Move())
-				{
-					if(context.IsLetterOrDigit || context.Character == '_' || context.Character == '-')
-						context.Accept();
-					else
-						context.Error($"The assembly name contains the illegal character '{context.Character}', located at the {context.Position} character.");
-				}
-				break;
-			case '>':
-				if(context.Depth > 0)
-					context.Accept(AliasState.GenericFinal);
-				else
-					context.Error($"Syntax error: The '>' symbol at {context.Position} character missing matching generic argument starter.");
-				break;
-			default:
-				if(context.IsLetterOrDigit || context.Character == '_' || context.Character == '-')
-					context.Accept();
-				else if(context.IsWhitespace)
-				{
-					if(context.Count > 0)
-						context.Accept(AliasState.Ending);
-					else
-						context.Skip();
-				}
-				else
-					context.Error($"The assembly name contains the illegal character '{context.Character}', located at the {context.Position} character.");
-				break;
-		}
-
-		return context.State != AliasState.Assembly;
-	}
-
-	private static bool DoNullable(ref AliasContext context)
-	{
-		switch(context.Character)
-		{
-			case '@':
-				context.Accept(AliasState.Assembly);
-				break;
-			case ',':
-				if(context.Depth > 0)
-					context.Accept(AliasState.Generic);
-				else
-					context.Accept(AliasState.Assembly);
-				break;
-			case '>':
-				if(context.Depth > 0)
-					context.Accept(AliasState.GenericFinal);
-				else
-					context.Error($"Syntax error: The '>' symbol at {context.Position} character missing matching generic argument starter.");
-				break;
-			case '[':
-				context.Accept(AliasState.Arrayable);
-				break;
-			default:
-				if(context.IsWhitespace)
-					context.Skip();
-				else
-					context.Error($"The type name contains the illegal character '{context.Character}', located at the {context.Position} character.");
-				break;
-		}
-
-		return context.State != AliasState.Nullable;
-	}
-
-	private static bool DoArrayable(ref AliasContext context)
-	{
-		switch(context.Character)
-		{
-			case ']':
-				context.Accept(AliasState.Ending);
-				break;
-			case '@':
-				context.Accept(AliasState.Assembly);
-				break;
-			case ',':
-				if(context.Depth > 0)
-					context.Accept(AliasState.Generic);
-				else
-					context.Accept(AliasState.Assembly);
-				break;
-			case '>':
-				if(context.Depth > 0)
-					context.Accept(AliasState.GenericFinal);
-				else
-					context.Error($"Syntax error: The '>' symbol at {context.Position} character missing matching generic argument starter.");
-				break;
-			default:
-				if(context.IsWhitespace)
-					context.Skip();
-				else
-					context.Error($"Illegal character at the {context.Position}th character position.");
-				break;
-		}
-
-		return context.State != AliasState.Arrayable;
-	}
-
-	private static void DoGeneric(ref AliasContext context)
-	{
 		if(context.IsWhitespace)
-		{
-			context.Skip();
 			return;
-		}
 
-		if(context.IsLetter || context.Character == '_')
+		if(context.IsNameStart)
 			context.Accept(AliasState.Type);
 		else
-			context.Error(Properties.Resources.TypeAlias_InvalidFirstCharacter_Message);
+			context.Fail();
+	}
+
+	private static void DoType(ref AliasContext context)
+	{
+		if(context.IsNameCharacter)
+			context.Accept();
+		else if(context.Character == '.' && !context.IsNested)
+		{
+			context.Accept();
+
+			if(context.Move() && context.IsNameStart)
+				context.Accept();
+			else
+				context.Fail();
+		}
+		else
+		{
+			context.EndName();
+			DoTypeFinal(ref context);
+		}
+	}
+
+	private static void DoTypeFinal(ref AliasContext context)
+	{
+		if(context.Character == '<')
+			context.State = AliasState.GenericStart;
+		else
+			DoGenericFinal(ref context);
 	}
 
 	private static void DoGenericStart(ref AliasContext context)
 	{
 		if(context.IsWhitespace)
+			return;
+
+		if(!context.IsNameStart)
 		{
-			context.Skip();
+			context.Fail();
 			return;
 		}
 
-		switch(context.Character)
-		{
-			case '>':
-				context.Accept(AliasState.GenericFinal);
-				break;
-			default:
-				if(context.IsLetter || context.Character == '_')
-					context.Accept(AliasState.Type);
-				else
-					context.Error(Properties.Resources.TypeAlias_InvalidFirstCharacter_Message);
-				break;
-		}
+		context.BeginArgument();
+		context.Accept(AliasState.Type);
 	}
 
 	private static void DoGenericFinal(ref AliasContext context)
 	{
 		switch(context.Character)
 		{
-			case '@':
-				context.Accept(AliasState.Assembly);
-				break;
-			case ',':
-				if(context.Depth > 0)
-					context.Accept(AliasState.Generic);
-				else
-					context.Accept(AliasState.Assembly);
-				break;
-			case '>':
-				if(context.Depth > 0)
-					context.Accept(AliasState.GenericFinal);
-				else
-					context.Error($"Syntax error: The '>' symbol at {context.Position} character missing matching generic argument starter.");
+			case '+':
+				context.State = AliasState.Nested;
 				break;
 			case '?':
-				context.Accept(AliasState.Nullable);
-				break;
-			case '[':
-				context.Accept(AliasState.Arrayable);
+				context.SetNullable();
 				break;
 			default:
-				if(context.IsWhitespace)
-					context.Skip();
-				else
-					context.Error($"The type name contains the illegal character '{context.Character}', located at the {context.Position} character.");
+				DoNullable(ref context);
 				break;
+		}
+	}
+
+	private static void DoNullable(ref AliasContext context)
+	{
+		if(context.Character == '[')
+		{
+			context.Rank = 0;
+			context.State = AliasState.Arrayable;
+		}
+		else
+			DoEnding(ref context);
+	}
+
+	private static void DoArrayable(ref AliasContext context)
+	{
+		// 0 表示向量 []，1 表示非向量一维数组 [*]，其余维数由逗号指定。
+		if(context.Character == ']')
+			context.EndArray();
+		else if(context.Character == '*' && context.Rank == 0)
+			context.Rank = 1;
+		else if(context.Character == ',' && context.Rank != 1 && context.Rank < 32)
+			context.Rank = context.Rank == 0 ? 2 : context.Rank + 1;
+		else if(!context.IsWhitespace)
+			context.Fail();
+	}
+
+	private static void DoAssembly(ref AliasContext context)
+	{
+		if(context.IsNameCharacter || context.Character == '-')
+			context.Accept();
+		else if(context.IsEmpty)
+		{
+			if(!context.IsWhitespace)
+				context.Fail();
+		}
+		else if(context.Character == '.')
+		{
+			context.Accept();
+
+			if(context.Move() && (context.IsNameCharacter || context.Character == '-'))
+				context.Accept();
+			else
+				context.Fail();
+		}
+		else
+		{
+			context.EndAssembly();
+			DoEnding(ref context);
 		}
 	}
 
 	private static void DoEnding(ref AliasContext context)
 	{
-		//循环跳过空白字符
 		if(context.IsWhitespace)
-		{
-			context.Skip();
 			return;
-		}
 
-		switch(context.Previous)
+		switch(context.Character)
 		{
-			case AliasState.Type:
-				DoTypeEnding(ref context);
+			case ',' or '>' when context.HasParent:
+				context.EndArgument();
 				break;
-			case AliasState.Nullable:
-				DoNullableEnding(ref context);
+			case ',' or '@' when context.State != AliasState.Ending:
+				context.State = AliasState.Assembly;
 				break;
-			case AliasState.Arrayable:
-				DoArrayableEnding(ref context);
+			default:
+				context.Fail();
 				break;
-			case AliasState.Assembly:
-				DoAssemblyEnding(ref context);
-				break;
-		}
-
-		static void DoTypeEnding(ref AliasContext context)
-		{
-			switch(context.Character)
-			{
-				case '@':
-					context.Accept(AliasState.Assembly);
-					break;
-				case ',':
-					if(context.Depth > 0)
-						context.Accept(AliasState.Generic);
-					else
-						context.Accept(AliasState.Assembly);
-					break;
-				case '<':
-					context.Accept(AliasState.GenericStart);
-					break;
-				case '>':
-					if(context.Depth > 0)
-						context.Accept(AliasState.GenericFinal);
-					else
-						context.Error($"Syntax error: The '>' symbol at {context.Position} character missing matching generic argument starter.");
-					break;
-				case '[':
-					context.Accept(AliasState.Arrayable);
-					break;
-				default:
-					context.Error($"The type name contains the illegal character '{context.Character}', located at the {context.Position} character.");
-					break;
-			}
-		}
-
-		static void DoNullableEnding(ref AliasContext context)
-		{
-			switch(context.Character)
-			{
-				case '@':
-					context.Accept(AliasState.Assembly);
-					break;
-				case ',':
-					if(context.Depth > 0)
-						context.Accept(AliasState.Generic);
-					else
-						context.Accept(AliasState.Assembly);
-					break;
-				case '>':
-					if(context.Depth > 0)
-						context.Accept(AliasState.GenericFinal);
-					else
-						context.Error($"Syntax error: The '>' symbol at {context.Position} character missing matching generic argument starter.");
-					break;
-				case '[':
-					context.Accept(AliasState.Arrayable);
-					break;
-				default:
-					context.Error($"The type name contains the illegal character '{context.Character}', located at the {context.Position} character.");
-					break;
-			}
-		}
-
-		static void DoArrayableEnding(ref AliasContext context)
-		{
-			switch(context.Character)
-			{
-				case '@':
-					context.Accept(AliasState.Assembly);
-					break;
-				case ',':
-					if(context.Depth > 0)
-						context.Accept(AliasState.Generic);
-					else
-						context.Accept(AliasState.Assembly);
-					break;
-				case '>':
-					if(context.Depth > 0)
-						context.Accept(AliasState.GenericFinal);
-					else
-						context.Error($"Syntax error: The '>' symbol at {context.Position} character missing matching generic argument starter.");
-					break;
-				default:
-					context.Error($"The type name contains the illegal character '{context.Character}', located at the {context.Position} character.");
-					break;
-			}
-		}
-
-		static void DoAssemblyEnding(ref AliasContext context)
-		{
-			switch(context.Character)
-			{
-				case ',':
-					if(context.Depth > 0)
-						context.Accept(AliasState.Generic);
-					else
-						context.Error($"The assembly name is followed by invalid comma-separated content.");
-					break;
-				case '>':
-					if(context.Depth > 0)
-						context.Accept(AliasState.GenericFinal);
-					else
-						context.Error($"Syntax error: The '>' symbol at {context.Position} character missing matching generic argument starter.");
-					break;
-				default:
-					context.Error($"The type name contains the illegal character '{context.Character}', located at the {context.Position} character.");
-					break;
-			}
 		}
 	}
 	#endregion
 
 	#region 嵌套结构
-	[Flags]
-	private enum TypeAliasFlags
-	{
-		None,
-		Nullable,
-		Arrayable,
-	}
-
-	private readonly struct TypeAliasToken
+	private struct TypeAliasToken
 	{
 		#region 成员字段
-		private readonly IReadOnlyList<TypeAliasToken> _genericArguments;
-		#endregion
-
-		#region 构造函数
-		public TypeAliasToken(string type, TypeAliasFlags flags, IReadOnlyList<TypeAliasToken> genericArguments = null) : this(type, null, flags, genericArguments) { }
-		public TypeAliasToken(string type, string assembly, TypeAliasFlags flags, IReadOnlyList<TypeAliasToken> genericArguments = null)
-		{
-			this.Type = type;
-			this.Assembly = assembly;
-			this.Flags = flags;
-			_genericArguments = genericArguments;
-		}
+		private List<TypeAliasToken> _arguments;
+		private List<(string Name, int Offset)> _nested;
+		private List<int> _ranks;
 		#endregion
 
 		#region 公共字段
-		public readonly string Type;
-		public readonly string Assembly;
-		public readonly TypeAliasFlags Flags;
-		#endregion
-
-		#region 公共属性
-		public readonly bool HasGenericArguments => _genericArguments != null && _genericArguments.Count > 0;
-		public readonly IReadOnlyList<TypeAliasToken> GenericArguments => _genericArguments;
-		public readonly bool Nullable => (this.Flags & TypeAliasFlags.Nullable) == TypeAliasFlags.Nullable;
-		public readonly bool Arrayable => (this.Flags & TypeAliasFlags.Arrayable) == TypeAliasFlags.Arrayable;
+		public string Name;
+		public string Assembly;
+		public bool Nullable;
 		#endregion
 
 		#region 公共方法
-		public Type ToType(bool throwException) => GetType(this, null, null, throwException);
-		public Type ToType(Func<AssemblyName, Assembly> assemblyResolver, Func<Assembly, string, bool, Type> typeResolver, bool throwException) => GetType(this, assemblyResolver, typeResolver, throwException);
-		public TypeAliasToken Clone(string assembly) => new(this.Type, assembly, this.Flags, _genericArguments);
-		public TypeAliasToken Clone(TypeAliasFlags flags) => new(this.Type, this.Assembly, flags, _genericArguments);
-		public TypeAliasToken Clone(IReadOnlyList<TypeAliasToken> genericArguments) => new(this.Type, this.Assembly, this.Flags, genericArguments);
-		#endregion
-
-		#region 重写方法
-		public override string ToString()
+		public void AddName(string name)
 		{
-			string result;
-
-			if(this.HasGenericArguments)
-			{
-				if(this.Nullable)
-					result = this.Arrayable ? $"{this.Type}<{GetGenericArguments(this.GenericArguments)}>?[]" : $"{this.Type}<{GetGenericArguments(this.GenericArguments)}>?";
-				else
-					result = this.Arrayable ? $"{this.Type}<{GetGenericArguments(this.GenericArguments)}>[]" : $"{this.Type}<{GetGenericArguments(this.GenericArguments)}>";
-			}
+			if(this.Name == null)
+				this.Name = name;
 			else
+				(_nested ??= []).Add((name, _arguments?.Count ?? 0));
+		}
+
+		public void AddArgument(TypeAliasToken argument) => (_arguments ??= []).Add(argument);
+		public void AddArray(int rank) => (_ranks ??= []).Add(rank);
+
+		public readonly Type ToType(Func<AssemblyName, Assembly> assemblyResolver, Func<Assembly, string, bool, Type> typeResolver, bool throwException, bool ignoreCase)
+		{
+			if(this.Name == null)
+				return null;
+
+			var count = _arguments?.Count ?? 0;
+			var type = this.GetDefinition(count, assemblyResolver, typeResolver, throwException, ignoreCase);
+			if(type == null)
+				return null;
+
+			Type[] arguments = null;
+			if(count > 0)
 			{
-				if(this.Nullable)
-					result = this.Arrayable ? $"{this.Type}?[]" : $"{this.Type}?";
-				else
-					result = this.Arrayable ? $"{this.Type}[]" : this.Type;
+				arguments = new Type[count];
+
+				for(int i = 0; i < count; i++)
+				{
+					arguments[i] = _arguments[i].ToType(assemblyResolver, typeResolver, throwException, ignoreCase);
+					if(arguments[i] == null)
+						return null;
+				}
 			}
 
-			return string.IsNullOrEmpty(this.Assembly) ? result : $"{result}@{this.Assembly}";
+			try
+			{
+				if(arguments != null)
+					type = type.MakeGenericType(arguments);
+
+				if(this.Nullable)
+					type = typeof(Nullable<>).MakeGenericType(type);
+
+				// C# 先写外层数组，构造类型时从最内层开始。
+				if(_ranks != null)
+				{
+					for(int i = _ranks.Count - 1; i >= 0; i--)
+						type = _ranks[i] == 0 ? type.MakeArrayType() : type.MakeArrayType(_ranks[i]);
+				}
+
+				return type.ContainsGenericParameters ? null : type;
+			}
+			catch(Exception ex) when(!throwException && ex is ArgumentException or TypeLoadException or NotSupportedException)
+			{
+				return null;
+			}
 		}
 		#endregion
 
 		#region 私有方法
-		private static string GetGenericArguments(IReadOnlyList<TypeAliasToken> aliases)
+		private readonly Type GetDefinition(int count, Func<AssemblyName, Assembly> assemblyResolver, Func<Assembly, string, bool, Type> typeResolver, bool throwException, bool ignoreCase)
 		{
-			if(aliases == null || aliases.Count == 0)
-				return null;
+			var type = this.GetMappedType(out var start);
+			var arity = _nested != null && start < _nested.Count ? _nested[start].Offset : count;
 
-			if(aliases.Count == 1)
-				return aliases[0].ToString();
-
-			var text = new StringBuilder();
-
-			for(int i = 0; i < aliases.Count; i++)
+			if(type == null)
 			{
-				if(i > 0)
-					text.Append(", ");
+				var name = this.Name.Contains('.') ? this.Name : $"System.{this.Name}";
 
-				text.Append(aliases[i].ToString());
+				if(arity > 0)
+					name += $"`{arity}";
+
+				if(this.Assembly != null)
+					name += $", {this.Assembly}";
+
+				type = assemblyResolver == null && typeResolver == null ?
+					Type.GetType(name, throwException, ignoreCase) :
+					Type.GetType(name, assemblyResolver, typeResolver, throwException, ignoreCase);
 			}
 
-			return text.ToString();
-		}
-
-		private static TypeInfo GetType(TypeAliasToken alias, Func<AssemblyName, Assembly> assemblyResolver, Func<Assembly, string, bool, Type> typeResolver, bool throwException)
-		{
-			if(string.IsNullOrEmpty(alias.Type))
+			if(type == null || (type.IsGenericTypeDefinition ? type.GetGenericArguments().Length : 0) != arity)
 				return null;
 
-			if(!_aliases.TryGet(alias.Type, out var type))
-			{
-				var typeName = alias.Type.Contains('.') ? alias.Type : $"{nameof(System)}.{alias.Type}";
-				if(alias.HasGenericArguments)
-					typeName += $"`{alias.GenericArguments.Count}";
-				if(!string.IsNullOrEmpty(alias.Assembly))
-					typeName = $"{typeName}, {alias.Assembly}";
+			if(_nested == null)
+				return type;
 
-				if(assemblyResolver == null && typeResolver == null)
-					type = System.Type.GetType(typeName, throwException, true)?.GetTypeInfo();
-				else
-					type = System.Type.GetType(typeName, assemblyResolver, typeResolver, throwException, true)?.GetTypeInfo();
+			//每一层的类型名只带本层声明的泛型参数个数，最终构造时则需要所有外层实参
+			for(int i = start; i < _nested.Count; i++)
+			{
+				var (name, offset) = _nested[i];
+				arity = (i + 1 < _nested.Count ? _nested[i + 1].Offset : count) - offset;
+				type = GetNestedType(type, arity == 0 ? name : $"{name}`{arity}", throwException, ignoreCase);
 
 				if(type == null)
 					return null;
 			}
 
-			if(type.ContainsGenericParameters && alias.HasGenericArguments)
+			return type;
+		}
+
+		private readonly Type GetMappedType(out int start)
+		{
+			start = 0;
+			var name = this.Name;
+			_aliases.TryGet(name, out var type);
+
+			if(_nested == null)
+				return type;
+
+			// 已登记的别名本身可以包含加号。优先匹配第一组泛型实参之前的最长别名。
+			for(int i = 0; i < _nested.Count && _nested[i].Offset == 0; i++)
 			{
-				var types = alias.GenericArguments.Select(token => GetType(token, assemblyResolver, typeResolver, throwException)).ToArray();
-				if(type.GenericTypeParameters.Length == types.Length)
-					type = type.MakeGenericType(types).GetTypeInfo();
+				name += $"+{_nested[i].Name}";
+
+				if(_aliases.TryGet(name, out var mapped))
+				{
+					type = mapped;
+					start = i + 1;
+				}
 			}
 
-			if(alias.Nullable)
-				type = typeof(Nullable<>).MakeGenericType(type).GetTypeInfo();
-			if(alias.Arrayable)
-				type = type.MakeArrayType().GetTypeInfo();
-
 			return type;
+		}
+
+		private static Type GetNestedType(Type type, string name, bool throwException, bool ignoreCase)
+		{
+			const BindingFlags FLAGS = BindingFlags.Public | BindingFlags.NonPublic;
+			var nested = type.GetNestedType(name, FLAGS);
+
+			if(nested != null || !ignoreCase)
+				return nested;
+
+			try
+			{
+				return type.GetNestedType(name, FLAGS | BindingFlags.IgnoreCase);
+			}
+			catch(AmbiguousMatchException) when(!throwException)
+			{
+				return null;
+			}
 		}
 		#endregion
 	}
@@ -582,221 +381,134 @@ partial class TypeAlias
 	{
 		None,
 		Type,
-		Generic,
+		TypeFinal,
+		Nested,
 		GenericStart,
 		GenericFinal,
 		Nullable,
 		Arrayable,
+		ArrayFinal,
 		Assembly,
 		Ending,
-	}
-
-	private readonly struct StackToken
-	{
-		public StackToken(int depth, ReadOnlySpan<char> type, TypeAliasFlags flags)
-		{
-			this.Depth = depth;
-			this.Token = new TypeAliasToken(type.ToString(), flags);
-		}
-		public StackToken(int depth, TypeAliasToken token)
-		{
-			this.Depth = depth;
-			this.Token = token;
-		}
-
-		public readonly TypeAliasToken Token;
-		public readonly int Depth;
-
-		public override string ToString() => $"{this.Depth}#{this.Token}";
+		Error,
 	}
 
 	private ref struct AliasContext
 	{
-		#region 私有字段
+		#region 成员字段
 		private readonly ReadOnlySpan<char> _text;
-		private AliasState _state;
-		private AliasState _previous;
-		private char _character;
-		private int _position;
-		private int _depth;
-		private int _count;
-		private int _whitespaces;
-		private string _errorMessage;
-
-		private TypeAliasFlags _flags;
-		private ReadOnlySpan<char> _type;
-		private ReadOnlySpan<char> _assembly;
-		private readonly Stack<StackToken> _stack;
+		private int _start;
+		private int _length;
+		private TypeAliasToken _current;
+		private Stack<TypeAliasToken> _stack;
 		#endregion
 
 		#region 构造函数
-		public AliasContext(ReadOnlySpan<char> text)
-		{
-			_text = text;
-			_state = AliasState.None;
-			_previous = AliasState.None;
-			_character = '\0';
-			_position = 0;
-			_count = 0;
-			_depth = 0;
-			_errorMessage = null;
-			_flags = TypeAliasFlags.None;
-			_stack = new();
-		}
+		public AliasContext(ReadOnlySpan<char> text) => _text = text;
 		#endregion
 
 		#region 公共属性
-		public TypeAliasFlags Flags => _flags;
-		public AliasState State => _state;
-		public AliasState Previous => _previous;
-		public int Depth => _depth;
-		public int Count => _count;
-		public int Position => _position;
-		public char Character => _character;
-		public bool IsLetter => char.IsLetter(_character);
-		public bool IsLetterOrDigit => char.IsLetterOrDigit(_character);
-		public bool IsWhitespace => char.IsWhiteSpace(_character);
+		public AliasState State { get; set; }
+		public int Rank { get; set; }
+		public int Position { get; private set; }
+		public char Character { get; private set; }
+		public readonly bool IsEmpty => _length == 0;
+		public readonly bool IsNested => _current.Name != null;
+		public readonly bool HasParent => _stack?.Count > 0;
+		public readonly bool IsWhitespace => char.IsWhiteSpace(this.Character);
+		public readonly bool IsNameStart => char.IsLetter(this.Character) || this.Character == '_';
+		public readonly bool IsNameCharacter => char.IsLetterOrDigit(this.Character) || this.Character == '_';
 		#endregion
 
 		#region 公共方法
 		public bool Move()
 		{
-			if(_position < _text.Length)
-			{
-				_character = _text[_position++];
-				return true;
-			}
+			if(++this.Position > _text.Length)
+				return false;
 
-			_position = _text.Length + 1;
-			_character = '\0';
-			return false;
+			this.Character = _text[this.Position - 1];
+			return true;
 		}
 
-		public void Error(string message) => _errorMessage = message;
-		public readonly bool HasError(out string message)
+		public void Fail() => this.State = AliasState.Error;
+		public void Accept()
 		{
-			message = _errorMessage;
-			return message != null;
+			if(_length == 0)
+				_start = this.Position - 1;
+
+			_length++;
 		}
 
-		public void Skip()
-		{
-			if(_count > 0)
-				_whitespaces++;
-		}
-
-		public void Accept() => _count++;
 		public void Accept(AliasState state)
 		{
-			switch(_state)
-			{
-				case AliasState.None:
-					_count++;
-					break;
-				case AliasState.Generic:
-					if(!_type.IsEmpty)
-						_stack.Push(new StackToken(_depth, _type, _flags));
-					_flags = TypeAliasFlags.None;
-					_count++;
-					break;
-				case AliasState.GenericStart:
-					_stack.Push(new StackToken(_depth++, _type, _flags));
-					_flags = TypeAliasFlags.None;
-					_count++;
-					break;
-				case AliasState.Type:
-					_type = this.Reset();
-					break;
-				case AliasState.Assembly:
-					_assembly = this.Reset();
-					break;
-				case AliasState.Arrayable:
-					if(_type.IsEmpty && _stack.TryPop(out var token))
-						_stack.Push(new StackToken(token.Depth, token.Token.Clone(token.Token.Flags | TypeAliasFlags.Arrayable)));
-					else
-						this.Mark(TypeAliasFlags.Arrayable);
-					break;
-			}
-
-			switch(state)
-			{
-				case AliasState.Nullable:
-					if(_state == AliasState.GenericFinal && _stack.TryPop(out var token))
-						_stack.Push(new StackToken(token.Depth, token.Token.Clone(token.Token.Flags | TypeAliasFlags.Nullable)));
-					else
-						this.Mark(TypeAliasFlags.Nullable);
-					break;
-				case AliasState.GenericFinal:
-					var arguments = this.Dedent();
-
-					if(_stack.TryPop(out token))
-					{
-						token = new StackToken(token.Depth, token.Token.Clone(arguments));
-						_stack.Push(token);
-
-						_type = default;
-						_assembly = default;
-						_flags = TypeAliasFlags.None;
-					}
-
-					break;
-			}
-
-			_previous = _state;
-			_state = state;
+			this.Accept();
+			this.State = state;
 		}
 
-		public TypeAliasToken GetResult()
+		public void EndName()
 		{
-			if(_stack.TryPop(out var token))
-				return token.Token;
+			_current.AddName(this.Take());
+			this.State = AliasState.TypeFinal;
+		}
 
-			switch(_state)
-			{
-				case AliasState.Type:
-					_type = this.Reset();
-					break;
-				case AliasState.Assembly:
-					_assembly = this.Reset();
-					break;
-			}
+		public void EndAssembly()
+		{
+			_current.Assembly = this.Take();
+			this.State = AliasState.Ending;
+		}
 
-			return new TypeAliasToken(_type.ToString(), _assembly.ToString(), _flags);
+		public void BeginArgument()
+		{
+			(_stack ??= new()).Push(_current);
+			_current = default;
+		}
+
+		public void EndArgument()
+		{
+			var parent = _stack.Pop();
+			parent.AddArgument(_current);
+			_current = parent;
+			this.State = this.Character == ',' ? AliasState.GenericStart : AliasState.GenericFinal;
+		}
+
+		public void SetNullable()
+		{
+			_current.Nullable = true;
+			this.State = AliasState.Nullable;
+		}
+
+		public void EndArray()
+		{
+			_current.AddArray(this.Rank);
+			this.State = AliasState.ArrayFinal;
+		}
+
+		public bool TryComplete(out TypeAliasToken result)
+		{
+			result = default;
+
+			if(this.HasParent)
+				return false;
+
+			if(this.State == AliasState.Type)
+				this.EndName();
+			else if(this.State == AliasState.Assembly && !this.IsEmpty)
+				this.EndAssembly();
+
+			if(this.State is not (AliasState.TypeFinal or AliasState.GenericFinal or AliasState.Nullable or AliasState.ArrayFinal or AliasState.Ending))
+				return false;
+
+			result = _current;
+			return true;
 		}
 		#endregion
 
 		#region 私有方法
-		private IReadOnlyList<TypeAliasToken> Dedent()
+		private string Take()
 		{
-			var tokens = GetStackTokens(_stack, _depth--);
-
-			if(!_type.IsEmpty)
-				tokens.Add(new TypeAliasToken(_type.ToString(), _assembly.ToString(), _flags));
-
-			return tokens;
-
-			static List<TypeAliasToken> GetStackTokens(Stack<StackToken> stack, int depth)
-			{
-				if(stack.Count == 0 || depth < 0)
-					return [];
-
-				var result = new List<TypeAliasToken>();
-				while(stack.TryPeek(out var token) && token.Depth == depth)
-				{
-					result.Insert(0, stack.Pop().Token);
-				}
-
-				return result;
-			}
-		}
-
-		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-		private TypeAliasFlags Mark(TypeAliasFlags flags) => _flags |= flags;
-		private ReadOnlySpan<char> Reset()
-		{
-			var result = _text.Slice(_position - _count - _whitespaces - 1, _count);
-			_count = 0;
-			return result;
+			var value = _text.Slice(_start, _length);
+			_length = 0;
+			return value.ToString();
 		}
 		#endregion
 	}

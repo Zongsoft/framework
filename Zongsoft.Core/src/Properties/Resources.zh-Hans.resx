@@ -738,6 +738,12 @@
   <data name="TypeAlias.InvalidFirstCharacter.Message" xml:space="preserve">
 		<value>类型名称或命名空间必须以字母或下划线开头。</value>
 	</data>
+  <data name="TypeAlias.InvalidSyntax.Message" xml:space="preserve">
+		<value>类型别名在第 {0} 个字符处无效。</value>
+	</data>
+  <data name="TypeAlias.Unresolvable.Message" xml:space="preserve">
+		<value>无法解析类型别名“{0}”。</value>
+	</data>
   <data name="Serialization.Immutable.Message" xml:space="preserve">
 		<value>序列化选项不可修改。</value>
 	</data>

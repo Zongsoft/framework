@@ -15,6 +15,7 @@
  */
 
 using System;
+using System.Text;
 using System.Reflection;
 using System.Collections;
 using System.Collections.Generic;
@@ -45,96 +46,95 @@ public static partial class TypeAlias
 		if(type == null)
 			return null;
 
-		var elementType = type.IsArray ? type.GetElementType() : type;
+		var elementType = type;
+		while(elementType.IsArray)
+			elementType = elementType.GetElementType();
+
 		elementType = elementType.IsNullable(out var underlyingType) ? underlyingType : elementType;
-		var code = Type.GetTypeCode(elementType);
-
-		string alias;
-		bool simplified;
-
-		if(!elementType.IsEnum && code != TypeCode.Object)
-		{
-			alias = code.ToString();
-			simplified = true;
-		}
-		else
-		{
-			var prototype = elementType.IsGenericType ? elementType.GetGenericTypeDefinition() : elementType;
-			simplified = _aliases.TryGet(prototype, out alias);
-
-			if(!simplified)
-			{
-				var typeName = elementType.IsGenericType ?
-					elementType.Name[..(elementType.Name.Length - GetDigits(elementType.GenericTypeArguments.Length) - 1)] :
-					elementType.Name;
-
-				if(elementType.IsNested)
-				{
-					var declaringName = GetAlias(elementType.DeclaringType, true);
-					alias = $"{declaringName}+{typeName}";
-				}
-				else
-				{
-					simplified = string.Equals(elementType.Namespace, nameof(System));
-					alias = simplified ? typeName : $"{elementType.Namespace}.{typeName}";
-				}
-			}
-
-			if(elementType.IsGenericType)
-			{
-				alias += '<';
-				var arguments = elementType.GenericTypeArguments;
-
-				if(arguments != null && arguments.Length > 0)
-				{
-					for(int i = 0; i < arguments.Length; i++)
-					{
-						if(i > 0)
-							alias += ", ";
-
-						alias += GetAlias(arguments[i], assemblyless);
-					}
-				}
-
-				alias += '>';
-			}
-		}
+		var alias = GetName(elementType, elementType.GenericTypeArguments, assemblyless, out var mapped);
 
 		if(underlyingType != null)
 			alias += '?';
 
+		// 按 C# 的书写顺序，从最外层数组开始标记各层维数。
 		if(type.IsArray)
-			alias += "[]";
+		{
+			if(type.IsSZArray && !type.GetElementType().IsArray)
+				alias += "[]";
+			else
+			{
+				var text = new StringBuilder(alias);
 
-		return simplified || assemblyless || _assemblies.Contains(elementType.Assembly.GetName().Name) ?
-			alias : $"{alias}@{elementType.Assembly.GetName().Name}";
+				for(var array = type; array.IsArray; array = array.GetElementType())
+				{
+					var rank = array.GetArrayRank();
+					if(rank == 1)
+						text.Append(array.IsSZArray ? "[]" : "[*]");
+					else
+						text.Append('[').Append(',', rank - 1).Append(']');
+				}
+
+				alias = text.ToString();
+			}
+		}
+
+		if(mapped || assemblyless)
+			return alias;
+
+		var assembly = elementType.Assembly.GetName().Name;
+		return _assemblies.Contains(assembly) ? alias : $"{alias}@{assembly}";
 	}
 
-	/// <summary>获取指定整数的十进制数的位数。</summary>
-	/// <param name="integer">指定的整数值。</param>
-	/// <returns>返回指定整数的十进制的位数。</returns>
-	private static int GetDigits(int integer)
+	private static string GetName(Type type, ReadOnlySpan<Type> arguments, bool assemblyless, out bool mapped)
 	{
-		if(integer < 10)
-			return 1;
-		if(integer < 100)
-			return 2;
-		if(integer < 1000)
-			return 3;
-		if(integer < 10000)
-			return 4;
-		if(integer < 100000)
-			return 5;
-		if(integer < 1000000)
-			return 6;
-		if(integer < 10000000)
-			return 7;
-		if(integer < 100000000)
-			return 8;
-		if(integer < 1000000000)
-			return 9;
+		var code = Type.GetTypeCode(type);
+		if(!type.IsEnum && code != TypeCode.Object)
+		{
+			mapped = true;
+			return code.ToString();
+		}
 
-		return 10;
+		var prototype = type.IsGenericType ? type.GetGenericTypeDefinition() : type;
+		mapped = _aliases.TryGet(prototype, out var alias);
+
+		if(!mapped)
+		{
+			var system = type.Namespace == nameof(System);
+			var name = type.Name;
+			var index = name.IndexOf('`');
+
+			if(index > 0)
+				name = name[..index];
+
+			if(type.IsNested)
+			{
+				// DeclaringType 是定义。封闭类型的实参按外层到内层的顺序排列。
+				var declaring = type.DeclaringType;
+				var count = arguments.IsEmpty ? 0 : declaring.GetGenericArguments().Length;
+				alias = $"{GetName(declaring, arguments[..count], assemblyless, out mapped)}+{name}";
+				arguments = arguments[count..];
+			}
+			else
+				alias = system || string.IsNullOrEmpty(type.Namespace) ? name : $"{type.Namespace}.{name}";
+
+			// 系统类型的短名和嵌套短名均不能与已登记的别名冲突。
+			if(system && !mapped && _aliases.TryGet(alias, out _))
+				alias = $"System.{alias}";
+		}
+
+		if(arguments.IsEmpty)
+			return alias;
+
+		var text = new StringBuilder(alias).Append('<');
+		for(int i = 0; i < arguments.Length; i++)
+		{
+			if(i > 0)
+				text.Append(", ");
+
+			text.Append(GetAlias(arguments[i], assemblyless));
+		}
+
+		return text.Append('>').ToString();
 	}
 	#endregion
 
@@ -158,8 +158,13 @@ public static partial class TypeAlias
 		if(typeName.IndexOfAny(['`', '=']) > 0)
 			return Type.GetType(typeName, assemblyResolver, typeResolver, throwException, ignoreCase);
 
-		var token = throwException ? ParseCore(typeName, message => throw new InvalidOperationException(message)) : ParseCore(typeName);
-		return string.IsNullOrEmpty(token.Type) ? null : token.ToType(assemblyResolver, typeResolver, throwException);
+		var token = ParseCore(typeName, throwException);
+		var result = token.ToType(assemblyResolver, typeResolver, throwException, ignoreCase);
+
+		if(result == null && throwException)
+			throw new TypeLoadException(string.Format(Properties.Resources.TypeAlias_Unresolvable_Message, typeName));
+
+		return result;
 	}
 	#endregion
 

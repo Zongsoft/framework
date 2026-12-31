@@ -45,6 +45,56 @@ public class ModelDescriptorTest
 	}
 
 	[Fact]
+	public void ClosedGenericModelSurvivesSerialization()
+	{
+		var model = Model.GetDescriptor<GenericRecord<byte[]>>();
+		var restored = Serializer.Json.Deserialize<ModelDescriptor>(Serializer.Json.Serialize(model));
+
+		Assert.Same(typeof(GenericRecord<byte[]>), restored.Type);
+		Assert.Same(typeof(byte[]), restored.Properties["Value"].Type);
+	}
+
+	[Theory]
+	[InlineData(typeof(byte[][]))]
+	[InlineData(typeof(int[,]))]
+	[InlineData(typeof(List<int[,]>))]
+	[InlineData(typeof(int[][,]))]
+	[InlineData(typeof(int[,][]))]
+	[InlineData(typeof(Guid?[][]))]
+	public void ArrayTypesSurviveGenericModelSerialization(Type valueType)
+	{
+		var modelType = typeof(GenericRecord<>).MakeGenericType(valueType);
+		var model = Model.GetDescriptor(modelType);
+		var restored = Serializer.Json.Deserialize<ModelDescriptor>(Serializer.Json.Serialize(model));
+
+		Assert.Same(modelType, restored.Type);
+		Assert.Same(valueType, restored.Properties["Value"].Type);
+	}
+
+	[Fact]
+	public void NonVectorArraySurvivesGenericModelSerialization()
+	{
+		var array = Array.CreateInstance(typeof(int), [3], [-1]);
+		var modelType = typeof(GenericRecord<>).MakeGenericType(array.GetType());
+		var model = Model.GetDescriptor(modelType);
+		var restored = Serializer.Json.Deserialize<ModelDescriptor>(Serializer.Json.Serialize(model));
+
+		Assert.Same(modelType, restored.Type);
+		Assert.Same(array.GetType(), restored.Properties["Value"].Type);
+	}
+
+	[Fact]
+	public void NestedGenericModelSurvivesSerialization()
+	{
+		var model = Model.GetDescriptor<GenericRecord<Guid>.Entry<byte[]>>();
+		var restored = Serializer.Json.Deserialize<ModelDescriptor>(Serializer.Json.Serialize(model));
+
+		Assert.Same(typeof(GenericRecord<Guid>.Entry<byte[]>), restored.Type);
+		Assert.Same(typeof(Guid), restored.Properties["Id"].Type);
+		Assert.Same(typeof(byte[]), restored.Properties["Value"].Type);
+	}
+
+	[Fact]
 	public void ClosedGenericModelsHaveTypedMembers()
 	{
 		var descriptor = Model.GetDescriptor<GenericRecord<string>>();
@@ -751,6 +801,13 @@ public class ModelDescriptorTest
 	public class GenericRecord<T>
 	{
 		public T Value { get; set; }
+
+		[Model("Entry")]
+		public class Entry<TValue>
+		{
+			public T Id { get; set; }
+			public TValue Value { get; set; }
+		}
 	}
 
 	[Model("Logs", "MyLog", Key = [nameof(LogId)])]

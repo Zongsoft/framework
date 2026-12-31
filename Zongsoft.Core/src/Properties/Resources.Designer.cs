@@ -3452,6 +3452,24 @@ namespace Zongsoft.Properties {
                 return ResourceManager.GetString("TypeAlias.InvalidFirstCharacter.Message", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   查找类似 Invalid type alias at position {0}. 的本地化字符串。
+        /// </summary>
+        internal static string TypeAlias_InvalidSyntax_Message {
+            get {
+                return ResourceManager.GetString("TypeAlias.InvalidSyntax.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 Cannot resolve the type alias &apos;{0}&apos;. 的本地化字符串。
+        /// </summary>
+        internal static string TypeAlias_Unresolvable_Message {
+            get {
+                return ResourceManager.GetString("TypeAlias.Unresolvable.Message", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   查找类似 The user name is empty. 的本地化字符串。

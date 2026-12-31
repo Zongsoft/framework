@@ -28,6 +28,8 @@ dotnet add package Zongsoft.Core
 - **通用工具** _(`Zongsoft.Common`)_
   > 类型转换、随机数、序列、断言谓词、计时器、位向量、字符串/类型/URI 扩展、时间戳、异步锁和验证接口。变量来源包括契约 [`IVariables`](docs/variables.zh-Hans.md#变量契约)、忽略大小写的内存变量字典 `Variables`、[通过 `Variables.Wrap()` / `ToVariables()` 获取的字典实时视图](docs/variables.zh-Hans.md#字典变量视图)，以及[环境变量实时视图 `Variables.Environments()`](docs/variables.zh-Hans.md#环境变量视图)。
   >
+  > [`TypeAlias`](src/Common/TypeAlias.cs) 用 `+` 连接嵌套类型，每层只写自己声明的泛型实参。`typeof(Dictionary<string, int>.KeyCollection).GetAlias()` 生成 `Dictionary<String, Int32>+KeyCollection`。数组按 C# 的顺序从外到内标记维数。`Int32[][,]` 是元素为二维数组的一维数组，`Int32[,][]` 是元素为一维数组的二维数组。`Int32[]` 表示下标从零开始的向量，`Int32[*]` 表示 `typeof(int).MakeArrayType(1)` 返回的非向量一维数组类型。别名不记录数组实例的下界。用 `TypeAlias.Parse()` 还原类型时，请保留程序集名，例如 `List<Uri@System.Private.Uri>`。
+  >
   > [DecimalUtility.TryParseExact](src/Common/DecimalUtility.cs) 按固定区域格式解析十进制数，支持科学计数法。输入无效、溢出或需要舍弃有效数字时，返回 false 并将结果置零。
 - **数量与金额** _(`Zongsoft.Quantities`)_
   > 查找单位与币种、换算数量、解析金额，并按单价计算总额。[数量、金额与单价](docs/quantities.zh-Hans.md)

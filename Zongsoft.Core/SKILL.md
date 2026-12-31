@@ -20,6 +20,14 @@ description: 设计、修改、审查或测试 Zongsoft.Core 的公共契约与�
 - 可选能力通过 Feature、Provider、Factory 或现有扩展点表达，不用宽泛接口成员迫使所有实现伪支持。
 - 热路径优化先确认分配、锁竞争和复杂度，再用聚焦测试或基准证明。
 
+## 类型别名
+
+在 `src/Common/TypeAlias.cs` 中按声明类型的形参数量切分封闭泛型实参。嵌套层之间用 `+` 连接。省略 `System.` 前缀时检查已登记的短名冲突，包括完整的嵌套短名。发生冲突时保留 `System.` 前缀，例如 `System.Range` 与已登记的 `Range<Int32>`。程序集名独立判断，保留 `Uri@System.Private.Uri` 等类型解析所需的后缀。数组按 C# 从外到内的顺序标记各层维数，构造时逆序应用。生成一维数组后缀时以 `IsSZArray` 区分向量 `[]` 和非向量 `[*]`，不记录实例的下界。
+
+`src/Common/TypeAlias.Parser.cs` 由 `ParseCore` 逐字符驱动，按状态分派到 `Do…(ref context)`。位置、当前类型、数组维数和父类型栈由 `AliasContext` 维护。`DoArrayable` 内部用 0 表示 `[]`，用 1 表示 `[*]`，首个逗号将维数设为 2，后续逗号逐个增加维数。星号只能单独出现一次。构造向量用 `MakeArrayType()`，其余用 `MakeArrayType(rank)`。泛型内逗号分隔实参，最外层逗号可指定程序集。每个实参独立保留可空、数组和程序集后缀。检查终止状态，拒绝缺少实参、括号不完整及超过 32 维的数组。
+
+优先匹配已登记的完整别名。逐层查找嵌套类型定义，先精确匹配，再按选项忽略大小写。歧义时 `TryParse` 返回失败，解析委托自身的异常继续传播。按从外到内的顺序一次传入所有泛型实参。用 `TypeAliasTest` 核对程序集、别名、大小写、委托与混合维度，用 `ModelDescriptorTest` 核对模型及属性的 JSON 类型往返。
+
 ## 异步调用与资源契约
 
 - `Message.AcknowledgeAsync`、发送器扩展和 `IRequestToken.GetResponsesAsync` 的消费必须可等待；响应通过 `await foreach` 枚举，保留取消、超时和提前结束的清理语义。临时数据流由创建者在发送完成后释放。

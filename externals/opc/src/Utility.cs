@@ -162,7 +162,7 @@ internal static class Utility
 		if(rank == ValueRanks.OneDimension)
 			return typeof(object[]);
 		if(rank >= ValueRanks.TwoDimensions)
-			typeof(object).MakeArrayType(rank);
+			return typeof(object).MakeArrayType(rank);
 
 		return null;
 	}
@@ -176,7 +176,7 @@ internal static class Utility
 		if(rank == ValueRanks.Scalar)
 			return type;
 		if(rank == ValueRanks.OneDimension)
-			return type.MakeArrayType(1);
+			return type.MakeArrayType();
 		if(rank >= ValueRanks.TwoDimensions)
 			return type.MakeArrayType(rank);
 

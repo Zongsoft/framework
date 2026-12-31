@@ -14,6 +14,10 @@ description: 修改或验证 OPC UA 适配器的认证、订阅通知、异步�
 - `NodeId`、`Variant`、集合及证书转换遵守 SDK 类型契约；SDK 提供的借用证书不由适配器释放，从字节创建的证书由认证身份拥有。
 - 客户端按信任库和安全策略校验证书，不无条件接受未受信任的服务端证书。
 
+## 数组类型映射
+
+`Utility.GetDataType` 根据节点标识和 `ValueRank` 还原类型。一维使用 `MakeArrayType()` 创建向量，二维及以上使用 `MakeArrayType(rank)`。未识别的非空节点标识用 `object` 作为数组元素类型，保留明确指定的维数。`ByteString` 的标量类型为 `byte[]`，其一维数组为 `byte[][]`。用 [OpcTest](test/OpcTest.cs) 离线核对 `OpcNodeType.Type`、别名和 SDK 返回的数组类型。
+
 ## 订阅与释放
 
 - SDK 同步通知入口通过订阅者持有的有界队列衔接异步消费者，按顺序等待四参数 `ValueTask` 委托。容量由 `SubscriberOptions.NotificationCapacity` 指定，默认 2048；溢出拒绝新通知并保存故障。
