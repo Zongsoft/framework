@@ -450,8 +450,8 @@ The `samples` directory contains small console applications that exercise real A
   > `MemoryCache`, expiration scanning, limit handling, and terminal output.
 - `spooler`
   > `Spooler<T>` batching under high write volume.
-- `superviser`
-  > `Superviser`, `Supervisable`, worker state reporting, and terminal commands.
+- [Collector supervision](samples/superviser/README.md)
+  > Use `Superviser<T>` and `Supervisable<T>` to monitor collectors in one process. Try independent heartbeats, inactivity detection, error limits and cancellation by key. The sample can reconnect and register a collector again after failure or inactivity.
 - `eventexchanger`
   > `EventExchanger` channels and application context integration.
 

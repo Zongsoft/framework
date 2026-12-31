@@ -1,4 +1,4 @@
-﻿/*
+/*
  *   _____                                ______
  *  /_   /  ____  ____  ____  _________  / __/ /_
  *    / /  / __ \/ __ \/ __ \/ ___/ __ \/ /_/ __/
@@ -19,107 +19,130 @@ using System.Threading;
 
 namespace Zongsoft.Components;
 
-public abstract class Supervisable<T>(SupervisableOptions options = null) : ISupervisable<T>, IObservable<T>
+/// <summary>维护一个观察者。报告直接交给本轮观察者，并发调用可能同时到达。</summary>
+public abstract class Supervisable<T> : ISupervisable<T>
 {
 	#region 成员字段
+	private readonly Lock _sync;
 	private Subscriber _subscriber;
-	private SupervisableOptions _options = options;
 	#endregion
 
-	#region 公共属性
-	public SupervisableOptions Options
+	#region 构造函数
+	protected Supervisable(SupervisableOptions options = null)
 	{
-		get => _options;
-		set => _options = value;
+		_sync = new();
+		this.Options = options;
 	}
 	#endregion
 
+	#region 公共属性
+	public SupervisableOptions Options { get; set; }
+	#endregion
+
 	#region 保护属性
-	protected IObserver<T> Observer => _subscriber?.Observer;
+	/// <summary>获取本轮通知入口。异步工作应在开始时保存此入口，订阅结束后旧入口自动失效。</summary>
+	protected IObserver<T> Observer
+	{
+		get
+		{
+			lock(_sync)
+				return _subscriber;
+		}
+	}
 	#endregion
 
 	#region 订阅方法
 	IDisposable IObservable<T>.Subscribe(IObserver<T> observer)
 	{
-		//如果当前订阅者就是指定的被观察对象则返回当前订阅者
-		if(_subscriber?.Observer == observer)
-			return _subscriber;
+		ArgumentNullException.ThrowIfNull(observer);
+		Subscriber subscriber;
 
-		//释放原有订阅者(取消观察)
-		_subscriber?.Dispose();
+		lock(_sync)
+		{
+			if(_subscriber != null)
+			{
+				if(ReferenceEquals(_subscriber.Target, observer))
+					return _subscriber;
 
-		//创建订阅者(即观察者令牌)
-		_subscriber = new(observer, this);
+				throw new InvalidOperationException();
+			}
 
-		//完成订阅通知
-		this.OnSubscribed(observer);
+			_subscriber = subscriber = new(this);
+		}
 
-		//返回订阅者
-		return _subscriber;
+		try
+		{
+			this.OnSubscribed(subscriber);
+		}
+		catch
+		{
+			subscriber.Dispose();
+			throw;
+		}
+
+		lock(_sync)
+		{
+			//初始化期间不缓存报告。若对象已经关闭，订阅成功后只通知完成
+			if(!subscriber.EndedEarly)
+			{
+				if(_subscriber == subscriber)
+					subscriber.Target = observer;
+
+				return subscriber;
+			}
+		}
+
+		subscriber.Dispose();
+		observer.OnCompleted();
+
+		return subscriber;
 	}
-	#endregion
 
-	#region 订阅通知
 	protected virtual void OnSubscribed(IObserver<T> observer) { }
-	#endregion
-
-	#region 终止监视
-	void ISupervisable<T>.OnUnsupervised(ISuperviser<T> superviser, SupervisableReason reason)
-	{
-		_subscriber = null;
-		this.OnUnsupervised(superviser, reason);
-	}
-
 	protected virtual void OnUnsupervised(ISuperviser<T> superviser, SupervisableReason reason) { }
+	void ISupervisable<T>.OnUnsupervised(ISuperviser<T> superviser, SupervisableReason reason) => this.OnUnsupervised(superviser, reason);
 	#endregion
 
 	#region 嵌套子类
-	private sealed class Subscriber(IObserver<T> observer, ISupervisable<T> supervisable) : IDisposable, IEquatable<Subscriber>
+	private sealed class Subscriber(Supervisable<T> source) : IObserver<T>, IDisposable
 	{
-		#region 常量定义
-		private const int DISPOSED = 1;
-		#endregion
+		public volatile IObserver<T> Target;
+		public bool EndedEarly { get; private set; }
 
-		#region 私有变量
-		private IObserver<T> _observer = observer;
-		private ISupervisable<T> _supervisable = supervisable;
-		#endregion
-
-		#region 公共属性
-		public IObserver<T> Observer => _observer;
-		public bool IsDisposed => _disposed == DISPOSED;
-		#endregion
-
-		#region 处置方法
-		private volatile int _disposed;
-		public void Dispose()
+		public void OnNext(T value) => this.Target?.OnNext(value);
+		public void OnError(Exception error)
 		{
-			var disposed = Interlocked.Exchange(ref _disposed, DISPOSED);
+			ArgumentNullException.ThrowIfNull(error);
+			this.Target?.OnError(error);
+		}
 
-			if(disposed == 0)
+		public void OnCompleted() => this.Detach(true)?.OnCompleted();
+		public void Dispose() => this.Detach(false);
+
+		private IObserver<T> Detach(bool completed)
+		{
+			var owner = Volatile.Read(ref source);
+			if(owner == null)
+				return null;
+
+			lock(owner._sync)
 			{
-				_observer?.OnCompleted();
-				_supervisable?.Subscribe(null);
+				if(owner._subscriber != this)
+					return null;
 
-				_observer = null;
-				_supervisable = null;
+				var target = this.Target;
+				if(completed && target == null)
+				{
+					this.EndedEarly = true;
+					return null;
+				}
+
+				this.Target = null;
+				owner._subscriber = null;
+				Volatile.Write(ref source, null);
+				return target;
 			}
 		}
-		#endregion
-
-		#region 重写方法
-		public override int GetHashCode() => HashCode.Combine(_observer, _supervisable);
-		public bool Equals(Subscriber other) => other is not null && this._observer == other._observer && this._supervisable == other._supervisable;
-		public override bool Equals(object obj) => this.Equals(obj as Subscriber);
-		#endregion
-
-		#region 重写符号
-		public static bool operator !=(Subscriber left, Subscriber right) => !(left == right);
-		public static bool operator ==(Subscriber left, Subscriber right)
-		{
-			return left is null ? right is null : left.Equals(right);
-		}
-		#endregion
 	}
 	#endregion
 }

@@ -27,4 +27,7 @@ public enum SupervisableReason
 	Failed,
 	/// <summary>失活，超时未报导致失活。</summary>
 	Inactived,
+
+	/// <summary>被监测对象主动报告完成。</summary>
+	Completed,
 }

@@ -1,4 +1,4 @@
-﻿/*
+/*
  *   _____                                ______
  *  /_   /  ____  ____  ____  _________  / __/ /_
  *    / /  / __ \/ __ \/ __ \/ ___/ __ \/ /_/ __/
@@ -15,381 +15,418 @@
  */
 
 using System;
+using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
+using System.Diagnostics;
 using System.Collections.Generic;
-using System.Collections.Concurrent;
-
-using Zongsoft.Common;
-using Zongsoft.Caching;
 
 namespace Zongsoft.Components;
 
-public partial class Superviser<T> : ISuperviser<T>, IEnumerable<IObservable<T>>, IDisposable
+public partial class Superviser<T> : ISuperviser<T>, IEnumerable<IObservable<T>>
 {
 	#region 事件声明
-	public event EventHandler<SupervisedEventArgs> Supervised;
-	public event EventHandler<UnsupervisedEventArgs> Unsupervised;
-	#endregion
+	private EventHandler<SupervisedEventArgs> _supervised;
+	private EventHandler<UnsupervisedEventArgs> _unsupervised;
 
-	#region 常量定义
-	private const int DISPOSED = -1;
-	private const int DISPOSING = 1;
-	#endregion
+	/// <summary>在成功订阅并开始监视时发生。</summary>
+	public event EventHandler<SupervisedEventArgs> Supervised
+	{
+		add => this.AddHandler(ref _supervised, value);
+		remove => this.RemoveHandler(ref _supervised, value);
+	}
 
-	#region 私有变量
-	private volatile int _disposing;
-	private int _observers;
+	/// <summary>在取消监视并处理订阅凭证后发生。</summary>
+	public event EventHandler<UnsupervisedEventArgs> Unsupervised
+	{
+		add => this.AddHandler(ref _unsupervised, value);
+		remove => this.RemoveHandler(ref _unsupervised, value);
+	}
 	#endregion
 
 	#region 成员字段
-	private MemoryCache _cache;
-	private MemoryCacheScanner _scanner;
-	private SupervisableOptions _options;
-
-	/*
-	 * 因为 MemoryCache 的 Contains、GetValue、TryGetValue 等方法会更新缓存项的最后访问时间，
-	 * 从而导致被观察对象的生命周期得以顺延，所以这里需要维护一个影子字典用于存储缓存项的引用，以供 Contains 和索引器使用。
-	 */
-	private ConcurrentDictionary<object, Observer> _shadows;
+	private readonly Lock _sync;
+	private readonly Dictionary<object, Supervision> _supervisions;
+	private readonly Common.Timer _timer;
+	private volatile int _disposing;
+	private int _subscriptions; //从开始发布到取消通知返回，包含已摘除但仍在通知的订阅
 	#endregion
 
 	#region 构造函数
-	public Superviser(SupervisableOptions options = null) : this(TimeSpan.Zero, options) { }
+	public Superviser(SupervisableOptions options = null) : this(TimeSpan.FromSeconds(1), options) { }
 	public Superviser(TimeSpan frequency, SupervisableOptions options = null)
 	{
-		//确保选项不为空
-		_options = options ?? new();
+		_sync = new();
+		_supervisions = new();
+		this.Options = options ?? new();
+		_timer = new(Common.TimeSpanUtility.Clamp(frequency, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(60)), this.Scan);
 
-		//确保内存缓存的扫描频率不能过高，因为扫描频率过高可能会导致监测精度不够
-		frequency = TimeSpanUtility.Clamp(frequency, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(60));
-
-		_cache = new(frequency);
-		_scanner = new(_cache);
-		_shadows = new();
-		_cache.Evicted += this.OnEvicted;
-		_scanner.Start();
+		using var flow = ExecutionContext.IsFlowSuppressed() ? default : ExecutionContext.SuppressFlow();
+		_timer.Start();
 	}
 	#endregion
 
 	#region 公共属性
-	public int Count => _cache?.Count ?? 0;
-	public bool IsDisposed => _disposing == DISPOSED;
-	public bool IsDisposing => _disposing == DISPOSING;
-	public IObservable<T> this[object key] => key != null && _shadows.TryGetValue(key, out var observer) ? observer.Observable : null;
+	public int Count
+	{
+		get
+		{
+			lock(_sync)
+				return _supervisions.Count;
+		}
+	}
 
-	/// <summary>获取或设置默认的监测选项设置。</summary>
+	public bool IsDisposed => _disposing < 0;
+	public bool IsDisposing => _disposing > 0;
+
+	/// <summary>获取或设置默认监测选项。</summary>
 	public SupervisableOptions Options
 	{
-		get => _options;
-		set => _options = value ?? throw new ArgumentNullException(nameof(value));
+		get;
+		set => field = value ?? throw new ArgumentNullException(nameof(value));
+	}
+
+	public IObservable<T> this[object key]
+	{
+		get
+		{
+			lock(_sync)
+				return key == null ? null : _supervisions.GetValueOrDefault(key)?.Source;
+		}
 	}
 	#endregion
 
 	#region 公共方法
-	public void Clear() => _cache?.Clear();
-	public bool Contains(object key) => key != null && _shadows.ContainsKey(key);
+	public bool Contains(object key) => this[key] != null;
+	#endregion
 
-	public IDisposable Supervise(IObservable<T> observable) => this.Supervise(null, observable);
-	public IDisposable Supervise(object key, IObservable<T> observable)
+	#region 注册监视
+	public ISupervision<T> Supervise(IObservable<T> observable) => this.Supervise(null, observable);
+	public ISupervision<T> Supervise(object key, IObservable<T> observable)
 	{
-		if(observable == null)
-			throw new ArgumentNullException(nameof(observable));
+		ArgumentNullException.ThrowIfNull(observable);
+		var lookup = key ?? observable;
+		Supervision supervision;
 
-		var cacheKey = key ?? observable;
-		var observer = _shadows.GetOrAdd(cacheKey, _ => new Observer());
-
-		//如果初始化成功则表示是第一次监视该被观察对象
-		if(observer.Initialize(this, observable, key))
+		while(true)
 		{
-			//获取当前被观察对象的生命周期，如果其未设置则应用监测器的默认值
-			var lifecycle = this.GetOptions(observable).Lifecycle;
-
-			//将观察器对象写入缓存，并为其挂载故障通知和生命周期设置
-			//在缓存项可被逐出之前计数，直到对应的逐出回调完成才递减
-			Interlocked.Increment(ref _observers);
-
-			try
+			lock(_sync)
 			{
-				_cache.SetValue(cacheKey, observer, Notification.GetToken(observer.Failure), lifecycle > TimeSpan.Zero ? lifecycle : TimeSpan.MaxValue);
-			}
-			catch
-			{
-				Interlocked.Decrement(ref _observers);
-				this.DisposeCache();
-				throw;
+				ObjectDisposedException.ThrowIf(_disposing != 0, this);
+				if(!_supervisions.TryGetValue(lookup, out supervision))
+				{
+					supervision = new(this, key, observable);
+					_supervisions.Add(lookup, supervision);
+					break;
+				}
+
+				if(!supervision.Expired(Stopwatch.GetTimestamp()))
+					return supervision;
+				supervision.Detach(SupervisableReason.Inactived);
 			}
 
-			//订阅被观察对象的行为
-			observer.Subscribe();
-
-			//触发“Supervised”事件
-			this.OnSupervised(key, observable);
+			//清理可能重新注册同一个键，回到字典重新确认
+			this.Cleanup(supervision);
 		}
 
-		//返回观察者订阅凭证
-		return observer.Subscribe();
+		return this.Subscribe(supervision, observable);
 	}
 
+	private Supervision Subscribe(Supervision supervision, IObservable<T> source)
+	{
+		TimeSpan lifecycle;
+
+		try
+		{
+			lifecycle = this.GetOptions(source).Lifecycle;
+			ObjectDisposedException.ThrowIf(_disposing != 0, this);
+
+			if(supervision.Owner != null)
+				supervision.Subscription = source.Subscribe(supervision);
+		}
+		catch
+		{
+			lock(_sync)
+				supervision.Detach(SupervisableReason.Manual);
+
+			supervision.Release();
+			throw;
+		}
+
+		lock(_sync)
+		{
+			if(supervision.Owner != null)
+			{
+				supervision.Lifecycle = lifecycle;
+				supervision.Timestamp = Stopwatch.GetTimestamp();
+				_subscriptions++;
+			}
+		}
+
+		//订阅返回前已经取消，只释放迟到的凭证
+		if(!supervision.Lifecycle.HasValue)
+		{
+			Notify(supervision.Release);
+			return supervision;
+		}
+
+		Notify(() => this.OnSupervised(supervision.Key, source));
+
+		lock(_sync)
+		{
+			if(supervision.Owner != null)
+			{
+				supervision.Published = true;
+				return supervision;
+			}
+		}
+
+		//注册通知期间发生的取消，由注册方在通知退出后完成
+		Notify(() => this.Unsubscribe(supervision));
+		return supervision;
+	}
+	#endregion
+
+	#region 取消监视
 	public bool Unsupervise(object key) => this.Unsupervise(key, out _);
 	public bool Unsupervise(object key, out IObservable<T> observable)
 	{
-		if(key == null)
+		Supervision supervision;
+
+		lock(_sync)
 		{
-			observable = null;
-			return false;
+			if(key == null || !_supervisions.TryGetValue(key, out supervision))
+			{
+				observable = null;
+				return false;
+			}
+
+			observable = supervision.Source;
+			supervision.Detach(SupervisableReason.Manual);
 		}
 
-		if(_shadows.TryGetValue(key, out var observer))
-		{
-			observable = observer.Observable;
+		this.Cleanup(supervision);
+		return true;
+	}
 
-			if(observable != null && _cache.Remove(key, out _))
-				return true;
+	private ValueTask Scan(object state, CancellationToken cancellation)
+	{
+		this.RemoveAll(true);
+		return ValueTask.CompletedTask;
+	}
+
+	public void Clear() => this.RemoveAll(false);
+	private void RemoveAll(bool expiredOnly)
+	{
+		List<Supervision> removed = null;
+
+		lock(_sync)
+		{
+			var now = Stopwatch.GetTimestamp();
+			var reason = expiredOnly ? SupervisableReason.Inactived : SupervisableReason.Manual;
+
+			foreach(var supervision in _supervisions.Values)
+			{
+				if(expiredOnly && !supervision.Expired(now))
+					continue;
+
+				supervision.Detach(reason);
+				if(supervision.Published)
+					(removed ??= []).Add(supervision);
+			}
 		}
 
-		observable = null;
-		return false;
+		if(removed == null)
+			return;
+
+		foreach(var supervision in removed)
+			Notify(() => this.Unsubscribe(supervision));
+	}
+
+	private void Remove(Supervision supervision, SupervisableReason reason)
+	{
+		lock(_sync)
+		{
+			if(!supervision.Detach(reason))
+				return;
+		}
+
+		this.Cleanup(supervision);
+	}
+
+	private void Cleanup(Supervision supervision)
+	{
+		if(supervision.Published)
+			this.Unsubscribe(supervision);
+	}
+
+	private void Unsubscribe(Supervision supervision)
+	{
+		var source = supervision.Source;
+		var key = supervision.Key;
+
+		try
+		{
+			supervision.Release();
+		}
+		finally
+		{
+			if(source is ISupervisable<T> target)
+				Notify(() => target.OnUnsupervised(this, supervision.Reason));
+
+			Notify(() => this.OnUnsupervised(key, source, supervision.Reason));
+
+			lock(_sync)
+			{
+				_subscriptions--;
+				this.ReleaseEvents();
+			}
+		}
 	}
 	#endregion
 
-	#region 驱逐事件
-	private void OnEvicted(object sender, CacheEvictedEventArgs args)
+	#region 活动报告
+	private SupervisableOptions GetOptions(IObservable<T> source) => (source as ISupervisable<T>)?.Options ?? this.Options;
+	private void Report(Supervision supervision, Exception error)
 	{
-		if(args.Value is Observer observer)
+		bool expired;
+		uint count = 0;
+		object key = null;
+		IObservable<T> source = null;
+
+		lock(_sync)
 		{
-			try
+			if(supervision.Owner == null || !supervision.Lifecycle.HasValue)
+				return;
+
+			var now = Stopwatch.GetTimestamp();
+			expired = supervision.Expired(now);
+
+			if(expired)
+				supervision.Detach(SupervisableReason.Inactived);
+			else
 			{
-				_shadows?.TryRemove(args.Key, out _);
-
-				var reason = args.Reason switch
+				supervision.Timestamp = now;
+				if(error == null)
 				{
-					CacheEvictedReason.Expired => SupervisableReason.Inactived,
-					CacheEvictedReason.Depended => SupervisableReason.Failed,
-					_ => SupervisableReason.Manual,
-				};
-
-				switch(observer.Observable)
-				{
-					case ISupervisable<T> supervisable:
-						supervisable.OnUnsupervised(this, reason);
-						break;
-					default:
-						observer.Observable?.Subscribe(null);
-						break;
+					supervision.Errors = 0;
+					return;
 				}
 
-				//触发“Unsupervised”事件
-				this.OnUnsupervised(observer.CachedKey, observer.Observable, reason);
-			}
-			finally
-			{
-				//即使用户通知失败，也必须完成观察者清理并归还回调计数
-				observer.Dispose();
-				Interlocked.Decrement(ref _observers);
-				this.DisposeCache();
+				//在锁内保存本次报告的信息，在锁外判断故障
+				key = supervision.Key;
+				source = supervision.Source;
+				count = ++supervision.Errors;
 			}
 		}
-	}
-	#endregion
 
-	#region 错误回调
+		if(expired)
+			this.Cleanup(supervision);
+		else if(this.OnError(key, source, error, count))
+			this.Remove(supervision, SupervisableReason.Failed);
+	}
+
+	/// <summary>判断是否因当前错误结束本轮监视。</summary>
+	/// <param name="key">注册键，未指定时为空。</param>
+	/// <param name="observable">报告错误的被监测对象。</param>
+	/// <param name="exception">本次报告的错误。</param>
+	/// <param name="count">包含本次在内的连续错误次数。</param>
+	/// <returns>返回 <c>true</c> 表示因故障结束监视，否则继续监视。</returns>
+	/// <remarks>可能并发调用，请根据本次计数快速判断。重连等耗时操作由业务方另行调度。</remarks>
 	protected virtual bool OnError(object key, IObservable<T> observable, Exception exception, uint count) => this.GetOptions(observable).HasErrorLimit(out var limit) && count > limit;
 	#endregion
 
 	#region 事件触发
-	protected virtual void OnSupervised(object key, IObservable<T> observable) => this.Supervised?.Invoke(this, new(key, observable));
-	protected virtual void OnUnsupervised(object key, IObservable<T> observable, SupervisableReason reason) => this.Unsupervised?.Invoke(this, new(key, observable, reason));
+	protected virtual void OnSupervised(object key, IObservable<T> observable) => Volatile.Read(ref _supervised)?.Invoke(this, new(key, observable));
+	protected virtual void OnUnsupervised(object key, IObservable<T> observable, SupervisableReason reason) => Volatile.Read(ref _unsupervised)?.Invoke(this, new(key, observable, reason));
+
+	//通知失败不改变监测关系，也不影响后续清理。
+	private static void Notify(Action action)
+	{
+		try
+		{
+			action();
+		}
+		catch(Exception error)
+		{
+			try
+			{
+				Trace.TraceError(error.ToString());
+			}
+			catch
+			{
+				// 诊断监听器不能阻止后续清理。
+			}
+		}
+	}
+
+	private void AddHandler<TArgs>(ref EventHandler<TArgs> handlers, EventHandler<TArgs> handler)
+	{
+		lock(_sync)
+		{
+			ObjectDisposedException.ThrowIf(_disposing != 0, this);
+			handlers += handler;
+		}
+	}
+
+	private void RemoveHandler<TArgs>(ref EventHandler<TArgs> handlers, EventHandler<TArgs> handler)
+	{
+		lock(_sync)
+			handlers -= handler;
+	}
+
+	private void ReleaseEvents()
+	{
+		//释放时仍在发布的监视关系需要保留配对的取消通知
+		if(this.IsDisposed && _subscriptions == 0)
+		{
+			_supervised = null;
+			_unsupervised = null;
+		}
+	}
 	#endregion
 
 	#region 重写方法
-	public override string ToString() => $"[{this.GetType().Name}] {_options}";
+	public override string ToString() => $"[{this.GetType().Name}] {this.Options}";
 	#endregion
 
 	#region 枚举遍历
 	System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => this.GetEnumerator();
 	public IEnumerator<IObservable<T>> GetEnumerator()
 	{
-		var observers = _shadows?.Values ?? throw new ObjectDisposedException(this.GetType().FullName);
-
-		foreach(var observer in observers)
-			yield return observer.Observable;
+		lock(_sync)
+			return _supervisions.Values.Select(supervision => supervision.Source).ToList().GetEnumerator();
 	}
 	#endregion
 
 	#region 处置方法
+	protected virtual void Dispose(bool disposing) { }
 	public void Dispose()
 	{
-		var disposing = Interlocked.CompareExchange(ref _disposing, DISPOSING, 0);
-		if(disposing != 0)
-			return;
+		lock(_sync)
+		{
+			if(_disposing != 0)
+				return;
+
+			_disposing = 1;
+		}
 
 		try
 		{
+			_timer.Dispose();
+			this.Clear();
 			this.Dispose(true);
-			GC.SuppressFinalize(this);
 		}
 		finally
 		{
-			_disposing = DISPOSED;
-			this.DisposeCache();
-		}
-	}
-
-	protected virtual void Dispose(bool disposing)
-	{
-		if(disposing)
-		{
-			_shadows?.Clear();
-			_scanner?.Stop();
-			_cache?.Clear();
-		}
-
-		this.Supervised = null;
-		this.Unsupervised = null;
-
-		_scanner?.Dispose();
-		_scanner = null;
-		_shadows = null;
-	}
-	#endregion
-
-	#region 私有方法
-	private void DisposeCache()
-	{
-		//缓存清理结束之前不能释放；条目数为零也不代表逐出回调已经完成
-		if(_disposing != DISPOSED || Volatile.Read(ref _observers) != 0)
-			return;
-
-		var cache = Interlocked.Exchange(ref _cache, null);
-
-		if(cache != null)
-		{
-			cache.Evicted -= this.OnEvicted;
-			cache.Dispose();
-		}
-	}
-
-	private SupervisableOptions GetOptions(object observable) => observable is ISupervisable<T> supervisable && supervisable.Options != null ? supervisable.Options : _options;
-	private void Touch(object key)
-	{
-		if(key != null && _disposing == 0)
-			_cache?.Contains(key);
-	}
-	#endregion
-
-	#region 嵌套子类
-	private sealed class Observer : IObserver<T>, IDisposable, IEquatable<Observer>
-	{
-		#region 私有变量
-		private uint _errors;
-		private object _cachedKey;
-		private Superviser<T> _superviser;
-		private IObservable<T> _observable;
-		private IDisposable _subscriber;
-		private readonly CancellationTokenSource _failure = new();
-
-		#if NET9_0_OR_GREATER
-		private readonly Lock _lock = new();
-		#else
-		private readonly object _lock = new();
-		#endif
-		#endregion
-
-		#region 初始方法
-		private volatile int _initialized;
-		internal bool Initialize(Superviser<T> superviser, IObservable<T> observable, object cachedKey)
-		{
-			if(Interlocked.CompareExchange(ref _initialized, 1, 0) == 0)
+			lock(_sync)
 			{
-				_cachedKey = cachedKey;
-				_superviser = superviser;
-				_observable = observable;
-				return true;
+				_disposing = -1;
+				this.ReleaseEvents();
 			}
 
-			return false;
+			GC.SuppressFinalize(this);
 		}
-		#endregion
-
-		#region 观察方法
-		public void OnCompleted()
-		{
-			//被观察对象已终止，则将其从监测器中移除
-			_superviser?.Unsupervise(_cachedKey ?? _observable);
-		}
-
-		public void OnNext(T value)
-		{
-			//重置最近的错误计数值
-			_errors = 0;
-
-			//更新被观察对象的最后访问时间以顺延过期
-			_superviser?.Touch(_cachedKey ?? _observable);
-		}
-
-		public void OnError(Exception exception)
-		{
-			var superviser = _superviser;
-			var observable = _observable;
-
-			if(superviser == null || observable == null)
-				return;
-
-			//通知监测器进行错误处理，如果返回真则取消观察，否则更新被观察对象的最后访问时间以顺延过期
-			if(superviser.OnError(_cachedKey, observable, exception, Interlocked.Increment(ref _errors)))
-				_failure.Cancel();
-			else
-				superviser.Touch(_cachedKey ?? _observable);
-		}
-		#endregion
-
-		#region 公共属性
-		public object CachedKey => _cachedKey;
-		public IObservable<T> Observable => _observable;
-		public CancellationTokenSource Failure => _failure;
-		#endregion
-
-		#region 订阅方法
-		/// <summary>订阅被观察对象，即将观察者注入给被观察对象以挂载被观察对象的通知。</summary>
-		/// <remarks>注意：该方法实现确保只能进行一次订阅，以避免重复订阅可能导致的重复通知。</remarks>
-		/// <returns>返回的订阅凭证。</returns>
-		public IDisposable Subscribe()
-		{
-			var superviser = _superviser;
-			var observable = _observable;
-
-			if(superviser == null || observable == null)
-				return null;
-
-			if(_subscriber != null)
-				return _subscriber;
-
-			lock(_lock)
-			{
-				if(_subscriber != null)
-					return _subscriber;
-
-				return _subscriber = observable.Subscribe(this);
-			}
-		}
-		#endregion
-
-		#region 处置方法
-		public void Dispose()
-		{
-			_cachedKey = null;
-			_subscriber = null;
-			_superviser = null;
-			_observable = null;
-		}
-		#endregion
-
-		#region 重写方法
-		public bool Equals(Observer other) => other is not null && _superviser == other._superviser && _observable == other._observable;
-		public override bool Equals(object obj) => this.Equals(obj as Observer);
-		public override int GetHashCode() => HashCode.Combine(_superviser, _observable);
-		public override string ToString() => _observable?.ToString() ?? base.ToString();
-		#endregion
 	}
 	#endregion
 }

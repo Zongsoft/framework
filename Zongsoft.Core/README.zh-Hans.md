@@ -450,8 +450,8 @@ dotnet test test/integration/Zongsoft.Core.Tests.slnx -c Release -p:GeneratePack
   > `MemoryCache`、过期扫描、容量限制和终端输出。
 - `spooler`
   > 高写入量场景下的 `Spooler<T>` 批量聚合。
-- `superviser`
-  > `Superviser`、`Supervisable`、工作状态报告和终端命令。
+- [采集器监测](samples/superviser/README.zh-Hans.md)
+  > 使用 `Superviser<T>` 和 `Supervisable<T>` 监测进程内的采集器，演示独立心跳、失活检测、连续错误限制和按键取消监测。范例程序还可以在故障或失活后自动重连并重新注册采集器。
 - `eventexchanger`
   > `EventExchanger` 通道和应用上下文集成。
 

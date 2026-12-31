@@ -12,7 +12,7 @@
 | [eventexchanger](eventexchanger) | 演示 `EventExchanger`、事件通道、并发发布和分派统计。 |
 | [memorycache](memorycache) | 演示缓存容量限制、过期、逐出通知和 `MemoryCacheScanner`。 |
 | [spooler](spooler) | 在并行负载下演示 `Spooler<T>` 批处理及重复值输入。 |
-| [superviser](superviser) | 演示受督对象生命周期、失活、失败处理和手动移除。 |
+| [superviser](superviser) | 演示采集器的独立心跳、失活检测、故障恢复和单独取消监测。 |
 
 所有项目均面向 .NET 11。在仓库根目录构建完整范例解决方案：
 
@@ -81,7 +81,7 @@ spool --count:100000 --collision:1000
 dotnet run --project Zongsoft.Core/samples/superviser/Zongsoft.Samples.Superviser.csproj
 ```
 
-使用 `create`、`open`、`close`、`pause`、`resume`、`error`、`reset` 和 `info` 演示对象状态。有关失活、允许失败、持续督管和手动移除的完整命令顺序，请参阅[督管器范例说明](superviser/README.zh-Hans.md)。
+使用 `heartbeat A` 在不采样时报告活动，`remove A` 单独取消监测，`create R --reconnect` 启用故障或失活后的自动重连和重新注册。操作步骤和预期结果请参阅[采集器监测范例](superviser/README.zh-Hans.md)。
 
 ## 基础概念与安全实验规模
 

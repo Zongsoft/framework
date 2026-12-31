@@ -40,8 +40,8 @@ public interface ISuperviser<T> : IDisposable
 	void Clear();
 	bool Contains(object key);
 
-	IDisposable Supervise(IObservable<T> observable);
-	IDisposable Supervise(object key, IObservable<T> observable);
+	ISupervision<T> Supervise(IObservable<T> observable);
+	ISupervision<T> Supervise(object key, IObservable<T> observable);
 
 	bool Unsupervise(object key);
 	bool Unsupervise(object key, out IObservable<T> observable);

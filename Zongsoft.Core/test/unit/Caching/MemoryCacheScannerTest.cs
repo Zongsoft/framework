@@ -5,8 +5,6 @@ using System.Threading.Tasks;
 
 using Microsoft.Extensions.Primitives;
 
-using Zongsoft.Components;
-
 namespace Zongsoft.Caching.Tests;
 
 public class MemoryCacheScannerTest
@@ -230,16 +228,12 @@ public class MemoryCacheScannerTest
 		Assert.False(triggered);
 	}
 
-	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public async Task Dispose_BlockedScan_ReturnsBeforeScanFinishes(bool supervised)
+	[Fact]
+	public async Task Dispose_BlockedScan_ReturnsBeforeScanFinishes()
 	{
 		using var resume = new ManualResetEventSlim();
-		using var superviser = supervised ? new Superviser<string>() : null;
-		using var cache = supervised ? GetField<MemoryCache>(superviser, "_cache") : new MemoryCache(TimeSpan.FromSeconds(1));
-		using var scanner = supervised ? GetField<MemoryCacheScanner>(superviser, "_scanner") : new MemoryCacheScanner(cache);
-		scanner.Stop();
+		using var cache = new MemoryCache(TimeSpan.FromSeconds(1));
+		using var scanner = new MemoryCacheScanner(cache);
 		var token = new ScanToken();
 		cache.SetValue("probe", "value", token);
 		var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -256,26 +250,13 @@ public class MemoryCacheScannerTest
 		{
 			scanner.Start();
 			await entered.Task.WaitAsync(_timeout);
-			disposal = Task.Run(() =>
-			{
-				if(supervised)
-					superviser.Dispose();
-				else
-					scanner.Dispose();
-			});
+			disposal = Task.Run(scanner.Dispose);
 
 			//扫描仍被信号阻塞，释放调用必须先返回。
 			await disposal.WaitAsync(TimeSpan.FromSeconds(3));
 			Assert.False(finished.Task.IsCompleted);
 			Assert.Throws<ObjectDisposedException>(scanner.Start);
-
-			if(supervised)
-			{
-				Assert.True(superviser.IsDisposed);
-				Assert.Null(GetField<MemoryCache>(superviser, "_cache"));
-			}
-			else
-				Assert.Equal("value", cache.GetValue<string>("probe"));
+			Assert.Equal("value", cache.GetValue<string>("probe"));
 		}
 		finally
 		{
@@ -287,15 +268,11 @@ public class MemoryCacheScannerTest
 		}
 	}
 
-	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public async Task Dispose_FromScanCallback_DoesNotWaitForItself(bool supervised)
+	[Fact]
+	public async Task Dispose_FromScanCallback_DoesNotWaitForItself()
 	{
-		using var superviser = supervised ? new Superviser<string>() : null;
-		using var cache = supervised ? GetField<MemoryCache>(superviser, "_cache") : new MemoryCache(TimeSpan.FromSeconds(1));
-		using var scanner = supervised ? GetField<MemoryCacheScanner>(superviser, "_scanner") : new MemoryCacheScanner(cache);
-		scanner.Stop();
+		using var cache = new MemoryCache(TimeSpan.FromSeconds(1));
+		using var scanner = new MemoryCacheScanner(cache);
 		var token = new ScanToken();
 		cache.SetValue("probe", "value", token);
 		var returned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -303,11 +280,7 @@ public class MemoryCacheScannerTest
 		{
 			try
 			{
-				if(supervised)
-					superviser.Dispose();
-				else
-					scanner.Dispose();
-
+				scanner.Dispose();
 				returned.TrySetResult();
 			}
 			catch(Exception exception)
@@ -319,11 +292,7 @@ public class MemoryCacheScannerTest
 		scanner.Start();
 		await returned.Task.WaitAsync(_timeout);
 		Assert.Throws<ObjectDisposedException>(scanner.Start);
-
-		if(supervised)
-			Assert.Null(GetField<MemoryCache>(superviser, "_cache"));
-		else
-			Assert.Equal("value", cache.GetValue<string>("probe"));
+		Assert.Equal("value", cache.GetValue<string>("probe"));
 	}
 
 	[Fact]

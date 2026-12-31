@@ -180,11 +180,23 @@ ITerminal.Abort 同步触发 Aborting 并返回最终 Cancel，异常向调用�
 
 集成测试通过重定向标准输入管道和隔离子进程验证进程级读取器；受控 `TextReader` 使用显式门闩模拟阻塞的原生输入。Windows Shell 用唯一命名管道控制测试子进程，并持有进程句柄完成期限控制和清理；不将这类场景加入默认单元测试。
 
-## 监视器资源释放
+## 进程内监测
 
-`Superviser<T>` 的缓存逐出通知异步执行；`Count == 0` 或 `Unsupervised` 事件已经触发，都不能证明回调已经结束。观察者在写入缓存前计数，在逐出回调的 `finally` 中清理并递减；只有 `Dispose(bool)` 完成且全部观察者回调结束后，才能以原子交换取得缓存并释放。释放完成路径与最后一个回调都要尝试收尾，以覆盖空监视器和回调先结束的情况。不要在 `DISPOSING` 阶段释放缓存，也不要按缓存条目数提前注销逐出处理器，否则可能遗漏取消监视通知。
+`Superviser<T>` 使用一份注册字典和一个 `Common.Timer`。[Supervision](src/Components/Superviser.Supervision.cs) 表示一轮监测，兼作观察者和共享凭证。注册键的哈希与比较必须稳定、快速、无副作用且不可重入。首次注册在锁内占位，同键调用共享凭证，初始化失败只撤销本轮注册。业务回调、订阅和凭证释放均在锁外执行。
 
-`MemoryCacheScanner` 只定时调用缓存的内部 `Scan()`：用私有缺失键触发底层缓存按 `ScanFrequency` 执行后台过期检查，不插入条目、不刷新业务条目的滑动有效期，也不调用 `Compact(0)` 创建压缩候选列表。底层过期扫描间隔在缓存构造时设置；`Scan()` 仅触发检查并忽略缓存已被并发释放时的 `ObjectDisposedException`，不负责同步 `Options` 的后续修改。定时器是扫描器的私有同步锁，仅串行化 `Start/Stop/Dispose`；回调通过 `Volatile.Read` 取得缓存后在锁外触发检查。`Dispose()` 清除引用并停止定时器，不等待已经开始的底层检查或逐出通知，不释放缓存；释放后 `Stop/Dispose` 幂等，`Start` 抛 `ObjectDisposedException`。监视器无需与扫描器交换完成回调。回归测试见 [SuperviserDisposalTest](test/unit/Components/SuperviserDisposalTest.cs) 和 [MemoryCacheScannerTest](test/unit/Caching/MemoryCacheScannerTest.cs)，覆盖空闲过期、滑动有效期、停止/重启、并发控制、阻塞和重入释放，以及原始逐出回调竞态。
+允许接入已经运行的采集器。订阅返回后开始计时，此前的数据和错误不补发。默认期限为 60 秒，零禁用，负数无效。扫描、报告和同键注册检查过期，查询和枚举不续期。扫描器启动时抑制执行上下文流动。正常报告清零错误次数，错误报告刷新活动时间，默认超过非负上限时结束监测。
+
+`Supervisable<T>` 同时只接受一个观察者。异步操作开始时保存本轮 `Observer`。报告直接转发，允许并发和重入。监测器在锁内更新计数，在锁外调用 `OnError`。终止不等待在途报告，旧凭证与迟到的故障判断不能影响新注册。业务方协调同一实例的关闭和复用，回调只做快速处理。
+
+发布前取消由注册方释放迟到凭证，无配对事件。发布期间取消立即摘除注册，发布方在通知返回后完成清理。正常取消依次释放凭证、通知对象、触发 `Unsupervised`。事件或取消通知失败写入诊断，注册不回滚。单独取消的凭证释放异常在通知后向调用方传播，批量、扫描及延迟清理记录失败并继续。监测器释放后拒绝注册和新增事件处理器，尚未结束的通知保留配对事件。
+
+[范例程序](samples/superviser/Program.cs) 负责释放自有采集器和重连定时器。只为启用重连的故障或失活实例保留名称。重连前核对实例身份，手动取消、关闭、清空和退出都要取消尚未执行的重连。同键冲突时只释放未采用的实例。
+
+[采集器](samples/superviser/MySupervisable.cs) 的 `Open()` 支持先运行后注册。终端的 `open` 和 `resume` 统一调用 `Resume()`，在采样锁内检查当前订阅再启动定时器，防止批量操作拿到旧快照后提前恢复采样。心跳只报告活动，不更新采样时间。按[范例说明](samples/superviser/README.zh-Hans.md)检查暂停时的心跳、失活重连和等待期间取消。[单元测试](test/unit/Components/SuperviserTest.cs) 使用独立的测试对象覆盖注册、并发报告、过期、事件及释放。
+
+## 缓存扫描器
+
+`MemoryCacheScanner` 只定时调用缓存的内部 `Scan()`：用私有缺失键触发底层缓存按 `ScanFrequency` 执行后台过期检查，不插入条目、不刷新业务条目的滑动有效期，也不调用 `Compact(0)` 创建压缩候选列表。底层过期扫描间隔在缓存构造时设置；`Scan()` 仅触发检查并忽略缓存已被并发释放时的 `ObjectDisposedException`，不负责同步 `Options` 的后续修改。扫描器在私有锁内处理 `Start/Stop/Dispose`。回调在锁内核对定时器并取得缓存，在锁外触发检查。`Dispose()` 清除引用并停止定时器，不等待已经开始的底层检查或逐出通知，不释放缓存；释放后 `Stop/Dispose` 幂等，`Start` 抛 `ObjectDisposedException`。回归测试见 [MemoryCacheScannerTest](test/unit/Caching/MemoryCacheScannerTest.cs)，覆盖空闲过期、滑动有效期、停止/重启、并发控制、阻塞和重入释放，以及原始逐出回调竞态。
 
 ## 命名集合
 

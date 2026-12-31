@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 
@@ -14,26 +15,46 @@ internal class Program
 	{
 		using var superviser = new MySuperviser(new SupervisableOptions(TimeSpan.FromSeconds(10), 5));
 
-		superviser.Supervise("S1", new MySupervisable("S1", new SupervisableOptions(TimeSpan.Zero, -1)));
-		superviser.Supervise("S2", new MySupervisable("S2", new SupervisableOptions(TimeSpan.Zero, 3)));
-		superviser.Supervise("S3", new MySupervisable("S3", new SupervisableOptions(TimeSpan.FromSeconds(30), -1)));
-		superviser.Supervise("S4", new MySupervisable("S4", new SupervisableOptions(TimeSpan.FromSeconds(30), 3)));
-		superviser.Supervise("S5", new MySupervisable("S5"));
+		// 只有启用了重连的采集器才需要在两轮监测之间保留。
+		var retries = new Dictionary<string, (MySupervisable Collector, System.Threading.Timer Timer)>();
 
-		Terminal.Console.Executor.Command("help", context =>
+		superviser.Unsupervised += (_, args) =>
 		{
-			context.Output.WriteLine(CommandOutletColor.DarkYellow, "Input `exit` to quit the program.");
-			context.Output.WriteLine(CommandOutletColor.DarkYellow, "Input `info` to display the superviser information.");
-			context.Output.WriteLine(CommandOutletColor.DarkYellow, "Input `open` to start reporting of supervisable objects with the specified name.");
-			context.Output.WriteLine(CommandOutletColor.DarkYellow, "Input `close` to stop reporting of supervisable objects with the specified name.");
-			context.Output.WriteLine(CommandOutletColor.DarkYellow, "Input `reset` to clear all supervisable objects.");
-			context.Output.WriteLine(CommandOutletColor.DarkYellow, "Input `error` to enables error reporting for the supervisable objects with the specified name.");
-			context.Output.WriteLine(CommandOutletColor.DarkYellow, "Input `pause` to pause reporting of supervisable objects with the specified name.");
-			context.Output.WriteLine(CommandOutletColor.DarkYellow, "Input `resume` to resume reporting of supervisable objects with the specified name.");
-			context.Output.WriteLine(CommandOutletColor.DarkYellow, "Input `create` to create one or more supervisable objects in the superviser.");
+			var collector = (MySupervisable)args.Observable;
+
+			lock(retries)
+			{
+				if((args.Reason == SupervisableReason.Failed || args.Reason == SupervisableReason.Inactived) &&
+					retries.TryGetValue(collector.Name, out var retry) && ReferenceEquals(retry.Collector, collector))
+				{
+					retry.Timer.Change(2000, Timeout.Infinite);
+					Terminal.WriteLine($"{collector.Name} will reconnect in 2 seconds.");
+				}
+				else
+					Release(collector);
+			}
+		};
+
+		Register("S1", new SupervisableOptions());
+		Register("S2", new SupervisableOptions(3));
+		Register("S3", new SupervisableOptions(TimeSpan.FromSeconds(30), -1));
+		Register("S4", new SupervisableOptions(TimeSpan.FromSeconds(30), 3));
+		Register("S5");
+
+		var executor = Terminal.Console.Executor;
+		executor.Command("help", context =>
+		{
+			context.Output.WriteLine(CommandOutletColor.DarkYellow, "create NAME [--lifecycle:5s] [--errors:1] [--reconnect]");
+			context.Output.WriteLine("open / pause / resume [NAME]  Start, pause or resume data reports.");
+			context.Output.WriteLine("heartbeat [NAME]              Send one heartbeat without sampling.");
+			context.Output.WriteLine("error [NAME] [--round:1]      Report one or more errors.");
+			context.Output.WriteLine("close [NAME]                  Complete supervision from the collector.");
+			context.Output.WriteLine("remove NAME                   Cancel supervision or a pending reconnect.");
+			context.Output.WriteLine("info [NAME]                   Show collector status.");
+			context.Output.WriteLine("reset / exit                  Clear all collectors or quit.");
 		});
 
-		Terminal.Console.Executor.Command("info", context =>
+		executor.Command("info", context =>
 		{
 			var content = CommandOutletContent.Create()
 				.AppendLine(CommandOutletColor.Gray, new string('·', 70))
@@ -50,51 +71,36 @@ internal class Program
 
 			context.Output.Write(content);
 
-			foreach(var supervisable in Get(superviser, context.Arguments))
-				context.Output.WriteLine(supervisable);
+			ForEach(context.Arguments, collector => context.Output.WriteLine(collector));
 		});
 
-		Terminal.Console.Executor.Command("reset", context =>
+		executor.Command("open", Resume);
+		executor.Command("resume", Resume);
+		executor.Command("pause", context => ForEach(context.Arguments, collector => collector.Pause()));
+		executor.Command("heartbeat", context => ForEach(context.Arguments, collector => collector.Heartbeat()));
+		executor.Command("close", context => Stop(context.Arguments, complete: true));
+		executor.Command("reset", _ => Stop());
+
+		executor.Command("remove", context =>
 		{
-			superviser.Clear();
+			if(context.Arguments.IsEmpty)
+				context.Output.WriteLine("Usage: remove NAME");
+			else
+				Stop(context.Arguments);
 		});
 
-		Terminal.Console.Executor.Command("open", context =>
-		{
-			foreach(var supervisable in Get(superviser, context.Arguments))
-				supervisable.Open();
-		});
-
-		Terminal.Console.Executor.Command("close", context =>
-		{
-			foreach(var supervisable in Get(superviser, context.Arguments))
-				supervisable.Close();
-		});
-
-		Terminal.Console.Executor.Command("error", context =>
+		executor.Command("error", context =>
 		{
 			var round = context.Options.GetValue("round", 1);
 
-			foreach(var supervisable in Get(superviser, context.Arguments))
+			ForEach(context.Arguments, collector =>
 			{
 				for(int i = 0; i < round; i++)
-					supervisable.Error();
-			}
+					collector.Error();
+			});
 		});
 
-		Terminal.Console.Executor.Command("pause", context =>
-		{
-			foreach(var supervisable in Get(superviser, context.Arguments))
-				supervisable.Pause();
-		});
-
-		Terminal.Console.Executor.Command("resume", context =>
-		{
-			foreach(var supervisable in Get(superviser, context.Arguments))
-				supervisable.Resume();
-		});
-
-		Terminal.Console.Executor.Command("create", context =>
+		executor.Command("create", context =>
 		{
 			if(context.Arguments.IsEmpty)
 				return;
@@ -104,43 +110,143 @@ internal class Program
 				context.Options.GetValue("errors", 3));
 
 			foreach(var argument in context.Arguments)
-				superviser.Supervise(argument, new MySupervisable(argument, options));
+				Register(argument, options, context.Options.Contains("reconnect"));
 		});
-
-		Terminal.Console.Executor.Find("Exit").Command.Executed += (_, _) => superviser.Dispose();
 
 		var splash = CommandOutletContent.Create()
 			.AppendLine(CommandOutletColor.Gray, new string('·', 60))
 			.AppendLine(CommandOutletColor.Cyan, $"Welcome to the Superviser & Supervisable sample.".Justify(60))
 			.AppendLine(CommandOutletColor.Gray, new string('·', 60));
 
-		await Terminal.Console.Executor.RunAsync(splash);
-	}
-
-	private static IEnumerable<MySupervisable> Get(MySuperviser superviser, params string[] names)
-	{
-		if(names == null || names.Length == 0)
+		try
 		{
-			foreach(var observable in superviser)
-			{
-				if(observable is MySupervisable supervisable)
-					yield return supervisable;
-			}
+			await executor.RunAsync(splash);
 		}
-		else
+		finally
 		{
-			for(int i = 0; i < names.Length; i++)
-			{
-				var observable = superviser[names[i]];
+			Stop();
+		}
 
-				if(observable == null)
+		void Resume(CommandContext context) => ForEach(context.Arguments, collector => collector.Resume());
+
+		void Register(string name, SupervisableOptions options = null, bool reconnect = false)
+		{
+			lock(retries)
+			{
+				if(retries.ContainsKey(name))
 				{
-					Terminal.WriteLine($"The specified '{names[i]}' supervisable object does not exist.");
-					continue;
+					Terminal.WriteLine($"The specified '{name}' was not registered.");
+					return;
 				}
 
-				if(observable is MySupervisable supervisable)
-					yield return supervisable;
+				var collector = new MySupervisable(name, options);
+				if(Attach(collector) && reconnect)
+				{
+					using var flow = ExecutionContext.IsFlowSuppressed() ? default : ExecutionContext.SuppressFlow();
+					retries.Add(name, (collector, new System.Threading.Timer(_ => Reconnect(collector))));
+				}
+			}
+		}
+
+		void Reconnect(MySupervisable collector)
+		{
+			lock(retries)
+			{
+				// 已移除或被同名实例替换的采集器不再重连。
+				if(!ReferenceEquals(retries.GetValueOrDefault(collector.Name).Collector, collector))
+					return;
+
+				collector.Open();
+				if(Attach(collector))
+					Terminal.WriteLine($"{collector.Name} reconnected.");
+			}
+		}
+
+		bool Attach(MySupervisable collector)
+		{
+			try
+			{
+				var handle = superviser.Supervise(collector.Name, collector);
+				if(ReferenceEquals(handle.Observable, collector))
+					return true;
+
+				// 同键注册返回现有凭证，不能取消其他实例的监测。
+				Terminal.WriteLine($"The specified '{collector.Name}' was not registered.");
+			}
+			catch(Exception error)
+			{
+				Terminal.WriteLine(CommandOutletColor.DarkRed, error.Message);
+			}
+
+			Release(collector);
+			return false;
+		}
+
+		void Release(MySupervisable collector)
+		{
+			if(retries.TryGetValue(collector.Name, out var retry) && ReferenceEquals(retry.Collector, collector))
+			{
+				retries.Remove(collector.Name);
+				retry.Timer.Dispose();
+			}
+
+			collector.Dispose();
+		}
+
+		void Stop(string[] names = null, bool complete = false)
+		{
+			lock(retries)
+			{
+				if(names == null || names.Length == 0)
+				{
+					if(complete)
+						ForEach(names, collector => collector.Close());
+					else
+						superviser.Clear();
+
+					names = [.. retries.Keys];
+				}
+				else
+				{
+					foreach(var name in names)
+					{
+						if(complete && superviser[name] is MySupervisable collector)
+							collector.Close();
+						else if(!superviser.Unsupervise(name) && !retries.ContainsKey(name))
+							Terminal.WriteLine($"The specified '{name}' supervisable object does not exist.");
+					}
+				}
+
+				// 等待重连的实例已经离开监测器，需要单独释放。
+				foreach(var name in names)
+				{
+					if(retries.TryGetValue(name, out var retry))
+						Release(retry.Collector);
+				}
+			}
+		}
+
+		void ForEach(string[] names, Action<MySupervisable> action)
+		{
+			if(names == null || names.Length == 0)
+			{
+				foreach(MySupervisable collector in superviser)
+					action(collector);
+
+				return;
+			}
+
+			foreach(var name in names)
+			{
+				lock(retries)
+				{
+					if(superviser[name] is MySupervisable collector)
+						action(collector);
+					else if(retries.ContainsKey(name))
+						Terminal.WriteLine($"{name} is waiting to reconnect.");
+					else
+						Terminal.WriteLine($"The specified '{name}' supervisable object does not exist.");
+				}
 			}
 		}
 	}

@@ -30,11 +30,11 @@ public class SupervisableOptions
 	#endregion
 
 	#region 构造函数
-	public SupervisableOptions(int errorLimit = ERROR_LIMIT) : this(TimeSpan.Zero, errorLimit) { }
+	public SupervisableOptions(int errorLimit = ERROR_LIMIT) : this(TimeSpan.FromSeconds(60), errorLimit) { }
 	public SupervisableOptions(TimeSpan lifecycle, int errorLimit = ERROR_LIMIT)
 	{
 		this.ErrorLimit = errorLimit;
-		this.Lifecycle = lifecycle > TimeSpan.Zero ? lifecycle : TimeSpan.FromSeconds(60);
+		this.Lifecycle = lifecycle;
 	}
 	#endregion
 
@@ -43,7 +43,11 @@ public class SupervisableOptions
 	public TimeSpan Lifecycle
 	{
 		get => _lifecycle;
-		set => _lifecycle = value;
+		set
+		{
+			ArgumentOutOfRangeException.ThrowIfLessThan(value, TimeSpan.Zero);
+			_lifecycle = value;
+		}
 	}
 
 	/// <summary>获取或设置错误次数的限值，如果被观察对象汇报的异常超过该限定值，则可能会被驱逐监测。默认为<c>-1</c>，表示不启用该限制。</summary>

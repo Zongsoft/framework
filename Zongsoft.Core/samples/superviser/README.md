@@ -1,58 +1,92 @@
-# Operating Instruction
+# Collector supervision sample
 
-[English](README.md) |
-[简体中文](README.zh-Hans.md)
+[English](README.md) | [简体中文](README.zh-Hans.md)
 
------
+This sample runs several collectors in one process. [MySupervisable](MySupervisable.cs) reports every two seconds while sampling. [MySuperviser](MySuperviser.cs) checks consecutive errors and the time since the last report.
 
-## Test Scenarios
+## Run the sample
 
-### Test the Supervised Object Lifecycle
-
-* After starting the application, run the `info S5` command once per second. After about `10` seconds, confirm that the supervised object named `S5` is removed from the supervisor because it becomes inactive _(`Inactived`)_.
-	> This command calls the supervisor indexer to get the supervised object by name. Running it confirms that the indexer does not extend the lifecycle of the supervised object.
-
-* Next, run the `info` command once per second. After about `20` seconds, confirm that the supervised objects named `S3` and `S4` are removed from the supervisor because they become inactive _(`Inactived`)_.
-	> This command enumerates the supervisor to get all supervised objects. Running it confirms that enumeration does not extend the lifecycle of supervised objects.
-	> Continue this operation. After about `30` seconds, confirm that `S1` and `S2` are removed from the supervisor because they become inactive _(`Inactived`)_.
-
-* Run `create key --lifecycle:5s`, wait `5` seconds, and confirm that the supervised object named `key` is removed from the supervisor because it becomes inactive _(`Inactived`)_.
-* Run `create key --lifecycle:5s | open key`, then wait more than `5` seconds and confirm that the supervised object named `key` is not removed from the supervisor.
-	> Run the `info` command repeatedly to observe that the supervised object named `key` remains in the `Running | Observed` state and that its timestamp is updated at least every `2` seconds.
-
-### Test Supervised Object Error Handling
-
-#### Fail-Allowed
-
-1. Run `create key --lifecycle:5s | open key` and confirm that the supervised object named `key` is supervised.
-2. Run `error key --round:5` and confirm that the supervised object named `key` is removed from the supervisor because it fails _(`Failed`)_.
-
-#### Fail-Disallowed
-
-1. Run `create key --lifecycle:1h --errors:-1 | open key` and confirm that the supervised object named `key` is supervised.
-2. Run `error key --round:10 | info key` and confirm that the supervised object named `key` is not removed from the supervisor because of failure _(`Failed`)_.
-
-### Test Manual Unsupervision
-
-1. Run `create key --lifecycle:1h --errors:-1 | open key` and confirm that the supervised object named `key` is supervised.
-2. Run `close key` and confirm that the supervised object named `key` is removed from the supervisor.
-
-## Prerequisites and Run
-
-This is a .NET 11 interactive sample; no server or database is needed. From the framework root:
+Use the .NET 11 SDK from the framework root. No devices, database, or external services are required.
 
 ```shell
+dotnet build Zongsoft.Core/src/Zongsoft.Core.csproj
 dotnet run --project Zongsoft.Core/samples/superviser/Zongsoft.Samples.Superviser.csproj
 ```
 
-[Program.cs](Program.cs) registers terminal commands; [MySupervisable.cs](MySupervisable.cs) emits observations on a timer and reports errors/completion to its observer.
+[Program.cs](Program.cs) registers five idle collectors. S1 and S2 use the default 60-second timeout. S3 and S4 use 30 seconds. S5 inherits 10 seconds from the supervisor. Repeatedly running `info` or `info S5` does not extend the timeout.
 
-## Activity Is Not Inspection
+## Try the commands
 
-Looking up an object or enumerating the superviser does not report activity. `open` starts periodic observations; `pause` stops them, `resume` restarts them, and `close` reports completion. This distinction is the reason for the tests above.
+Enter `help` in the interactive terminal to list the commands. Each example uses a separate collector name.
 
-Expiry times are approximate due to scanning and scheduling. Read the current Program.cs options for initial S1–S5 configuration rather than treating the original elapsed-time narrative as a hard deadline.
+| Command | Expected behavior |
+| --- | --- |
+| `create A --lifecycle:5s \| open A` | Starts reporting. After five seconds, `info A` still shows an advancing timestamp. |
+| `pause A` | Pauses reporting. Use `resume A` before the deadline to resume. Pause again and wait more than five seconds for `Inactived`. |
+| `create B --errors:1` | Allows one consecutive error. |
+| `error B --round:2` | The second error triggers `Failed`. A normal report resets the count. |
+| `create C --lifecycle:0s --errors:-1` | Disables both inactivity and error limits. |
+| `close C` | Stops reporting and ends this registration with `Completed`. |
+| `remove S1` | Cancels only S1 with `Manual`. Other collectors keep running. |
+| `reset` | Cancels all registrations with `Manual` and all pending reconnects. |
+| `exit` | Exits and releases resources. |
 
-## Cleanup
+The sampling interval is two seconds. If samples keep the registration active, set the inactivity timeout above two seconds and allow for scheduling delays, for example `--lifecycle:5s`. A shorter timeout can cause a healthy collector to expire repeatedly and reconnect each time if automatic reconnection is enabled.
 
-Use `reset` to clear sample supervision or `exit` to dispose the superviser. No files or external resources are created. Avoid huge `error --round` values because output can overwhelm the interactive terminal.
+The default scan interval is one second. A late report cannot revive an expired registration. A tolerated error refreshes the activity timestamp. To handle a disconnection immediately, return `true` from `OnError` for the appropriate exception.
+
+Reports are delivered directly. Calls to `OnError` can overlap. Each call receives the consecutive count at the time of that error. Returning `true` ends that registration. Return promptly and schedule reconnection and network requests separately.
+
+## Send a heartbeat without sampling
+
+```text
+create H --lifecycle:10s --errors:1
+error H
+heartbeat H
+error H
+info H
+remove H
+```
+
+Run the first five commands within ten seconds. Even before sampling starts or after `pause H`, `heartbeat H` sends one activity report, refreshes the deadline and resets the consecutive error count. The heartbeat command prints no success message. Both errors show a count of 1, confirming that the heartbeat reset the count. `info H` shows `Stopped | Observed` and the last sample time stays unchanged. To keep the registration active, send another heartbeat before each deadline.
+
+## Reconnect after a failure
+
+```text
+create R --lifecycle:10s --errors:0 --reconnect
+open R
+error R
+```
+
+The first error triggers `Failed`. The sample waits two seconds, reopens the same collector and registers it again with its original name and settings. Run `info R` during the delay to see the pending reconnect. After `R reconnected.` appears, `info R` should show `Running | Observed`. Run `pause R` and leave it idle for more than ten seconds to trigger another reconnect when the scan detects inactivity.
+
+Reconnection is off by default. Only collectors created with `--reconnect` reconnect after `Failed` or `Inactived`. Use `remove R` to cancel just this registration or its pending reconnect. `close R` stops the collector and also cancels a pending reconnect. The name stays reserved during the delay. The `open` and `resume` commands leave sampling stopped until the collector reconnects.
+
+## Cancellation and disposal
+
+For a single cancellation the supervisor releases the subscription, notifies the collector, and raises `Unsupervised`. A failed subscription disposal reaches the caller after the notifications. Bulk, scan and deferred cleanup log failures and continue. Cancellation during `Supervised` removes the registration immediately and defers cleanup until the event returns. Event and cancellation callback failures go to diagnostics and leave the state change in place.
+
+The sample retains collectors scheduled to reconnect and disposes of all others when supervision ends. `reset` and `exit` also release all collectors waiting to reconnect. Running `create` after disposal creates a new instance.
+
+## Register again
+
+The first object registered for a key wins. Duplicate calls share the cancellation handle. Any holder can cancel the registration by disposing of it. Use `ReferenceEquals(handle.Observable, collector)` to check which object owns the key. If another object owns it, dispose of the unused collector and leave the shared handle alone. A handle returned during initialization does not guarantee successful subscription.
+
+A collector accepts one observer at a time. An application that needs to reuse a collector can keep the instance, register it after the previous subscription and callbacks end, and dispose of it when finished.
+
+```csharp
+using var superviser = new MySuperviser();
+using var collector = new MySupervisable("S1");
+
+// Attach to a running collector. Earlier reports are not replayed.
+collector.Open();
+superviser.Supervise(collector.Name, collector);
+collector.Error();
+collector.Close();
+
+// Wait for completion callbacks to return before reusing this instance.
+superviser.Supervise(collector.Name, collector);
+collector.Open();
+```
+
+Use `Observer?.OnNext(value)` for activity or a heartbeat and `Observer?.OnError(error)` for errors. Capture the current `Observer` when starting asynchronous work. Concurrent and reentrant reports may overlap. Calling `Observer?.OnCompleted()` ends the subscription immediately. Disposing the subscription sends no completion. Neither waits for reports in progress. The application coordinates shutdown, reuse and final disposal of the collector.

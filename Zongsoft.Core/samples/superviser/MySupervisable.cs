@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading;
 
 using Zongsoft.Terminals;
@@ -13,52 +13,51 @@ public class MySupervisable : Supervisable<string>, IEquatable<MySupervisable>, 
 	#endregion
 
 	#region 成员字段
-	private string _name;
+	private readonly Lock _sync;
 	private Timer _timer;
-	private int _running;
+	private bool _disposed;
 	#endregion
 
 	#region 构造函数
 	public MySupervisable(string name, SupervisableOptions options = null) : base(options)
 	{
-		_name = name ?? throw new ArgumentNullException(nameof(name));
-		_timer = new(this.OnTick, null, Timeout.Infinite, INTERVAL);
+		_sync = new();
+		this.Name = name ?? throw new ArgumentNullException(nameof(name));
 	}
 	#endregion
 
 	#region 公共属性
-	public string Name => _name;
-	public bool IsRunning => _running != 0;
+	public string Name { get; }
+	public bool IsRunning => Volatile.Read(ref _timer) != null;
 	public bool IsObserved => this.Observer != null;
 	public DateTime Timestamp { get; private set; }
 	#endregion
 
 	#region 公共方法
-	public void Open()
-	{
-		if(Interlocked.CompareExchange(ref _running, 1, 0) == 0)
-			_timer?.Change(0, INTERVAL);
-	}
+	public void Open() => this.StartTimer(requireObserver: false);
+	public void Resume() => this.StartTimer(requireObserver: true);
 
 	public void Pause()
 	{
-		if(Interlocked.CompareExchange(ref _running, 0, 1) == 1)
-			_timer?.Change(Timeout.Infinite, Timeout.Infinite);
-	}
-
-	public void Resume()
-	{
-		if(Interlocked.CompareExchange(ref _running, 1, 0) == 0)
-			_timer?.Change(0, INTERVAL);
+		lock(_sync)
+			this.StopTimer();
 	}
 
 	public void Close()
 	{
-		if(Interlocked.CompareExchange(ref _running, 0, 1) == 1)
-			_timer.Change(Timeout.Infinite, Timeout.Infinite);
+		IObserver<string> observer;
 
-		this.Observer?.OnCompleted();
+		lock(_sync)
+		{
+			observer = this.Observer;
+			this.StopTimer();
+		}
+
+		observer?.OnCompleted();
 	}
+
+	// 心跳只报告活动，不采样，也不改变最后采样时间。
+	public void Heartbeat() => this.Observer?.OnNext(default);
 
 	public void Error(string message = null)
 	{
@@ -70,16 +69,56 @@ public class MySupervisable : Supervisable<string>, IEquatable<MySupervisable>, 
 	#endregion
 
 	#region 私有方法
+	private void StartTimer(bool requireObserver)
+	{
+		lock(_sync)
+		{
+			// 批量命令取得快照后，采集器可能已失活并正在等待重连。
+			if(_disposed || _timer != null || (requireObserver && !this.IsObserved))
+				return;
+
+			using var flow = ExecutionContext.IsFlowSuppressed() ? default : ExecutionContext.SuppressFlow();
+			_timer = new Timer(this.OnTick);
+			_timer.Change(0, INTERVAL);
+		}
+	}
+
+	private void StopTimer()
+	{
+		_timer?.Dispose();
+		_timer = null;
+	}
+
 	private void OnTick(object state)
 	{
-		this.Timestamp = DateTime.Now;
-		this.Observer?.OnNext(Random.Shared.NextInt64().ToString("X"));
+		IObserver<string> observer;
+
+		lock(_sync)
+		{
+			if(!ReferenceEquals(state, _timer))
+				return;
+
+			observer = this.Observer;
+			this.Timestamp = DateTime.Now;
+		}
+
+		try
+		{
+			observer?.OnNext(Random.Shared.NextInt64().ToString("X"));
+		}
+		catch(Exception exception)
+		{
+			System.Diagnostics.Trace.TraceError(exception.ToString());
+		}
 	}
 	#endregion
 
 	#region 重写方法
 	protected override void OnSubscribed(IObserver<string> observer)
 	{
+		lock(_sync)
+			ObjectDisposedException.ThrowIf(_disposed, this);
+
 		Terminal.WriteLine(
 			CommandOutletContent.Create(CommandOutletColor.DarkGray, $"[{DateTime.Now:HH:mm:ss.fff}] ")
 								.Append(CommandOutletColor.DarkGreen, $"{this.Name} Subscribed."));
@@ -87,11 +126,15 @@ public class MySupervisable : Supervisable<string>, IEquatable<MySupervisable>, 
 
 	protected override void OnUnsupervised(ISuperviser<string> superviser, SupervisableReason reason)
 	{
+		lock(_sync)
+		{
+			if(this.Observer == null)
+				this.StopTimer();
+		}
+
 		Terminal.WriteLine(
 			CommandOutletContent.Create(CommandOutletColor.DarkGray, $"[{DateTime.Now:HH:mm:ss.fff}] ")
 								.Append(CommandOutletColor.DarkCyan, $"{this.Name} Unsupervised<{reason}>."));
-
-		this.Dispose();
 	}
 
 	public bool Equals(string name) => string.Equals(this.Name, name, StringComparison.OrdinalIgnoreCase);
@@ -118,11 +161,16 @@ public class MySupervisable : Supervisable<string>, IEquatable<MySupervisable>, 
 
 	protected virtual void Dispose(bool disposing)
 	{
+		lock(_sync)
+		{
+			if(_disposed)
+				return;
+
+			_disposed = true;
+		}
+
 		if(disposing)
 			this.Close();
-
-		_timer.Dispose();
-		_timer = null;
 
 		Terminal.WriteLine(CommandOutletColor.Magenta, $"The {this.Name} supervisable object was disposed.");
 	}

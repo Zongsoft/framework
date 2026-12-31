@@ -12,7 +12,7 @@
 | [eventexchanger](eventexchanger) | Exercises `EventExchanger`, event channels, concurrent publishing, and dispatch statistics. |
 | [memorycache](memorycache) | Demonstrates cache limits, expiration, eviction notifications, and `MemoryCacheScanner`. |
 | [spooler](spooler) | Exercises `Spooler<T>` batching with repeated input values under parallel load. |
-| [superviser](superviser) | Demonstrates supervised object lifecycle, inactivity, failure handling, and manual removal. |
+| [superviser](superviser) | Demonstrates collector heartbeats, inactivity, failure recovery, and individual cancellation. |
 
 All projects target .NET 11. Build the complete sample solution from the repository root:
 
@@ -81,7 +81,7 @@ spool --count:100000 --collision:1000
 dotnet run --project Zongsoft.Core/samples/superviser/Zongsoft.Samples.Superviser.csproj
 ```
 
-Use `create`, `open`, `close`, `pause`, `resume`, `error`, `reset`, and `info` to exercise object states. See the [complete superviser scenarios](superviser/README.md) for command sequences covering inactivity, permitted failures, persistent supervision, and manual removal.
+Use `heartbeat A` to report activity without sampling, `remove A` to cancel one registration, and `create R --reconnect` to enable automatic reconnection and registration after a failure or inactivity. See the [collector supervision sample](superviser/README.md) for command sequences and expected results.
 
 ## Background and Safe Experiment Size
 
