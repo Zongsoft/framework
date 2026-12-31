@@ -278,6 +278,59 @@ public class MappingLoaderTest
 		}
 	}
 
+	[Fact]
+	public void MergedDefinitionPreservesKeyOrder()
+	{
+		var first = new DataEntity("Sales", "Daily");
+		first.Property("A", DataType.Int32);
+		var second = new DataEntity("Sales", "Daily");
+		second.Property("A", DataType.Int32).Property("B", DataType.Int32).SetKey("b", "a");
+		var loaders = new Mapping.LoaderCollection(new Loader(() => [
+			new("Shop", "first", [first]),
+			new("Shop", "second", [second]),
+		]));
+
+		var entity = loaders.GetMapping("Shop").Entities["Sales.Daily"];
+
+		Assert.Same(entity.Properties["B"], entity.Key[0]);
+		Assert.Same(entity.Properties["A"], entity.Key[1]);
+	}
+
+	[Fact]
+	public void MergedKeysKeepExistingMembersAndBindFinalInstances()
+	{
+		var first = new DataEntity("Sales", "Daily");
+		first.Property("A", DataType.Int32).Property("C", DataType.Int32).SetKey("C", "A");
+		var second = new DataEntity("Sales", "Daily");
+		second.Property("a", DataType.Int32).Property("B", DataType.Int32).Property("D", DataType.Int32).SetKey("D", "A", "B");
+		var loaders = new Mapping.LoaderCollection(new Loader(() => [
+			new("Shop", "first", [first]),
+			new("Shop", "second", [second]),
+		]));
+
+		var entity = loaders.GetMapping("Shop").Entities["Sales.Daily"];
+
+		Assert.Same(first, entity);
+		Assert.Equal(4, entity.Key.Length);
+		Assert.Same(first.Properties["C"], entity.Key[0]);
+		Assert.Same(first.Properties["A"], entity.Key[1]);
+		Assert.NotSame(second.Properties["a"], entity.Key[1]);
+		Assert.Same(second.Properties["D"], entity.Key[2]);
+		Assert.Same(second.Properties["B"], entity.Key[3]);
+		Assert.All(entity.Key, member =>
+		{
+			Assert.Same(entity, member.Entity);
+			Assert.Same(entity.Properties[member.Name], member);
+			Assert.True(member.IsPrimaryKey);
+		});
+
+		entity.SetKey("D");
+
+		Assert.Same(entity.Properties["D"], Assert.Single(entity.Key));
+		Assert.False(first.Properties["A"].IsPrimaryKey());
+		Assert.False(first.Properties["B"].IsPrimaryKey());
+	}
+
 	[Theory]
 	[InlineData("base")]
 	[InlineData("jump")]

@@ -14,7 +14,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="InfluxDB3.Client" VersionOverride="1.0.0" />
+		<PackageReference Include="InfluxDB3.Client" VersionOverride="1.10.0" />
 	</ItemGroup>
 
 	<ItemGroup>

@@ -381,9 +381,9 @@ var schema = new SchemaParser(mapping).Parse("Shop.Order", "*", typeof(object));
 
 命名命令省略 `mutability` 时使用可写来源。只读命令应显式指定 `mutability="none"`。带偏移量的日期时间可声明为 `datetimeoffset`，具体存储语义由数据库决定。
 
-命名命令默认根据实参推断类型。传入 `new DataExecuteOptions { Strict = true }` 可按映射声明的名称、方向和类型绑定参数。`IDataExecuteOptions.Strict` 独立于 `Parameters` 中的自定义参数。
+普通绑定和严格绑定均优先使用命令声明的参数类型，包括数组和驱动专用类型。仅在未声明类型或类型为 `DataType.Object` 时，才根据非空实参推断。普通绑定按逻辑名匹配，忽略未声明的实参。传入 `new DataExecuteOptions { Strict = true }` 可启用额外的参数校验和类型转换。`IDataExecuteOptions.Strict` 独立于 `Parameters` 中的自定义参数。
 
-严格绑定时，参数名忽略大小写。未知参数、重复名称、方向不匹配或超过声明长度的值都会导致调用失败。省略输入时使用映射声明的 `value`，没有默认值则调用失败。显式传入 `null` 或 `DBNull.Value` 会绑定数据库空值。输出参数和返回值按声明顺序保留。传入 `Parameter[]` 时，严格绑定会复用该数组。命令执行、结果枚举和输出参数回填全部结束前，请勿替换数组元素或修改参数。
+严格绑定时，参数名忽略大小写。未知参数、重复名称、方向不匹配或超过声明长度的值都会导致调用失败。省略输入时使用映射声明的 `value`，没有默认值则调用失败。显式传入 `null` 或 `DBNull.Value` 会绑定数据库空值，严格绑定时 `nullable="false"` 的输入参数会拒绝空值。输出参数和返回值按声明顺序保留。传入 `Parameter[]` 时，严格绑定会复用该数组。命令执行、结果枚举和输出参数回填全部结束前，请勿替换数组元素或修改参数。
 
 [Zongsoft.Data.xsd](Zongsoft.Data.xsd) 定义映射 XML 格式。存储过程使用 `type="procedure"`，并将 alias 指向已有过程；输出参数声明对应方向，通过传入的 `Parameter` 对象返回。完整消费查询，或结束枚举并等待枚举器释放后，再读取输出参数。
 
@@ -401,6 +401,43 @@ var schema = new SchemaParser(mapping).Parse("Shop.Order", "*", typeof(object));
 
 
 <a name="connection"></a>
+## 数据对象与脚本探查
+
+通过 `IDataAccess.Explorer` 浏览访问器当前映射。表和视图返回 `Tablature`，命名命令和存储过程返回 `Procedure`。单项查询接受限定名称，未找到返回 `null`。两类对象允许同名。匿名脚本不参与命名查询或枚举。
+
+`GetTablaturesAsync()` 和 `GetProceduresAsync()` 只读取映射。命令列表包含参数声明，选中命令后再调用 `GetProcedureAsync(name)`，按驱动能力读取首个结果集的模式。MySQL 可对声明只读的文本命令发起零行查询。表的 `Key` 按映射提供的顺序引用 `Fields` 中的字段。
+
+复合主键按 `<key>` 中 `<member>` 的顺序绑定，成员名称忽略大小写。XML 中每个 `<member>` 都必须指向当前 `<entity>` 内声明的单值属性。成员名为空、指向导航属性或只在其他文件声明时，加载将失败。分文件定义同一实体时，每份文件只声明本地的主键成员。
+
+通过 `entity.SetKey("Store", "Id")` 指定完整主键，再次调用会替换整个主键。调用 `entity.SetKey()` 清除主键。删除属性会将它从主键移除。重新登记同名属性后，如需将它加入主键，请再次声明完整主键。合并同一实体的多个映射定义时，先保留已有主键成员的顺序，再按声明顺序追加新成员。
+
+`Model.GetDescriptor<T>()` 使用类型上的 `[Model(Key = [nameof(Store), nameof(Id)])]` 声明。`service.GetDescriptor()` 优先使用实体映射中生效的主键及其顺序。若服务模型缺少其中任一成员，`HasKey` 为 `false`，`Key` 为空数组。没有映射时沿用类型声明。
+
+命令探查与执行优先使用默认驱动的脚本，其次按脚本登记顺序匹配已配置的驱动。选中的驱动不支持探查时，保留映射中的参数，`Result` 为 `null`。
+
+下例使用已配置的访问器 `accessor` 和取消令牌 `cancellation`。脚本使用所选探查器对应的方言，登记命令后由调用方单独执行。
+
+```csharp
+var explorer = accessor.Explorer;
+var table = await explorer.GetTablatureAsync("Sales.Posting", cancellation);
+var operation = await explorer.GetProcedureAsync("Sales.GetDailyNet", cancellation);
+
+if(explorer.Probers.TryGetValue("SQLite", out var prober))
+{
+	var script = "SELECT @StoreId AS StoreId";
+	var probe = await prober.ProbeAsync(DataCommandMutability.None, script, cancellation: cancellation);
+	var command = accessor.Mapping.Commands.Script(prober.Driver, script, probe);
+}
+```
+
+`DataCommandMutability` 位于 `Zongsoft.Data.Metadata`。`None` 声明只读，`null` 表示未知。`Procedure.Mutability` 保留调用方或映射的声明。`Script(driver, script, procedure)` 在变化性未知时抛出 `ArgumentException`。确认读写特性后，也可调用 `Script(driver, mutability, script, procedure.Parameters)`。
+
+`Probers` 按驱动名查找，同一驱动只提供一个探查器。可以将已知的 `IEnumerable<Procedure.Parameter>` 声明传入 `ProbeAsync(script, parameters, cancellation)`。类型无法推断时使用 `DataType.Object`。参数的 `Alias` 用于绑定占位符，调用方按逻辑名称传值。命名命令须完整声明参数及驱动要求的别名。动态探查可为参数补充物理名称。动态探查优先保留显式声明。驱动可以为 `DataType.Object` 补充类型，并在类型相容时补齐未指定的长度、精度、标度和可空性。显式的 `0` 和 `false` 会保留。命名命令的参数以映射为准，探查只补充结果字段。参数声明支持 `precision`、`scale` 和 `nullable`。代码中省略默认值与显式设置 `Procedure.Parameter.DefaultValue = null` 有不同含义，后者转换成命令参数的 `DBNull.Value`。
+
+`Result` 为 `null` 表示未知，空集合表示确认没有表格结果。零行查询仍可返回字段。列名必须非空且忽略大小写后唯一，冲突时请在查询中指定别名。探查失败时应保留编辑中的脚本，避免将旧字段当成新脚本的结果。
+
+SQL Server、PostgreSQL、SQLite 和 DuckDB 可按驱动能力探查结果字段。[MySQL](drivers/mysql/README.zh-Hans.md#脚本探查) 支持声明只读的单条查询。ClickHouse、TDengine 和 InfluxDB 仅解析支持的参数占位符，结果模式未知。具体语法和限制见[各驱动说明](#驱动)。
+
 ## 连接配置
 
 连接设置（`ConnectionSettings`）遵循 [Core 设置契约](../Zongsoft.Core/docs/settings.zh-Hans.md)。`Value` 包含显式驱动参数和 `CircuitBreaker.Duration` 等扩展属性。数据库驱动通过 `GetOptions()` 生成提供程序选项；调用提供程序时传递原生选项或其连接字符串，完整框架设置文本（`Value`）用于保存和重建。

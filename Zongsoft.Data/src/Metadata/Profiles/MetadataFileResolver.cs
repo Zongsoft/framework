@@ -130,8 +130,12 @@ public class MetadataFileResolver
 		if(name != null && !string.Equals(name.Trim(), file.Name, StringComparison.OrdinalIgnoreCase))
 			return null;
 
-		while(reader.Read() && reader.NodeType == XmlNodeType.Element)
+		var root = reader.Depth;
+		while(reader.Read() && reader.Depth > root)
 		{
+			if(reader.NodeType != XmlNodeType.Element)
+				continue;
+
 			if(!string.Equals(reader.LocalName, XML_CONTAINER_ELEMENT))
 				throw new MetadataFileException();
 
@@ -189,7 +193,7 @@ public class MetadataFileResolver
 		entity.Alias = reader.GetAttribute(XML_ALIAS_ATTRIBUTE) ?? reader.GetAttribute(XML_TABLE_ATTRIBUTE);
 		entity.Driver = reader.GetAttribute(XML_DRIVER_ATTRIBUTE);
 
-		var keys = new HashSet<string>();
+		var keys = new List<string>();
 		int depth = reader.Depth;
 
 		while(reader.Read() && reader.Depth > depth)
@@ -343,9 +347,19 @@ public class MetadataFileResolver
 			}
 		}
 
-		//设置实体的主键
+		//主键成员必须在当前定义中声明，不能依赖其他文件补齐
 		if(keys.Count > 0)
+		{
+			for(int i = 0; i < keys.Count; i++)
+			{
+				var name = keys[i];
+
+				if(string.IsNullOrWhiteSpace(name) || !entity.Properties.TryGetValue(name, out var member) || !member.IsSimplex)
+					throw new MetadataFileException(string.Format(Properties.Resources.MetadataFile_InvalidKeyMember_Message, provider.FilePath, entity.QualifiedName, i + 1, name));
+			}
+
 			entity.SetKey(keys);
+		}
 
 		return entity;
 	}
@@ -380,6 +394,9 @@ public class MetadataFileResolver
 						Direction = GetAttributeValue(reader, XML_DIRECTION_ATTRIBUTE, value => GetDirection(value)),
 						Alias = GetAttributeValue<string>(reader, XML_ALIAS_ATTRIBUTE),
 						Length = GetAttributeValue<int>(reader, XML_LENGTH_ATTRIBUTE),
+						Precision = GetAttributeValue<byte?>(reader, XML_PRECISION_ATTRIBUTE),
+						Scale = GetAttributeValue<byte?>(reader, XML_SCALE_ATTRIBUTE),
+						Nullable = GetAttributeValue<bool?>(reader, XML_NULLABLE_ATTRIBUTE),
 						Value = GetAttributeValue<object>(reader, XML_VALUE_ATTRIBUTE),
 					};
 

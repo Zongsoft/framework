@@ -15,6 +15,9 @@
  */
 
 using System;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Reflection;
 using System.ComponentModel;
 using System.Collections.Generic;
@@ -25,20 +28,26 @@ using Zongsoft.Reflection;
 namespace Zongsoft.Data;
 
 /// <summary>表示数据模型元信息的类。</summary>
-public partial class ModelDescriptor : INotifyPropertyChanged, INotifyPropertyChanging
+public partial class ModelDescriptor : INotifyPropertyChanged, INotifyPropertyChanging, IJsonOnDeserializing, IJsonOnDeserialized
 {
 	#region 事件定义
 	public event PropertyChangedEventHandler PropertyChanged;
 	public event PropertyChangingEventHandler PropertyChanging;
 	#endregion
 
+	#region 成员字段
+	private ModelPropertyDescriptor.SimplexPropertyDescriptor[] _key;
+	private bool _deserializing;
+	#endregion
+
 	#region 构造函数
-	public ModelDescriptor() => this.Properties = new(this);
-	public ModelDescriptor(Type type)
+	public ModelDescriptor()
 	{
+		_key = [];
 		this.Properties = new(this);
-		this.Populate(type);
 	}
+
+	public ModelDescriptor(Type type) : this() => this.Populate(type);
 	#endregion
 
 	#region 公共属性
@@ -154,12 +163,85 @@ public partial class ModelDescriptor : INotifyPropertyChanged, INotifyPropertyCh
 		}
 	}
 
+	/// <summary>获取一个值，指示模型是否定义了主键。</summary>
+	[JsonIgnore]
+	[Serialization.SerializationMember(Ignored = true)]
+	public bool HasKey => _key.Length > 0;
+
+	/// <summary>获取或设置按主键顺序排列的模型单值属性，空值表示清除主键。</summary>
+	[JsonConverter(typeof(KeyJsonConverter))]
+	public ModelPropertyDescriptor.SimplexPropertyDescriptor[] Key
+	{
+		get => _key;
+		set
+		{
+			value ??= [];
+
+			//JSON 中主键名称可以先于属性集出现，待整个模型读取完毕后再绑定
+			if(_deserializing)
+			{
+				_key = value;
+				return;
+			}
+
+			if(_key.SequenceEqual(value, ReferenceEqualityComparer.Instance))
+				return;
+
+			for(int i = 0; i < value.Length; i++)
+			{
+				var member = value[i];
+
+				if(string.IsNullOrWhiteSpace(member?.Name) || !this.Properties.TryGetValue(member.Name, out var property) ||
+				   !ReferenceEquals(property, member) || value.AsSpan(0, i).Contains(member, ReferenceEqualityComparer.Instance))
+					throw new ArgumentException(this.GetKeyError(member?.Name), nameof(value));
+			}
+
+			this.ChangeKey(value);
+		}
+	}
+
 	/// <summary>获取模型属性信息集。</summary>
-	[System.Text.Json.Serialization.JsonObjectCreationHandling(System.Text.Json.Serialization.JsonObjectCreationHandling.Populate)]
+	[JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
 	public ModelPropertyDescriptorCollection Properties { get; }
 	#endregion
 
 	#region 内部方法
+	internal void ChangeKey(ModelPropertyDescriptor.SimplexPropertyDescriptor[] value, Action update = null)
+	{
+		var changed = this.HasKey != (value.Length > 0);
+		var members = new List<ModelPropertyDescriptor.SimplexPropertyDescriptor>();
+
+		foreach(var member in _key)
+		{
+			if(!value.Contains(member, ReferenceEqualityComparer.Instance))
+				members.Add(member);
+		}
+
+		foreach(var member in value)
+		{
+			if(!member.IsPrimaryKey)
+				members.Add(member);
+		}
+
+		this.OnPropertyChanging(nameof(this.Key));
+		if(changed)
+			this.OnPropertyChanging(nameof(this.HasKey));
+
+		foreach(var member in members)
+			member.OnPrimaryKeyChanging();
+
+		update?.Invoke();
+		_key = value;
+
+		foreach(var member in members)
+			member.OnPrimaryKeyChanged();
+
+		if(changed)
+			this.OnPropertyChanged(nameof(this.HasKey));
+
+		this.OnPropertyChanged(nameof(this.Key));
+	}
+
 	private void Populate(Type type)
 	{
 		type = Model.GetModelType(type);
@@ -198,6 +280,17 @@ public partial class ModelDescriptor : INotifyPropertyChanged, INotifyPropertyCh
 			SetProperty(this, property);
 		}
 
+		if(attribute?.Key is { Length: > 0 })
+		{
+			_key = this.ResolveKey(attribute.Key, out var error) ?? throw new InvalidOperationException(error);
+
+			foreach(var member in _key)
+			{
+				member.Nullable = false;
+				member.Sortable = true;
+			}
+		}
+
 		static PropertyInfo[] GetProperties(Type type)
 		{
 			var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
@@ -234,6 +327,26 @@ public partial class ModelDescriptor : INotifyPropertyChanged, INotifyPropertyCh
 		}
 	}
 
+	internal ModelPropertyDescriptor.SimplexPropertyDescriptor[] ResolveKey(IEnumerable<string> names, out string error)
+	{
+		var members = new List<ModelPropertyDescriptor.SimplexPropertyDescriptor>();
+
+		foreach(var name in names)
+		{
+			if(string.IsNullOrWhiteSpace(name) || !this.Properties.TryGetValue(name, out var property) ||
+			   !property.IsSimplex(out var member) || members.Contains(member, ReferenceEqualityComparer.Instance))
+			{
+				error = this.GetKeyError(name);
+				return null;
+			}
+
+			members.Add(member);
+		}
+
+		error = null;
+		return [.. members];
+	}
+
 	internal static (string @namespace, string name) GetQualifiedName(Type type, out ModelAttribute attribute)
 	{
 		if(type == null)
@@ -268,7 +381,20 @@ public partial class ModelDescriptor : INotifyPropertyChanged, INotifyPropertyCh
 	protected virtual void OnPropertyChanging(string propertyName) => this.PropertyChanging?.Invoke(this, new(propertyName));
 	#endregion
 
+	#region 显式实现
+	void IJsonOnDeserializing.OnDeserializing() => _deserializing = true;
+	void IJsonOnDeserialized.OnDeserialized()
+	{
+		_deserializing = false;
+
+		if(this.HasKey)
+			_key = this.ResolveKey(_key.Select(static key => key.Name), out var error) ?? throw new JsonException(error);
+	}
+	#endregion
+
 	#region 私有方法
+	private string GetKeyError(string name) => string.Format(Zongsoft.Properties.Resources.Model_InvalidKeyMember_Message, this.QualifiedName, name);
+
 	private string GetTitle() => this.GetResourceString(
 		$"{this.QualifiedName}.{nameof(this.Title)}",
 		this.QualifiedName,
@@ -304,6 +430,41 @@ public partial class ModelDescriptor : INotifyPropertyChanged, INotifyPropertyCh
 
 		static bool Equals(string a, string b, StringComparison comparison = StringComparison.OrdinalIgnoreCase) =>
 			(string.IsNullOrEmpty(a) && string.IsNullOrEmpty(b)) || string.Equals(a, b, comparison);
+	}
+	#endregion
+
+	#region 嵌套子类
+	private sealed class KeyJsonConverter : JsonConverter<ModelPropertyDescriptor.SimplexPropertyDescriptor[]>
+	{
+		public override ModelPropertyDescriptor.SimplexPropertyDescriptor[] Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+		{
+			if(reader.TokenType != JsonTokenType.StartArray)
+				throw new JsonException();
+
+			var members = new List<ModelPropertyDescriptor.SimplexPropertyDescriptor>();
+			while(reader.Read())
+			{
+				if(reader.TokenType == JsonTokenType.EndArray)
+					return [.. members];
+
+				if(reader.TokenType != JsonTokenType.String)
+					throw new JsonException();
+
+				members.Add(new() { Name = reader.GetString() });
+			}
+
+			throw new JsonException();
+		}
+
+		public override void Write(Utf8JsonWriter writer, ModelPropertyDescriptor.SimplexPropertyDescriptor[] value, JsonSerializerOptions options)
+		{
+			writer.WriteStartArray();
+
+			foreach(var member in value)
+				writer.WriteStringValue(member.Name);
+
+			writer.WriteEndArray();
+		}
 	}
 	#endregion
 

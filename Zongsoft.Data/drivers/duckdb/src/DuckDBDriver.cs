@@ -44,6 +44,7 @@ public partial class DuckDBDriver : DataDriverBase
 	#region 私有构造
 	private DuckDBDriver()
 	{
+		this.Features.Set<IProberFeature>(new DuckDBProberFeature());
 		this.Features.Set<IReturningFeature>(new ReturningFeature(older: false));
 		this.Features.Set<Zongsoft.Common.IValidator<DbTransaction>>(new TransactionValidator());
 	}

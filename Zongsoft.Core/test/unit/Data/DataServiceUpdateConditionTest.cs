@@ -106,6 +106,41 @@ public sealed class DataServiceUpdateConditionTest
 		}
 	}
 
+	[Fact]
+	public async Task CompositeKeyUsesDeclaredOrderForBindingAndCriteria()
+	{
+		var entity = new DataEntity(null, $"Composite_{Guid.NewGuid():N}");
+		entity.Properties.Simplex(nameof(UpdateModel.Id), DataType.Int32, false);
+		entity.Properties.Simplex(nameof(UpdateModel.Name), DataType.String, false);
+		entity.SetKey("name", "ID");
+		Mapping.Default.Entities.Add(entity);
+
+		try
+		{
+			using var provider = new ServiceCollection().BuildServiceProvider();
+			await using var accessor = new DataAsyncPipelineTest.TestDataAccess();
+			var service = new UpdateService(provider, entity.Name, accessor);
+			var model = Model.Build<UpdateModel>();
+			var cancellation = TestContext.Current.CancellationToken;
+
+			await service.UpdateAsync("West-42", model, cancellation);
+
+			Assert.Equal("West", model.Name);
+			Assert.Equal(42, model.Id);
+
+			await service.DeleteAsync("East-73", cancellation);
+
+			Assert.True(service.Criteria.TryGetValue<string>("Name", out var name));
+			Assert.True(service.Criteria.TryGetValue<int>("Id", out var id));
+			Assert.Equal("East", name);
+			Assert.Equal(73, id);
+		}
+		finally
+		{
+			Mapping.Default.Entities.Remove(entity.Name);
+		}
+	}
+
 	[Theory]
 	[InlineData("17", false)]
 	[InlineData("17,23", false)]

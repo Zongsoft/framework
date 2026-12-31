@@ -14,7 +14,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="TDengine.Connector.Async" VersionOverride="3.2.1.7" />
+		<PackageReference Include="TDengine.Connector.Async" VersionOverride="3.2.1.8" />
 	</ItemGroup>
 
 	<ItemGroup>

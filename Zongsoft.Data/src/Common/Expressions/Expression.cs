@@ -63,7 +63,16 @@ public abstract class Expression : IExpression
 	/// <summary>创建一个参数表达式。</summary>
 	/// <param name="parameter">指定的参数映射。</param>
 	/// <returns>返回新建的参数表达式。</returns>
-	public static ParameterExpression Parameter(Metadata.IDataCommandParameter parameter) => new(parameter.Name, parameter.Type, parameter.Direction) { Value = parameter.Value };
+	public static ParameterExpression Parameter(Metadata.IDataCommandParameter parameter)
+	{
+		ArgumentNullException.ThrowIfNull(parameter);
+
+		var expression = new ParameterExpression(parameter);
+		if(parameter.HasDefaultValue && parameter.Direction is System.Data.ParameterDirection.Input or System.Data.ParameterDirection.InputOutput)
+			expression.Value = parameter.Value;
+
+		return expression;
+	}
 
 	/// <summary>创建一个参数表达式。</summary>
 	/// <param name="name">指定的参数名，如果为问号，则表示该参数将由所属参数集自动命名。</param>
@@ -88,7 +97,7 @@ public abstract class Expression : IExpression
 	/// <summary>创建一个参数表达式。</summary>
 	/// <param name="value">指定的参数值。</param>
 	/// <returns>返回新建的参数表达式。</returns>
-	public static ParameterExpression Parameter(object value) => new(ParameterExpression.ANONYMOUS, Utility.GetDbType(value), value);
+	public static ParameterExpression Parameter(object value) => new(ParameterExpression.ANONYMOUS, DataType.Object, value);
 
 	/// <summary>创建一个参数表达式，参数名将由所属参数集合自动命名。</summary>
 	/// <param name="field">指定参数关联的字段标识。</param>

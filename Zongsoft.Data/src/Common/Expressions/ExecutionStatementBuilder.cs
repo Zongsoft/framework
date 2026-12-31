@@ -116,24 +116,28 @@ public class ExecutionStatementBuilder : IStatementBuilder<DataExecuteContext>
 		foreach(var target in context.Command.Parameters)
 		{
 			var name = string.IsNullOrEmpty(target.Alias) ? target.Name : target.Alias;
-			var expression = statement.Parameters.Add(name, target.Type, target.Direction);
+			var expression = new ParameterExpression(target) { Name = name };
+			statement.Parameters.Add(expression);
 
 			if(target.Direction is ParameterDirection.Output or ParameterDirection.ReturnValue)
 				continue;
 
-			if(!inputs.TryGetValue(target.Name, out var input) && target.Value == null)
+			if(!inputs.TryGetValue(target.Name, out var input) && !target.HasDefaultValue)
 				throw new ArgumentException(Properties.Resources.ExecutionStatement_MissingParameter_Message, target.Name);
 
-			//设置实参值时会推断类型，严格绑定以命令声明为准。
 			expression.Value = ConvertValue(target, input == null ? target.Value : input.Value);
-			expression.Type = target.Type;
 		}
 	}
 
 	private static object ConvertValue(IDataCommandParameter target, object value)
 	{
 		if(value is null or DBNull)
+		{
+			if(target.Nullable == false)
+				throw new ArgumentNullException(target.Name);
+
 			return DBNull.Value;
+		}
 
 		if(target.Type.IsArray || target.Type.DbType == DbType.Object)
 			return value;

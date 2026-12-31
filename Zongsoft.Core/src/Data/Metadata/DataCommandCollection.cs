@@ -99,6 +99,46 @@ public class DataCommandCollection : ICollection<IDataCommand>
 	/// <returns>返回定义的数据命令。</returns>
 	public IDataCommand Script(string driver, string script, params IEnumerable<DataCommandParameter> parameters) => this.Script(driver, DataCommandMutability.None, script, parameters);
 
+	/// <summary>使用操作描述的变化性和参数声明登记匿名命令。</summary>
+	/// <param name="driver">指定的数据驱动名。</param>
+	/// <param name="script">指定的数据命令脚本。</param>
+	/// <param name="procedure">已知数据变化性的操作描述。</param>
+	/// <returns>已登记的命令。</returns>
+	/// <exception cref="ArgumentException">指定的操作描述缺少数据变化性。</exception>
+	public IDataCommand Script(string driver, string script, Exploring.Procedure procedure)
+	{
+		ArgumentNullException.ThrowIfNull(procedure);
+
+		if(procedure.Mutability is not DataCommandMutability mutability)
+			throw new ArgumentException(Properties.Resources.DataCommand_MissingMutability_Message, nameof(procedure));
+
+		return this.Script(driver, mutability, script, procedure.Parameters);
+	}
+
+	/// <summary>使用探查得到的参数声明登记匿名命令。</summary>
+	/// <param name="driver">指定的数据驱动名。</param>
+	/// <param name="script">指定的数据命令脚本。</param>
+	/// <param name="parameters">探查得到的参数声明。</param>
+	/// <returns>已登记的命令。</returns>
+	public IDataCommand Script(string driver, string script, Collections.ReadOnlyNamedCollection<Exploring.Procedure.Parameter> parameters) =>
+		this.Script(driver, DataCommandMutability.None, script, ConvertParameters(parameters));
+
+	/// <summary>使用探查得到的参数声明登记匿名命令。</summary>
+	/// <param name="driver">指定的数据驱动名。</param>
+	/// <param name="mutability">命令的读写特性。</param>
+	/// <param name="script">指定的数据命令脚本。</param>
+	/// <param name="parameters">探查得到的参数声明。</param>
+	/// <returns>已登记的命令。</returns>
+	public IDataCommand Script(string driver, DataCommandMutability mutability, string script, Collections.ReadOnlyNamedCollection<Exploring.Procedure.Parameter> parameters) =>
+		this.Script(driver, mutability, script, ConvertParameters(parameters));
+
+	private static IEnumerable<DataCommandParameter> ConvertParameters(IEnumerable<Exploring.Procedure.Parameter> parameters)
+	{
+		ArgumentNullException.ThrowIfNull(parameters);
+		foreach(var parameter in parameters)
+			yield return parameter;
+	}
+
 	/// <summary>定义一个匿名的数据命令并加入到当前命令集中。</summary>
 	/// <param name="driver">指定的数据驱动名。</param>
 	/// <param name="mutable">指定的命令可变性，如果为真(<c>True</c>)则表示命令为写操作。</param>
@@ -126,7 +166,7 @@ public class DataCommandCollection : ICollection<IDataCommand>
 		if(!_dictionary.TryGetValue(key, out var command))
 		{
 			// 在锁外登记参数。若已有其他调用率先登记，使用候选命令的参数核对，避免再次枚举输入。
-			var candidate = new DataCommand(null, key, mutability).Script(driver, script, parameters);
+			var candidate = new DataCommand(null, key, mutability) { IsAnonymous = true }.Script(driver, script, parameters);
 			command = this.GetOrAdd(candidate);
 
 			if(ReferenceEquals(command, candidate))
@@ -158,6 +198,10 @@ public class DataCommandCollection : ICollection<IDataCommand>
 				current.Type != parameter.Type ||
 				current.Direction != parameter.Direction ||
 				current.Length != parameter.Length ||
+				current.Precision != parameter.Precision ||
+				current.Scale != parameter.Scale ||
+				current.Nullable != parameter.Nullable ||
+				current.HasDefaultValue != parameter.HasDefaultValue ||
 				current.Alias != parameter.Alias ||
 				!EqualsDefault(current.Value, parameter.Value))
 				throw Duplicate(command.QualifiedName);

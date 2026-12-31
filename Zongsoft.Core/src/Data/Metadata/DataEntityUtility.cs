@@ -24,25 +24,6 @@ namespace Zongsoft.Data.Metadata;
 public static class DataEntityUtility
 {
 	#region 静态方法
-	public static IDataEntity Key(this IDataEntity entity, params string[] keys)
-	{
-		if(entity == null)
-			return entity;
-		if(keys == null || keys.Length == 0)
-			return entity;
-
-		for(int i = 0; i < keys.Length; i++)
-		{
-			if(string.IsNullOrEmpty(keys[i]))
-				continue;
-
-			if(entity.Properties.TryGetValue(keys[i], out var property) && property.IsSimplex(out var simplex))
-				simplex.IsPrimaryKey = true;
-		}
-
-		return entity;
-	}
-
 	public static IDataEntity Property(this IDataEntity entity, string name, DataType type, bool nullable = true, bool immutable = false) => Property(entity, name, type, 0, nullable, immutable);
 	public static IDataEntity Property(this IDataEntity entity, string name, DataType type, int length, bool nullable = true, bool immutable = false)
 	{

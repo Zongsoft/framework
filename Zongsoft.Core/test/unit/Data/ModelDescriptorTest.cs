@@ -1,10 +1,12 @@
 using System;
 using System.Data;
+using System.Text.Json;
 using System.Collections.Generic;
 
 using Zongsoft.Tests;
 using Zongsoft.Serialization;
 using Zongsoft.Data.Metadata;
+using Zongsoft.Data.Exploring;
 
 namespace Zongsoft.Data.Tests;
 
@@ -54,6 +56,373 @@ public class ModelDescriptorTest
 		Assert.Null(Model.GetDescriptor(typeof(GenericRecord<>)));
 		Assert.Null(Model.GetDescriptor<List<string>>());
 		Assert.Null(Model.GetDescriptor<Dictionary<string, object>>());
+	}
+
+	[Fact]
+	public void AttributeKeyOrderIsIndependentOfPropertyOrder()
+	{
+		var model = new ModelDescriptor(typeof(OrderedRecord));
+
+		Assert.True(model.HasKey);
+		Assert.Same(model.Properties[1], model.Key[0]);
+		Assert.Same(model.Properties[0], model.Key[1]);
+		Assert.Equal("Id", model.Key[1].Alias);
+		Assert.All(model.Key, member =>
+		{
+			Assert.True(member.IsPrimaryKey);
+			Assert.True(member.Sortable);
+			Assert.False(member.Nullable);
+		});
+
+		var entity = model.ToEntity();
+		var table = model.ToTablature();
+
+		Assert.Same(entity.Properties["Store"], entity.Key[0]);
+		Assert.Same(entity.Properties["Number"], entity.Key[1]);
+		Assert.Same(table.Fields["Store"], table.Key[0]);
+		Assert.Same(table.Fields["Number"], table.Key[1]);
+
+		Assert.Throws<InvalidOperationException>(() => new ModelDescriptor(typeof(InvalidRecord)));
+	}
+
+	[Fact]
+	public void AssigningKeyNotifiesOnlyChangedMembership()
+	{
+		var model = new ModelDescriptor();
+		var a = new ModelPropertyDescriptor.SimplexPropertyDescriptor { Name = "A", Nullable = true };
+		var b = new ModelPropertyDescriptor.SimplexPropertyDescriptor { Name = "B" };
+		model.Properties.Add(a);
+		model.Properties.Add(b);
+
+		var changes = new List<string>();
+		model.PropertyChanging += (_, args) => changes.Add($"-{args.PropertyName}={model.HasKey}");
+		model.PropertyChanged += (_, args) => changes.Add($"+{args.PropertyName}={model.HasKey}");
+		a.PropertyChanging += (_, args) => changes.Add($"-{args.PropertyName}={a.IsPrimaryKey}");
+		a.PropertyChanged += (_, args) => changes.Add($"+{args.PropertyName}={a.IsPrimaryKey}");
+
+		model.Key = [a, b];
+
+		Assert.Equal(["-Key=False", "-HasKey=False", "-IsPrimaryKey=False", "+IsPrimaryKey=True", "+HasKey=True", "+Key=True"], changes);
+		Assert.True(a.Nullable);
+		Assert.False(a.Sortable);
+
+		changes.Clear();
+		model.Key = [b, a];
+		model.Key = [b, a];
+
+		Assert.Equal(["-Key=True", "+Key=True"], changes);
+
+		changes.Clear();
+		model.Key = [b];
+
+		Assert.Equal(["-Key=True", "-IsPrimaryKey=True", "+IsPrimaryKey=False", "+Key=True"], changes);
+		Assert.False(a.IsPrimaryKey);
+		Assert.True(b.IsPrimaryKey);
+
+		changes.Clear();
+		model.Key = null;
+
+		Assert.False(model.HasKey);
+		Assert.Empty(model.Key);
+		Assert.False(b.IsPrimaryKey);
+		Assert.Equal(["-Key=True", "-HasKey=True", "+HasKey=False", "+Key=False"], changes);
+	}
+
+	[Fact]
+	public void OnlyRegisteredMembersCanBelongToTheKey()
+	{
+		var model = new ModelDescriptor();
+		var member = new ModelPropertyDescriptor.SimplexPropertyDescriptor { Name = "Id" };
+		var other = new ModelPropertyDescriptor.SimplexPropertyDescriptor { Name = "ID" };
+		model.Properties.Add(member);
+		model.Key = [member];
+
+		Assert.Throws<ArgumentException>("value", () => model.Key = [other]);
+		Assert.Throws<ArgumentException>("value", () => model.Key = [member, member]);
+		Assert.Throws<ArgumentException>("value", () => model.Key = [null]);
+		Assert.Throws<ArgumentException>(() => model.Properties.Add(other));
+		Assert.Throws<InvalidOperationException>(() => new ModelDescriptor().Properties.Add(member));
+
+		Assert.Same(member, Assert.Single(model.Key));
+		Assert.Same(model, member.Model);
+		Assert.Null(other.Model);
+		Assert.False(other.IsPrimaryKey);
+	}
+
+	[Fact]
+	public void RenamingPropertiesUpdatesLookupAndKeepsKeyIdentity()
+	{
+		var model = new ModelDescriptor(typeof(OrderedRecord));
+		var store = model.Key[0];
+		var number = model.Key[1];
+
+		store.Name = "Location";
+
+		Assert.False(model.Properties.Contains("Store"));
+		Assert.Same(store, model.Properties["LOCATION"]);
+		Assert.Same(store, model.Key[0]);
+		Assert.True(store.IsPrimaryKey);
+
+		Assert.Throws<ArgumentException>(() => store.Name = "number");
+		Assert.Throws<ArgumentException>(() => store.Name = " ");
+		Assert.Throws<ArgumentNullException>(() => store.Name = null);
+
+		Assert.Equal("Location", store.Name);
+		Assert.Same(store, model.Properties["Location"]);
+		Assert.Same(number, model.Properties["Number"]);
+		Assert.Same(store, model.Key[0]);
+
+		store.Name = "LOCATION";
+		model.Key = [number, store];
+
+		var entity = model.ToEntity();
+		var table = model.ToTablature();
+		var restored = Serializer.Json.Deserialize<ModelDescriptor>(Serializer.Json.Serialize(model));
+
+		Assert.Same(entity.Properties["Location"], entity.Key[1]);
+		Assert.Same(table.Fields["Location"], table.Key[1]);
+		Assert.Same(restored.Properties["Number"], restored.Key[0]);
+		Assert.Same(restored.Properties["Location"], restored.Key[1]);
+		Assert.Equal("LOCATION", restored.Key[1].Name);
+	}
+
+	[Theory]
+	[InlineData("remove", true)]
+	[InlineData("remove", false)]
+	[InlineData("replace", true)]
+	[InlineData("replace", false)]
+	[InlineData("clear", true)]
+	[InlineData("clear", false)]
+	public void KeyNotificationsObserveConsistentCollectionChanges(string operation, bool before)
+	{
+		var model = new ModelDescriptor(typeof(OrderedRecord));
+		var store = model.Key[0];
+		var number = model.Key[1];
+		var replacement = new ModelPropertyDescriptor.SimplexPropertyDescriptor { Name = "Store" };
+
+		if(before)
+			model.PropertyChanging += (_, args) => Check(args.PropertyName);
+		else
+			model.PropertyChanged += (_, args) => Check(args.PropertyName);
+
+		Assert.Throws<InvalidOperationException>(() =>
+		{
+			switch(operation)
+			{
+				case "remove":
+					model.Properties.Remove("Store");
+					break;
+				case "replace":
+					model.Properties[1] = replacement;
+					break;
+				case "clear":
+					model.Properties.Clear();
+					break;
+			}
+		});
+
+		Verify();
+
+		if(!before)
+		{
+			var other = new ModelDescriptor();
+			other.Properties.Add(store);
+
+			Assert.Same(other, store.Model);
+		}
+
+		void Check(string name)
+		{
+			if(name != nameof(model.Key))
+				return;
+
+			Verify();
+			throw new InvalidOperationException();
+		}
+
+		void Verify()
+		{
+			Assert.Equal(before, store.IsPrimaryKey);
+			Assert.Same(before ? model : null, store.Model);
+			Assert.Same(!before && operation == "replace" ? model : null, replacement.Model);
+			Assert.Equal(model.Key.Length, model.ToTablature().Key.Count);
+
+			if(before)
+			{
+				Assert.Same(store, model.Properties["Store"]);
+				Assert.Equal([store, number], model.Key);
+			}
+			else if(operation == "replace")
+			{
+				Assert.Same(replacement, model.Properties["Store"]);
+				Assert.Equal([replacement, number], model.Key);
+			}
+			else if(operation == "clear")
+			{
+				Assert.Empty(model.Properties);
+				Assert.Empty(model.Key);
+				Assert.Null(number.Model);
+			}
+			else
+			{
+				Assert.False(model.Properties.Contains("Store"));
+				Assert.Same(number, Assert.Single(model.Key));
+			}
+		}
+	}
+
+	[Fact]
+	public void ReplacingAndRemovingPropertiesKeepsKeyReferencesConsistent()
+	{
+		var model = new ModelDescriptor(typeof(OrderedRecord));
+		var original = model.Key[0];
+		var number = model.Key[1];
+		var store = new ModelPropertyDescriptor.SimplexPropertyDescriptor { Name = "STORE" };
+
+		model.Properties[1] = store;
+
+		Assert.Null(original.Model);
+		Assert.False(original.IsPrimaryKey);
+		Assert.Same(model, store.Model);
+		Assert.True(store.IsPrimaryKey);
+		Assert.Equal([store, number], model.Key);
+
+		model.Properties.Remove("store");
+		model.Properties.Add(original);
+
+		Assert.Null(store.Model);
+		Assert.False(store.IsPrimaryKey);
+		Assert.False(original.IsPrimaryKey);
+		Assert.Same(number, Assert.Single(model.Key));
+
+		model.Properties[0] = new ModelPropertyDescriptor.ComplexPropertyDescriptor { Name = number.Name };
+
+		Assert.False(model.HasKey);
+		Assert.Null(number.Model);
+		Assert.False(number.IsPrimaryKey);
+
+		model.Key = [original];
+		model.Properties.Clear();
+
+		Assert.False(model.HasKey);
+		Assert.Null(original.Model);
+		Assert.False(original.IsPrimaryKey);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void JsonBindsOrderedKeyToActualProperties(bool keyFirst)
+	{
+		const string KEY = """
+			"key":["store","NUMBER"]
+			""";
+		const string PROPERTIES = """
+			"properties":[{"$type":"simplex","name":"Number"},{"$type":"simplex","name":"Store"},{"$type":"complex","name":"Owner","port":"User"}]
+			""";
+		var json = "{" + (keyFirst ? KEY + "," + PROPERTIES : PROPERTIES + "," + KEY) + "}";
+		var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+		var model = JsonSerializer.Deserialize<ModelDescriptor>(json, options);
+
+		Assert.Same(model.Properties[1], model.Key[0]);
+		Assert.Same(model.Properties[0], model.Key[1]);
+		Assert.True(model.Key[1].IsPrimaryKey);
+		Assert.False(model.Key[1].Sortable);
+		Assert.True(model.Properties["Owner"].IsComplex());
+
+		var text = JsonSerializer.Serialize(model, options);
+		using var document = JsonDocument.Parse(text);
+		var root = document.RootElement;
+
+		Assert.Equal("""["Store","Number"]""", root.GetProperty("key").GetRawText());
+		Assert.False(root.TryGetProperty("hasKey", out _));
+		Assert.False(root.GetProperty("properties")[0].TryGetProperty("isPrimaryKey", out _));
+
+		var restored = JsonSerializer.Deserialize<ModelDescriptor>(text, options);
+
+		Assert.Same(restored.Properties["Store"], restored.Key[0]);
+		Assert.Same(restored.Properties["Number"], restored.Key[1]);
+		Assert.Same(restored, restored.Key[0].Model);
+	}
+
+	[Theory]
+	[InlineData("""["Missing"]""")]
+	[InlineData("""["Id","ID"]""")]
+	[InlineData("""["Owner"]""")]
+	[InlineData("""[" "]""")]
+	[InlineData("""[{"Name":"Id"}]""")]
+	[InlineData("""[null]""")]
+	[InlineData("42")]
+	public void JsonRejectsInvalidKeyMembers(string key)
+	{
+		var json = $$"""
+			{"Key":{{key}},"Properties":[{"$type":"simplex","Name":"Id"},{"$type":"complex","Name":"Owner"}]}
+			""";
+
+		Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ModelDescriptor>(json));
+	}
+
+	[Fact]
+	public void JsonPreservesNumericDefaultsOnKeyMembers()
+	{
+		var model = new ModelDescriptor { Name = "Record" };
+		var id = new ModelPropertyDescriptor.SimplexPropertyDescriptor { Name = "Id", DefaultValue = long.MaxValue };
+		var amount = new ModelPropertyDescriptor.SimplexPropertyDescriptor { Name = "Amount", DefaultValue = 123456789.0123456789m };
+		model.Properties.Add(id);
+		model.Properties.Add(amount);
+		model.Key = [amount, id];
+
+		var restored = Serializer.Json.Deserialize<ModelDescriptor>(Serializer.Json.Serialize(model));
+
+		Assert.Same(restored.Properties["Amount"], restored.Key[0]);
+		Assert.Equal(amount.DefaultValue, restored.Key[0].DefaultValue);
+		Assert.Same(restored.Properties["Id"], restored.Key[1]);
+		Assert.Equal(id.DefaultValue, restored.Key[1].DefaultValue);
+	}
+
+	[Fact]
+	public void JsonPreservesExactDecimalInScientificNotation()
+	{
+		var model = JsonSerializer.Deserialize<ModelDescriptor>("""
+			{"Properties":[{"$type":"simplex","Name":"Value","DefaultValue":1000e-31}],"Key":["Value"]}
+			""");
+
+		Assert.Equal(1e-28m, Assert.IsType<decimal>(model.Key[0].DefaultValue));
+	}
+
+	[Theory]
+	[InlineData(1e-30)]
+	[InlineData(1.2345678901234567e-20)]
+	public void JsonPreservesSmallFloatingPointKeyDefaults(double value)
+	{
+		var model = new ModelDescriptor { Name = "Record" };
+		var member = new ModelPropertyDescriptor.SimplexPropertyDescriptor { Name = "Value", DataType = DataType.Double, DefaultValue = value };
+		model.Properties.Add(member);
+		model.Key = [member];
+
+		var json = Serializer.Json.Serialize(model);
+		var restored = Serializer.Json.Deserialize<ModelDescriptor>(json);
+		var lowercase = Serializer.Json.Deserialize<ModelDescriptor>(json.Replace("E-", "e-"));
+
+		Assert.Equal(value, Assert.IsType<double>(restored.Key[0].DefaultValue));
+		Assert.Equal(value, Assert.IsType<double>(lowercase.Key[0].DefaultValue));
+	}
+
+	[Fact]
+	public void FrameworkJsonPreservesCompositeKey()
+	{
+		var model = Model.GetDescriptor<OrderedRecord>();
+		var json = Serializer.Json.Serialize(model);
+		var restored = Serializer.Json.Deserialize<ModelDescriptor>(json);
+
+		Assert.Same(restored.Properties[1], restored.Key[0]);
+		Assert.Same(restored.Properties[0], restored.Key[1]);
+		Assert.True(restored.Key[0].IsPrimaryKey);
+		Assert.Equal("Id", restored.Key[1].Alias);
+
+		Assert.Empty(JsonSerializer.Deserialize<ModelDescriptor>("""{"Key":null}""").Key);
+		Assert.Empty(JsonSerializer.Deserialize<ModelDescriptor>("{}").Key);
 	}
 
 	[Fact]
@@ -363,16 +732,31 @@ public class ModelDescriptorTest
 		new string Name { get; set; }
 	}
 
+	[Model(Key = ["store", nameof(Number)])]
+	private sealed class OrderedRecord
+	{
+		[ModelProperty("Id")]
+		public string Number { get; set; }
+		public string Store { get; set; }
+	}
+
+	[Model(Key = ["Id"])]
+	private sealed class InvalidRecord
+	{
+		[ModelProperty("Id")]
+		public string Identifier { get; set; }
+	}
+
 	[Model("GenericRecord")]
 	public class GenericRecord<T>
 	{
 		public T Value { get; set; }
 	}
 
-	[Model("Logs", "MyLog")]
+	[Model("Logs", "MyLog", Key = [nameof(LogId)])]
 	private struct Log
 	{
-		[ModelProperty("Id", IsPrimaryKey = true, Sequence = "#")]
+		[ModelProperty("Id", Sequence = "#")]
 		public long LogId { get; set; }
 
 		[ModelProperty(DbType.AnsiString, 50, false)]
@@ -389,10 +773,10 @@ public class ModelDescriptorTest
 		public DateTime Timestamp { get; set; }
 	}
 
-	[Model(Alias = "MyOrder")]
+	[Model(Alias = "MyOrder", Key = [nameof(OrderId)])]
 	internal abstract class Order
 	{
-		[ModelProperty(IsPrimaryKey = true, Sequence = "#")]
+		[ModelProperty(Sequence = "#")]
 		public abstract ulong OrderId { get; set; }
 		public abstract decimal Amount { get; set; }
 		public abstract decimal Discount { get; set; }
@@ -412,11 +796,10 @@ public class ModelDescriptorTest
 		public abstract ICollection<OrderDetail> Details { get; set; }
 	}
 
+	[Model(Key = [nameof(OrderId), nameof(GoodsId)])]
 	internal class OrderDetail
 	{
-		[ModelProperty(IsPrimaryKey = true)]
 		public ulong OrderId { get; set; }
-		[ModelProperty(IsPrimaryKey = true)]
 		public ulong GoodsId { get; set; }
 
 		public decimal Amount { get; set; }

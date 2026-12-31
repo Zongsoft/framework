@@ -83,8 +83,14 @@ public sealed class Mapping
 			}
 
 			var existing = this.Entities[entity.QualifiedName];
+			// 合并属性时可能转移其归属，先保存两端的主键顺序。
+			var keys = entity.HasKey ? (existing.Key ?? []).Concat(entity.Key).Select(static key => key.Name).ToArray() : null;
+
 			foreach(var property in entity.Properties)
 				existing.Properties.Replace(property);
+
+			if(keys != null)
+				existing.SetKey(keys);
 
 			if(string.IsNullOrEmpty(existing.Alias))
 				existing.Alias = entity.Alias;

@@ -15,6 +15,20 @@
 [**Z**ongsoft.**D**ata.**M**ySql](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/mysql) is a low-level data engine driver in the [_**Z**ongsoft_](https://github.com/Zongsoft/framework) open-source framework. It provides access to [_**M**y**SQL**_](https://www.mysql.com) and is transparent to upper-layer applications; deploy this plugin library to the application plugin directory to enable it.
 
 
+## Script probing
+
+Use `ProbeAsync(script, cancellation)` to identify parameters locally. Declare `DataCommandMutability.None` only for a query you know is read-only. For a single `SELECT`, including a query starting with `WITH`, the driver sends a query with `LIMIT 0` in a separate read-only transaction. It reads the first result set’s column definitions and rolls back. Parameters remaining in the probe query bind as database nulls. Use explicit casts and aliases for computed columns.
+
+```csharp
+var prober = accessor.Explorer.Probers["MySql"];
+var procedure = await prober.ProbeAsync(DataCommandMutability.None, script, cancellation: cancellation);
+var command = accessor.Mapping.Commands.Script(prober.Driver, script, procedure);
+```
+
+Use named parameters (`@name` or `?name`) or positional parameters (bare `?`) throughout each MySQL text command. Mixing them fails during probing and execution. Probing replaces only a final outer `LIMIT count`, `LIMIT offset,count` or `LIMIT count OFFSET offset`. It preserves all original parameters and constant limits in nested queries. If pagination is ambiguous or a nested limit uses parameters, the driver skips the query and returns a null `Result`.
+
+The same rules apply to named text commands with `mutability="none"`. Stored procedures, writable scripts and scripts of unknown mutability skip the query and return a null `Result`. A zero-row query still reaches the database and may have side effects. Use a read-only account and probe only trusted queries.
+
 ## When to Use This Driver
 
 Choose this package when a Zongsoft data model is stored in MySQL. The public application contract remains `IDataAccess`/`IDataService<T>`; this package translates expressions and mutations into the database dialect and creates connections through MySqlConnector.

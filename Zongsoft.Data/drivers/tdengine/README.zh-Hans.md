@@ -15,6 +15,12 @@
 [**Z**ongsoft.**D**ata.**TD**engine](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/tdengine) 是 [_**Z**ongsoft_](https://github.com/Zongsoft/framework) 开源框架中的数据引擎的底层驱动，提供了 [_**TD**engine_](https://www.taosdata.com) 时序库访问的相关功能，对上层应用透明，只需将该插件库部署到应用程序的插件目录中即可。
 
 
+## 脚本探查
+
+`accessor.Explorer.Probers["TDengine"].ProbeAsync(script, cancellation)`
+
+按 `?` 出现的顺序匹配参数声明，未声明时依次命名为 `p1`、`p2` 等。对于确认只读的查询，调用 `ProbeAsync(DataCommandMutability.None, script, cancellation: cancellation)`，再用 `Script(prober.Driver, script, procedure)` 登记，执行时参数按占位符顺序传入。仅提供参数声明，`Result` 为 `null`。
+
 ## 适用场景
 
 当 Zongsoft 数据模型存储于 TDengine 时选择本包。上层应用仍面向 `IDataAccess`/`IDataService<T>`；本驱动通过 WebSocket 访问 TDengine。
@@ -84,7 +90,7 @@ Console.WriteLine(data.Name);
 
 宿主需提供 `Zongsoft.Core` 8.10.0 或更高版本，并加载 `Zongsoft.Data` 8.5.0 或更高版本。
 
-连接器依赖为社区维护的 [TDengine.Connector.Async 3.2.1.7](https://www.nuget.org/packages/TDengine.Connector.Async/3.2.1.7)，部署时使用与本驱动匹配的依赖版本。
+连接器依赖为社区维护的 [TDengine.Connector.Async 3.2.1.8](https://www.nuget.org/packages/TDengine.Connector.Async/3.2.1.8)，部署时使用与本驱动匹配的依赖版本。
 
 数据库行为无法完全移植。请在与生产相同的服务器/提供程序版本上验证标识符大小写、空值和比较规则、日期时间精度、生成值、事务语义与批量导入约束。仓库测试需要显式配置可丢弃数据库，不属于普通离线单元测试。
 

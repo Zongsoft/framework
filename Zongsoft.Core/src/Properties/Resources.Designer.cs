@@ -1033,6 +1033,15 @@ namespace Zongsoft.Properties {
         }
         
         /// <summary>
+        ///   查找类似 Specify the procedure mutability before registering the script. 的本地化字符串。
+        /// </summary>
+        internal static string DataCommand_MissingMutability_Message {
+            get {
+                return ResourceManager.GetString("DataCommand.MissingMutability.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 The data command mapping &apos;{0}&apos; was not found. 的本地化字符串。
         /// </summary>
         internal static string DataCommand_NotFound_Message {
@@ -1906,6 +1915,15 @@ namespace Zongsoft.Properties {
         }
         
         /// <summary>
+        ///   查找类似 Cannot determine the target of model association &apos;{0}.{1}&apos; through port &apos;{2}&apos;. 的本地化字符串。
+        /// </summary>
+        internal static string Model_AssociationTargetMissing_Message {
+            get {
+                return ResourceManager.GetString("Model.AssociationTargetMissing.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 The model base class &apos;{0}&apos; is missing a default constructor. 的本地化字符串。
         /// </summary>
         internal static string Model_BaseDefaultConstructorRequired_Message {
@@ -2032,6 +2050,15 @@ namespace Zongsoft.Properties {
         }
         
         /// <summary>
+        ///   查找类似 The key member &apos;{1}&apos; is missing, repeated, or not a scalar property of model &apos;{0}&apos;. 的本地化字符串。
+        /// </summary>
+        internal static string Model_InvalidKeyMember_Message {
+            get {
+                return ResourceManager.GetString("Model.InvalidKeyMember.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 The member &apos;{0}&apos; is not a valid model property member. 的本地化字符串。
         /// </summary>
         internal static string Model_InvalidPropertyMember_Message {
@@ -2058,6 +2085,15 @@ namespace Zongsoft.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 Property &apos;{0}&apos; already belongs to model &apos;{1}&apos;. 的本地化字符串。
+        /// </summary>
+        internal static string Model_PropertyAlreadyOwned_Message {
+            get {
+                return ResourceManager.GetString("Model.PropertyAlreadyOwned.Message", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 The property attribute on &apos;{0}&apos; is missing its type. 的本地化字符串。
         /// </summary>
@@ -3219,6 +3255,15 @@ namespace Zongsoft.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 The key member &apos;{0}&apos; is missing or repeated. 的本地化字符串。
+        /// </summary>
+        internal static string Tablature_InvalidKey_Message {
+            get {
+                return ResourceManager.GetString("Tablature.InvalidKey.Message", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 Template evaluation failed ({0}) at position {1}, stage {2}. 的本地化字符串。
         /// </summary>

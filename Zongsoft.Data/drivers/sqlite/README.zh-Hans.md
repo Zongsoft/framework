@@ -15,6 +15,12 @@
 [**Z**ongsoft.**D**ata.**SQL**ite](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/sqlite) 是 [_**Z**ongsoft_](https://github.com/Zongsoft/framework) 开源框架中的数据引擎的底层驱动，提供了 [_**SQL**ite_](https://sqlite.org) 数据库访问的相关功能，对上层应用透明，只需将该插件库部署到应用程序的插件目录中即可。
 
 
+## 脚本探查
+
+`accessor.Explorer.Probers["SQLite"].ProbeAsync(script, cancellation)`
+
+仅预编译单条查询或数据操作。支持 `@name`、`:name` 和 `$name`，不支持位置参数或 `PRAGMA`。参数名区分大小写。对于 `@store`，动态探查可为逻辑名 `Store` 补上别名。命名映射应显式指定 `Alias` 为 `store` 或 `@store`。声明为 `NVARCHAR(30)` 或 `DECIMAL(18,4)` 的列会提供长度或精度与标度。无声明类型的表达式使用 `DataType.Object`。
+
 ## 适用场景
 
 当 Zongsoft 数据模型存储于 SQLite 时选择本包。上层应用仍面向 `IDataAccess`/`IDataService<T>`；本包负责把表达式和数据变更翻译为对应方言，并通过 Microsoft.Data.Sqlite 创建连接。
@@ -124,4 +130,4 @@ nuget:Zongsoft.Data.SQLite
 
 ### 原生依赖排障
 
-Windows x64 手工部署需要让匹配架构的 `e_sqlite3.dll` 可被托管组件加载，不能假设插件子目录中的 `runtimes` 会自动加入原生搜索路径。项目与部署清单使用 Microsoft.Data.Sqlite `10.0.12`、SQLitePCLRaw `3.0.5` 和 SourceGear.sqlite3 `3.53.4`，部署时须保留对应原生资源。
+Windows x64 手工部署需要让匹配架构的 `e_sqlite3.dll` 可被托管组件加载，不能假设插件子目录中的 `runtimes` 会自动加入原生搜索路径。项目与部署清单使用 Microsoft.Data.Sqlite `11.0.1`、SQLitePCLRaw `3.0.5` 和 `SQLite` `3.55.0`，部署时须保留对应原生资源。

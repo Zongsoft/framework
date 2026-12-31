@@ -58,6 +58,8 @@ public interface IDataAccess : IAsyncDisposable
 	string Name { get; }
 	/// <summary>获取当前数据访问所使用的数据映射。</summary>
 	Mapping Mapping { get; }
+	/// <summary>获取当前映射的数据对象描述和脚本探查器。</summary>
+	IDataExplorer Explorer { get; }
 	/// <summary>获取数据模式解析器。</summary>
 	ISchemaParser Schema { get; }
 	/// <summary>获取或设置数据序号程序。</summary>

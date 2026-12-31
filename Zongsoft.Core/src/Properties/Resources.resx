@@ -882,6 +882,9 @@
   <data name="DataAssociation.InvalidAnchor.Message" xml:space="preserve">
 		<value>The link anchor '{0}' of complex property '{1}' is invalid.</value>
 	</data>
+  <data name="DataCommand.MissingMutability.Message" xml:space="preserve">
+    <value>Specify the procedure mutability before registering the script.</value>
+  </data>
   <data name="DataCommand.Duplicate.Message" xml:space="preserve">
 		<value>The data command '{0}' already exists in the collection.</value>
 	</data>
@@ -981,6 +984,9 @@
   <data name="HierarchicalNode.CircularReference.Message" xml:space="preserve">
 		<value>The '{0}' node of type '{1}' has a circular reference in the hierarchy.</value>
 	</data>
+  <data name="Model.AssociationTargetMissing.Message" xml:space="preserve">
+		<value>Cannot determine the target of model association '{0}.{1}' through port '{2}'.</value>
+	</data>
   <data name="Model.BaseDefaultConstructorRequired.Message" xml:space="preserve">
 		<value>The model base class '{0}' is missing a default constructor.</value>
 	</data>
@@ -1023,6 +1029,9 @@
   <data name="Model.InvalidAssociationLink.Message" xml:space="preserve">
 		<value>The association link '{0}' of model property '{1}.{2}' is invalid.</value>
 	</data>
+  <data name="Model.InvalidKeyMember.Message" xml:space="preserve">
+		<value>The key member '{1}' is missing, repeated, or not a scalar property of model '{0}'.</value>
+	</data>
   <data name="Model.InvalidPropertyMember.Message" xml:space="preserve">
 		<value>The member '{0}' is not a valid model property member.</value>
 	</data>
@@ -1031,6 +1040,9 @@
 	</data>
   <data name="Model.MultipleContracts.Message" xml:space="preserve">
 		<value>The data service '{0}' implements multiple model contracts.</value>
+	</data>
+  <data name="Model.PropertyAlreadyOwned.Message" xml:space="preserve">
+		<value>Property '{0}' already belongs to model '{1}'.</value>
 	</data>
   <data name="Model.PropertyAttributeTypeRequired.Message" xml:space="preserve">
 		<value>The property attribute on '{0}' is missing its type.</value>
@@ -1542,4 +1554,7 @@
 	<data name="Transaction.Decision.Message" xml:space="preserve"><value>The transaction could not complete the requested operation ({0}). Its final status is {1}.</value></data>
 	<data name="Transaction.InvalidResult.Message" xml:space="preserve"><value>The database operation was interrupted after the transaction decision was accepted.</value></data>
 	<data name="Transaction.Failures.Message" xml:space="preserve"><value>Transaction {0} finished with status {1} and reported {2} failure(s).</value></data>
+  <data name="Tablature.InvalidKey.Message" xml:space="preserve">
+    <value>The key member '{0}' is missing or repeated.</value>
+  </data>
 </root>

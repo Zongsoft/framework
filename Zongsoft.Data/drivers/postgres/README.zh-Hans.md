@@ -15,6 +15,12 @@
 [**Z**ongsoft.**D**ata.**P**ostgre**S**ql](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/postgres) 是 [_**Z**ongsoft_](https://github.com/Zongsoft/framework) 开源框架中的数据引擎的底层驱动，提供了 [_**P**ostgre**SQL**_](https://www.postgresql.org) 数据库访问的相关功能，对上层应用透明，只需将该插件库部署到应用程序的插件目录中即可。
 
 
+## 脚本探查
+
+`accessor.Explorer.Probers["PostgreSql"].ProbeAsync(script, cancellation)`
+
+支持 `@name` 和 `:name`，可使用 `@store.id` 等带点名称。同一参数名忽略大小写，位置参数 `$1` 不支持探查。无法推断类型时可传入声明。脚本和存储过程均按 PostgreSQL 原生类型描述字段，保留数组信息。存储过程读取具名输出参数，重载不明确时结果未知。
+
 ## 适用场景
 
 当 Zongsoft 数据模型存储于 PostgreSQL 时选择本包。上层应用仍面向 `IDataAccess`/`IDataService<T>`；本包负责把表达式和数据变更翻译为对应方言，并通过 Npgsql 创建连接。
@@ -30,6 +36,8 @@ dotnet add package Zongsoft.Data.PostgreSql
 请将 `Zongsoft.Data.PostgreSql.plugin` 与程序集一起部署。清单在宿主环境初始化时注册连接设置驱动，并在工作台下注册数据驱动；只有 NuGet 引用而缺少插件清单，不会在插件宿主中激活驱动。
 
 ## 连接配置
+
+开发版驱动使用 Npgsql 11.0.0，不支持 `Multiplexing`。使用 .NET 10 宿主时，需确保 `Microsoft.Extensions.Logging.Abstractions` 和 `Microsoft.Extensions.DependencyInjection.Abstractions` 可解析到 11.0.0 或更高兼容版本。
 
 ```xml
 <options>

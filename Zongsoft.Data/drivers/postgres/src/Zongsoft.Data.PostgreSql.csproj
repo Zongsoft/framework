@@ -14,8 +14,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
-		<PackageReference Include="Npgsql" VersionOverride="10.0.3" />
+		<PackageReference Include="Npgsql" VersionOverride="11.0.0" />
 	</ItemGroup>
 
 	<ItemGroup>

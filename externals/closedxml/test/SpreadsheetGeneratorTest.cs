@@ -676,6 +676,7 @@ public class SpreadsheetGeneratorTest
 		public decimal? Number { get; set; }
 	}
 
+	[Model(Key = [nameof(RequiredPrimaryKey)])]
 	private sealed class GeneratedOrDefaultedValidationRecord
 	{
 		[ModelProperty(DbType.Int32, false, Sequence = "#")]
@@ -690,19 +691,20 @@ public class SpreadsheetGeneratorTest
 		[ModelProperty(DbType.Int32, false)]
 		public int RequiredValue { get; set; }
 
-		[ModelProperty(DbType.Int32, false, IsPrimaryKey = true)]
+		[ModelProperty(DbType.Int32, false)]
 		public int RequiredPrimaryKey { get; set; }
 
 		[ModelProperty(DbType.DateTime, false, DefaultValue = "now()")]
 		public DateTime Creation { get; set; }
 	}
 
+	[Model(Key = [nameof(RecordId), nameof(NaturalKey)])]
 	private sealed class GeneratedPrimaryKeyRecord
 	{
-		[ModelProperty(DbType.Int32, false, IsPrimaryKey = true, Sequence = "#")]
+		[ModelProperty(DbType.Int32, false, Sequence = "#")]
 		public int RecordId { get; set; }
 
-		[ModelProperty(DbType.String, 32, false, IsPrimaryKey = true)]
+		[ModelProperty(DbType.String, 32, false)]
 		public string NaturalKey { get; set; }
 
 		[ModelProperty(DbType.String, false)]

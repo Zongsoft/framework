@@ -6,12 +6,12 @@ using Zongsoft.Data.Metadata;
 namespace Zongsoft.Data.Tests.Models;
 
 /// <summary>表示系统日志的实体类。</summary>
-[Model(Alias = "Log")]
+[Model(Alias = "Log", Key = [nameof(LogId)])]
 public abstract class LogModel
 {
 	#region 普通属性
 	/// <summary>获取或设置日志编号。</summary>
-	[ModelProperty(IsPrimaryKey = true, Sequence = "*")]
+	[ModelProperty(Sequence = "*")]
 	public abstract ulong LogId { get; set; }
 
 	/// <summary>获取或设置用户编号。</summary>

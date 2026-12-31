@@ -84,11 +84,28 @@ public sealed class SelectStatementBuilderTest
 		await using var scope = new Scope();
 		using var context = new DataAggregateContext(scope.Access, scope.Entity.QualifiedName, DataAggregate.Sum("Amount"), null);
 		await using var session = context.Session;
-		context.Result = new System.Numerics.BigInteger(long.MaxValue) + 1;
-		Assert.Equal((ulong)long.MaxValue + 1, context.GetValue<ulong>());
-		Assert.Equal((decimal)long.MaxValue + 1, context.GetValue<decimal>());
-		Assert.Throws<OverflowException>(() => context.GetValue<long>());
-		Assert.Throws<OverflowException>(() => context.GetValue<int>());
+		var value = (ulong)long.MaxValue + 1;
+
+		foreach(var number in new object[] { new System.Numerics.BigInteger(value), (Int128)value, (UInt128)value })
+		{
+			context.Result = number;
+
+			Assert.Equal(value, context.GetValue<ulong>());
+			Assert.Equal((decimal)value, context.GetValue<decimal>());
+			Assert.Throws<OverflowException>(() => context.GetValue<long>());
+			Assert.Throws<OverflowException>(() => context.GetValue<int>());
+		}
+
+		context.Result = UInt128.MaxValue;
+
+		Assert.Equal(UInt128.MaxValue, context.GetValue<UInt128>());
+		Assert.Equal((System.Numerics.BigInteger)UInt128.MaxValue, context.GetValue<System.Numerics.BigInteger>());
+		Assert.Throws<OverflowException>(() => context.GetValue<Int128>());
+
+		context.Result = (Int128)(-1);
+
+		Assert.Equal(-1, context.GetValue<int>());
+		Assert.Throws<OverflowException>(() => context.GetValue<uint>());
 	}
 
 	[Fact]

@@ -21,6 +21,7 @@ namespace Zongsoft.Data.Metadata;
 /// <summary>表示数据命令的元数据类。</summary>
 public interface IDataCommand
 {
+	#region 属性定义
 	/// <summary>获取登记此定义的映射，未登记时为空。</summary>
 	Mapping Mapping { get; }
 
@@ -32,6 +33,9 @@ public interface IDataCommand
 
 	/// <summary>获取数据命令的限定名称。</summary>
 	string QualifiedName { get; }
+
+	/// <summary>获取是否为按脚本登记的匿名命令。</summary>
+	bool IsAnonymous { get; }
 
 	/// <summary>获取或设置命令的类型。</summary>
 	DataCommandType Type { get; set; }
@@ -47,4 +51,5 @@ public interface IDataCommand
 
 	/// <summary>获取数据命令的脚本对象。</summary>
 	IDataCommandScriptor Scriptor { get; }
+	#endregion
 }

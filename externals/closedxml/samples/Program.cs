@@ -221,10 +221,11 @@ internal class Program
 		#endregion
 	}
 
+	[Model(Key = [nameof(UserId)])]
 	private sealed class User
 	{
 		#region 公共属性
-		[ModelProperty(DbType.Int32, false, IsPrimaryKey = true)]
+		[ModelProperty(DbType.Int32, false)]
 		public int UserId { get; set; }
 		[ModelProperty(DbType.String, 50, false)]
 		public string Name { get; set; }

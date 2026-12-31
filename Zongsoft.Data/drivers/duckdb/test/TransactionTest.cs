@@ -425,7 +425,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 	}
 
 	[Fact]
-	public async Task CommitReleasesReaderAfterExecutionFailureAsync()
+	public async Task FailedCommitReleasesReaderAfterExecutionFailureAsync()
 	{
 		if(!Global.IsTestingEnabled)
 			return;
@@ -444,11 +444,13 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 			await using var enumerator = accessor.ExecuteAsync<Log>(command.QualifiedName).GetAsyncEnumerator();
 			await Assert.ThrowsAnyAsync<DbException>(() => enumerator.MoveNextAsync().AsTask());
 
-			await transaction.CommitAsync();
+			await Assert.ThrowsAnyAsync<DbException>(() => transaction.CommitAsync());
+
+			Assert.Equal(Transactions.TransactionStatus.Aborted, transaction.Context.Status);
 			await AssertSessionReleasedAsync(session);
 		}
 
-		Assert.True(await ExistsLogAsync(accessor, target, action));
+		Assert.False(await ExistsLogAsync(accessor, target, action));
 	}
 
 	[Fact]

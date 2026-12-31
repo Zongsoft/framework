@@ -38,7 +38,11 @@ public class InfluxDriver : DataDriverBase
 	#endregion
 
 	#region 私有构造
-	private InfluxDriver() => this.Features.Set<ITransactionFeature>(new TransactionFeature(suppressed: true));
+	private InfluxDriver()
+	{
+		this.Features.Set<IProberFeature>(new InfluxProberFeature());
+		this.Features.Set<ITransactionFeature>(new TransactionFeature(suppressed: true));
+	}
 	#endregion
 
 	#region 公共属性

@@ -508,6 +508,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 			return base.OnFilteredAsync(context, cancellation);
 		}
 
+		public override IDataExplorer Explorer => throw new NotSupportedException();
 		protected override ISchemaParser CreateSchema() => throw new NotSupportedException();
 		protected override IDataSequencer CreateSequencer() => new TestSequencer(this);
 		protected override DataExecuteContextBase CreateExecuteContext(string name, bool isScalar, Type resultType, IEnumerable<Parameter> parameters, IDataExecuteOptions options) => throw new NotSupportedException();

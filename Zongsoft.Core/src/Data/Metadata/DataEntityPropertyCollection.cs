@@ -15,6 +15,7 @@
  */
 
 using System;
+using System.Linq;
 using System.Collections;
 using System.Collections.Generic;
 
@@ -52,10 +53,23 @@ public class DataEntityPropertyCollection(IDataEntity entity) : ICollection<IDat
 
 	public IDataEntityProperty GetOrAdd(IDataEntityProperty property) => property == null ? null : this.Register(property, out _);
 
-	public void Clear() => _dictionary.Clear();
+	public void Clear()
+	{
+		_dictionary.Clear();
+		_entity.SetKey();
+	}
+
 	public bool Contains(string name) => name != null && _dictionary.ContainsKey(name);
-	public bool Remove(string name) => name != null && _dictionary.Remove(name);
-	public bool Remove(string name, out IDataEntityProperty property) => _dictionary.Remove(name, out property);
+	public bool Remove(string name) => name != null && this.Remove(name, out _);
+	public bool Remove(string name, out IDataEntityProperty property)
+	{
+		if(!_dictionary.Remove(name, out property))
+			return false;
+
+		this.RemoveKey(property);
+		return true;
+	}
+
 	public bool TryGetValue(string name, out IDataEntityProperty property) => _dictionary.TryGetValue(name, out property);
 	#endregion
 
@@ -152,9 +166,17 @@ public class DataEntityPropertyCollection(IDataEntity entity) : ICollection<IDat
 	#endregion
 
 	#region 私有方法
+	private void RemoveKey(IDataEntityProperty property)
+	{
+		var keys = _entity.Key;
+		if(keys is { Length: > 0 } && keys.Contains(property, ReferenceEqualityComparer.Instance))
+			_entity.SetKey([.. keys.Where(key => !ReferenceEquals(key, property)).Select(static key => key.Name)]);
+	}
+
 	private IDataEntityProperty Register(IDataEntityProperty property, out bool added)
 	{
 		bool inserted = false;
+		DataEntityBase previous = null;
 		var result = _dictionary.GetOrAdd(property.Name, _ =>
 		{
 			if(!ReferenceEquals(_entity, property.Entity))
@@ -162,12 +184,13 @@ public class DataEntityPropertyCollection(IDataEntity entity) : ICollection<IDat
 				if(_entity is not DataEntityBase entity || property is not DataEntityPropertyBase member)
 					throw new InvalidOperationException(Properties.Resources.DataEntityProperty_OwnerReadOnly_Message);
 
-				//加载器可以合并未绑定的定义，已绑定的属性不能转移到其他映射。
+				//仅允许转移尚未绑定到映射的临时定义
 				lock(member)
 				{
-					if(member.Entity?.Mapping is Mapping mapping && mapping != entity.Mapping)
+					if(member.Entity?.Mapping != null)
 						throw new InvalidOperationException(Properties.Resources.DataEntityProperty_OwnerReadOnly_Message);
 
+					previous = member.Entity;
 					member.Entity = entity;
 				}
 			}
@@ -176,6 +199,8 @@ public class DataEntityPropertyCollection(IDataEntity entity) : ICollection<IDat
 			return property;
 		});
 
+		// 离开当前集合的写锁后再更新原实体的主键。
+		previous?.Properties.RemoveKey(property);
 		added = inserted;
 		return result;
 	}
@@ -183,8 +208,10 @@ public class DataEntityPropertyCollection(IDataEntity entity) : ICollection<IDat
 
 	#region 显式实现
 	bool ICollection<IDataEntityProperty>.IsReadOnly => false;
-	bool ICollection<IDataEntityProperty>.Contains(IDataEntityProperty property) => property != null && _dictionary.ContainsKey(property.Name);
-	bool ICollection<IDataEntityProperty>.Remove(IDataEntityProperty property) => property != null && _dictionary.Remove(property.Name);
+	bool ICollection<IDataEntityProperty>.Contains(IDataEntityProperty property) =>
+		property != null && _dictionary.TryGetValue(property.Name, out var member) && ReferenceEquals(property, member);
+	bool ICollection<IDataEntityProperty>.Remove(IDataEntityProperty property) =>
+		((ICollection<IDataEntityProperty>)this).Contains(property) && this.Remove(property.Name);
 	void ICollection<IDataEntityProperty>.CopyTo(IDataEntityProperty[] array, int arrayIndex)
 	{
 		ArgumentNullException.ThrowIfNull(array);

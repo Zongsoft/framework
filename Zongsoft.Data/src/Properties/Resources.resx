@@ -147,6 +147,9 @@
   <data name="DataSource.InvalidAccessMode.Message" xml:space="preserve">
     <value>Invalid &apos;{0}&apos; mode value of the ConnectionString configuration.</value>
   </data>
+  <data name="MetadataFile.InvalidKeyMember.Message" xml:space="preserve">
+    <value>In mapping file '{0}', key member {2} ('{3}') of entity '{1}' must name a scalar property in the same definition.</value>
+  </data>
   <data name="MetadataFile.InvalidMultiplicity.Message" xml:space="preserve">
     <value>Invalid &apos;{0}&apos; value of the multiplicity attribute.</value>
   </data>
@@ -458,5 +461,11 @@
   </data>
   <data name="ExecutionStatement.ValueTooLong.Message" xml:space="preserve">
     <value>The input exceeds the declared maximum length of {0}.</value>
+  </data>
+  <data name="Prober.InvalidParameter.Message" xml:space="preserve">
+    <value>The parameter '{0}' cannot be matched unambiguously to a script placeholder.</value>
+  </data>
+  <data name="Prober.UnsupportedScript.Message" xml:space="preserve">
+    <value>The script cannot be described reliably without execution by this driver.</value>
   </data>
 </root>

@@ -45,6 +45,7 @@ public partial class TDengineDriver : DataDriverBase
 	private TDengineDriver()
 	{
 		this.Setter = new TDengineSetter();
+		this.Features.Set<IProberFeature>(new TDengineProberFeature());
 		this.Features.Set<ITransactionFeature>(new TransactionFeature(suppressed: true));
 	}
 	#endregion
@@ -79,7 +80,8 @@ public partial class TDengineDriver : DataDriverBase
 	public override DbCommand CreateCommand(IDataAccessContextBase context, IStatementBase statement)
 	{
 		var command = (Command)base.CreateCommand(context, statement);
-		command.IsQuery = statement is ISelectStatementBase;
+		command.IsQuery = statement is ISelectStatementBase or
+			ExecutionStatement { Command.Type: Metadata.DataCommandType.Text, Command.Mutability: Metadata.DataCommandMutability.None };
 		return command;
 	}
 

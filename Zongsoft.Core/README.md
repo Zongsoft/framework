@@ -33,12 +33,20 @@ The package is intentionally broad: it is the common layer that higher-level _**
   > Look up units and currencies, convert quantities, parse amounts and calculate totals from unit prices. [Quantities, money and unit prices](docs/quantities.md)
 - **Collections** _(`Zongsoft.Collections`)_
   > Hierarchical nodes, category trees, parameter bags, synchronized collections, queues, object pools, and collection/dictionary extensions.
+  > [`NamedCollection<T>`](src/Collections/NamedCollection.cs) and [`ReadOnlyNamedCollection<T>`](src/Collections/ReadOnlyNamedCollection.cs) support lookup by position and by name. Names are case-insensitive by default. The read-only collection captures membership and order at construction and retains references to the original objects.
 - **Components** _(`Zongsoft.Components`)_
   > Command infrastructure, command-line parsing, [command option variables and switches](docs/variables.md#command-option-variables), event exchange, feature pipelines, retry/fallback/breaker/throttle/timeout features, state machines, workers, supervisors, handlers, executors, filters, converters, and identifiers.
 - **Configuration** _(`Zongsoft.Configuration`)_
   > [Settings and connection settings](docs/settings.md), configuration binding and recognition, [XML configuration providers and processing instructions](docs/xml-configuration.md), [database configuration](docs/settings.md#database-configuration), [Profile/INI parsing, directive extensions and variable views](docs/profiles.md), and options integration with `Microsoft.Extensions.Options`.
 - **Data abstractions** _(`Zongsoft.Data`)_
   > Query criteria, conditions, ranges, paging, sorting, operands, model descriptors, data access/service contracts, operation options and events, metadata models, archiving contracts, and transaction primitives.
+  > Use [`IDataExplorer`](src/Data/IDataExplorer.cs) to browse mapped objects and find a driver-specific [`IDataProber`](src/Data/IDataProber.cs). Import `Zongsoft.Data.Exploring` to call `ToTablature()` on a model descriptor or entity and `ToProcedure()` on a command. `Procedure.Mutability` describes how the operation may modify data. A `null` value means unknown. `DataCommandMutability.None` means read-only.
+  >
+  > After registering the properties, call `entity.SetKey("Store", "Id")` to define the entire key in order. Call `entity.SetKey()` to clear it. Scalar properties of entities and models expose a read-only `IsPrimaryKey`. Once an entity belongs to a mapping, its properties cannot be transferred to another entity.
+  >
+  > Declare the key on a model with `[Model(Key = [nameof(Store), nameof(Id)])]`. Use logical property names. The attribute makes the key members non-nullable and sortable. Assigning scalar properties from `model.Properties` directly to `model.Key` sets only the key and its order. Assign `null` or an empty array to clear it. `ToEntity()`, `ToTablature()` and the JSON array of key names preserve that order.
+  >
+  > `ToTablature()` matches inherited members by name, ignoring case. The nearest declaration wins, and the key references the effective fields in declaration order. For a model association such as `Store:Owner`, provide the target property type or a resolvable direct navigation. An unresolved target raises `InvalidOperationException`. Call `prober.ProbeAsync(mutability, script, cancellation)` when you know the mutability and need no parameter declarations.
 - **Services** _(`Zongsoft.Services`)_
   > Application context and modules, service registration/discovery helpers, dependency metadata, modular services, service accessors, and distributed-lock abstractions.
 - **Caching** _(`Zongsoft.Caching`)_

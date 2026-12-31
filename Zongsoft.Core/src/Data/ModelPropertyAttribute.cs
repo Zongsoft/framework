@@ -67,9 +67,6 @@ public class ModelPropertyAttribute : Attribute
 	/// <summary>获取或设置属性的数据类型。</summary>
 	public DataType Type { get; set; }
 
-	/// <summary>获取或设置一个值，指示当前属性是否为主键。</summary>
-	public bool IsPrimaryKey { get; set; }
-
 	/// <summary>获取或设置文本或数组属性的最大长度。</summary>
 	public int Length { get; set; }
 

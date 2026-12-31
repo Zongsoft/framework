@@ -16,6 +16,7 @@
 
 using System;
 using System.Linq;
+using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Collections;
@@ -139,9 +140,16 @@ public abstract class DataAggregateContextBase : DataAccessContextBase<IDataAggr
 
 	public T? GetValue<T>() where T : struct, IEquatable<T>
 	{
-		if(this.Result is System.Numerics.BigInteger integer && !typeof(T).IsEnum)
+		if(this.Result is BigInteger or Int128 or UInt128 && !typeof(T).IsEnum)
 		{
-			//部分驱动以任意精度整数返回 SUM，按请求的数值类型直接转换。
+			//部分驱动以宽整数返回 SUM，保留完整数值，按请求的类型检查溢出
+			BigInteger integer = this.Result switch
+			{
+				Int128 signed => signed,
+				UInt128 unsigned => unsigned,
+				_ => (BigInteger)this.Result,
+			};
+
 			object number = Type.GetTypeCode(typeof(T)) switch
 			{
 				TypeCode.Byte => byte.CreateChecked(integer),
@@ -155,6 +163,7 @@ public abstract class DataAggregateContextBase : DataAccessContextBase<IDataAggr
 				TypeCode.Single => float.CreateChecked(integer),
 				TypeCode.Double => double.CreateChecked(integer),
 				TypeCode.Decimal => decimal.CreateChecked(integer),
+				_ when typeof(T) == typeof(BigInteger) => integer,
 				_ when typeof(T) == typeof(Int128) => Int128.CreateChecked(integer),
 				_ when typeof(T) == typeof(UInt128) => UInt128.CreateChecked(integer),
 				_ => null,

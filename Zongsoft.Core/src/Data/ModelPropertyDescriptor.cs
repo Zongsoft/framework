@@ -61,6 +61,7 @@ public abstract partial class ModelPropertyDescriptor : INotifyPropertyChanged, 
 		get; set
 		{
 			this.OnPropertyChanging(nameof(this.Name));
+			this.Model?.Properties.Rename(this, value);
 			field = value;
 			this.OnPropertyChanged(nameof(this.Name));
 		}

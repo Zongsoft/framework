@@ -16,6 +16,12 @@
 
 The host must provide `Zongsoft.Core` 8.10.0 or later and load `Zongsoft.Data` 8.5.0 or later.
 
+## Script probing
+
+`accessor.Explorer.Probers["DuckDB"].ProbeAsync(script, cancellation)`
+
+Probing reads parameters and result fields from one prepared statement, including decimal precision and scale when available. If DuckDB cannot resolve the result columns, the probe retains the parameters and `Mutability` and leaves `Result` null. An explicit cast can help, as in `SELECT CAST($amount AS DECIMAL(16,4)) AS Total`. If you declare only `DataType.Decimal` for `amount`, the probe fills in precision `16` and scale `4`.
+
 ## Bulk Imports
 
 Imports accept selected fields and preserve defaults for omitted target columns. Set `IDataImportOptions.ConstraintIgnored` to ignore supported constraint conflicts. The import captures this policy before member discovery. Changing the option while enumerating input leaves the current batch unchanged. Imports join the ambient Zongsoft transaction by default; `TransactionSuppressed` opts out. Without an ambient transaction, each import batch is atomic.
@@ -75,11 +81,13 @@ Use asynchronous data APIs for queries and imports, consume results with `await 
 
 For a multi-statement named command declared writable, `ExecuteScalarAsync` reads all result sets before commit and returns the first column of the first row in the first result set. An empty first result set yields `null`. SQL null yields `DBNull.Value`. An independent transactional session requests rollback if a later statement or read fails. With an ambient transaction, explicitly roll back the root after a failure or cancellation.
 
-DuckDB.NET 1.5.5 can silently roll back an invalidated transaction on commit. Use a matching Zongsoft.Data engine and DuckDB driver that support pre-commit validation. `DataSession` runs one lightweight query before committing a transaction, including one used through a native lease or a custom data source. A data-source validator cannot override this check. Complete the transaction through the session or root transaction. Calling `Commit` on the native transaction directly bypasses validation.
+The development driver uses DuckDB.NET.Data.Full 2.0.1. Querying a missing table invalidates the transaction. Even if the application catches the query exception, pre-commit validation fails and the transaction rolls back its earlier writes.
+
+`DataSession` runs one lightweight query before committing a transaction, including one used through a native lease or a custom data source. A data-source validator cannot override this check. Complete the transaction through the session or root transaction. Calling `Commit` on the native transaction directly bypasses validation.
 
 If validation fails, the session requests rollback and propagates the failure even when an `Error` handler handled the command error. A confirmed rollback yields `Aborted`. If rollback also fails, the status is `Undetermined`. Some statement errors leave the transaction usable, so committing can still persist earlier writes.
 
-- With DuckDB.NET 1.5.5, repeatedly executing scripts that return multiple result sets can increase process memory even after readers and connections are disposed. Limit the number and size of result sets. If you need a single scalar, return just that value and issue other writes as separate commands in the same transaction.
+- Limit the number and size of result sets to control memory use when running batches. If you need a single scalar, return just that value and issue other writes as separate commands in the same transaction.
 - Imported field names must match mappings and actual column types; defaults apply only to omitted target columns.
 - The connection adapter delegates transaction creation to DuckDB without an explicit ADO.NET isolation level; do not rely on requesting different isolation modes.
 - Complex/custom data may use the slower parameterized import path described above. Measure representative batches.

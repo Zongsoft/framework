@@ -15,6 +15,8 @@
  */
 
 using System;
+using System.Linq;
+using System.Collections.Generic;
 using System.Collections.Concurrent;
 
 namespace Zongsoft.Data;
@@ -105,22 +107,40 @@ partial class Model
 
 		//服务上下文中的映射可能因服务名或数据访问器而不同，必须使用独立的描述器实例
 		var model = new ModelDescriptor(modelType);
-		var schema = service.DataAccess?.Schema?.Parse(service.Name, "*", modelType);
-
-		if(schema == null)
+		var accessor = service.DataAccess;
+		if(accessor == null)
 			return model;
+
+		var name = service.Name;
+		Metadata.IDataEntity entity = null;
+		if(accessor.Mapping is Mapping mapping && !mapping.Entities.TryGetValue(name, out entity))
+			return model;
+
+		var schema = accessor.Schema?.Parse(name, "*", modelType);
+		Metadata.IDataEntity owner = null;
 
 		foreach(var property in model.Properties)
 		{
 			if(property is not ModelPropertyDescriptor.SimplexPropertyDescriptor descriptor ||
-			   schema.Find(property.Name)?.Property is not Metadata.IDataEntitySimplexProperty metadata)
+			   schema?.Find(property.Name)?.Property is not Metadata.IDataEntitySimplexProperty metadata)
 				continue;
+
+			//仅提供模式的服务可能只投影了基类属性，先从成员所属映射查找服务实体
+			if(entity == null && metadata.Entity is { } source)
+			{
+				if(string.Equals(source.QualifiedName, name, StringComparison.OrdinalIgnoreCase))
+					entity = source;
+				else if(owner == null)
+				{
+					owner = source;
+					source.Mapping?.Entities.TryGetValue(name, out entity);
+				}
+			}
 
 			descriptor.Hint = metadata.Hint;
 			descriptor.Alias = metadata.Alias;
 			descriptor.DataType = metadata.Type;
 			descriptor.Immutable = metadata.Immutable;
-			descriptor.IsPrimaryKey = metadata.IsPrimaryKey;
 			descriptor.Length = metadata.Length;
 			descriptor.Precision = metadata.Precision;
 			descriptor.Scale = metadata.Scale;
@@ -128,6 +148,23 @@ partial class Model
 			descriptor.Nullable = metadata.Nullable;
 			descriptor.Sortable = metadata.Sortable;
 			descriptor.Sequence = GetSequence(metadata.Sequence);
+		}
+
+		entity ??= owner;
+		if(entity != null)
+		{
+			//采用继承链中最近的主键，模型缺失任一成员时不提供主键
+			HashSet<Metadata.IDataEntity> visited = null;
+
+			while(!entity.HasKey && !string.IsNullOrEmpty(entity.BaseName))
+			{
+				if(!(visited ??= new(ReferenceEqualityComparer.Instance)).Add(entity))
+					throw new InvalidOperationException(Properties.Resources.Mapping_CircularReference_Message);
+
+				entity = Metadata.DataEntityUtility.Locate(entity, entity.BaseName);
+			}
+
+			model.Key = entity.HasKey ? model.ResolveKey(entity.Key.Select(static key => key.Name), out _) : [];
 		}
 
 		return model;

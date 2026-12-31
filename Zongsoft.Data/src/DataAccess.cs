@@ -46,11 +46,13 @@ public class DataAccess : DataAccessBase
 
 		_provider = new DataProvider(this.Name, options?.Settings);
 		_provider.Error += this.Provider_ErrorAsync;
+		this.Explorer = new DataExplorer(this);
 	}
 	#endregion
 
 	#region 公共属性
 	public IDataProvider Provider => _provider;
+	public override IDataExplorer Explorer { get; }
 	#endregion
 
 	#region 执行方法

@@ -38,18 +38,7 @@ public class DataSourceSelector : IDataSourceSelector
 
 		_sources = new HashSet<IDataSource>(sources, ReferenceEqualityComparer.Instance);
 
-		foreach(var source in sources)
-		{
-			if(string.IsNullOrEmpty(_defaultDriver))
-				_defaultDriver = source.Driver.Name;
-
-			if(!source.Name.Contains(DataSource.SEPARATOR))
-			{
-				_defaultDriver = source.Driver.Name;
-				break;
-			}
-		}
-
+		_defaultDriver = GetDefaultDriver(sources);
 		_weighters = new Dictionary<string, DataSourceWeighter>(StringComparer.OrdinalIgnoreCase);
 
 		foreach(var group in sources.GroupBy(source => source.Driver.Name, StringComparer.OrdinalIgnoreCase))
@@ -70,6 +59,39 @@ public class DataSourceSelector : IDataSourceSelector
 	#endregion
 
 	#region 内部方法
+	internal static string GetDefaultDriver(IEnumerable<IDataSource> sources)
+	{
+		string first = null;
+
+		foreach(var source in sources)
+		{
+			first ??= source.Driver.Name;
+			if(!source.Name.Contains(DataSource.SEPARATOR))
+				return source.Driver.Name;
+		}
+
+		return first;
+	}
+
+	// 命令执行和元数据探查共用驱动选择规则，只有执行才参与数据源加权。
+	internal static string GetDriver(Metadata.IDataCommand command, string defaultDriver, ICollection<string> available)
+	{
+		var drivers = command?.Scriptor?.Drivers;
+		if(drivers == null || drivers.Count == 0)
+			return defaultDriver;
+
+		if(!string.IsNullOrEmpty(defaultDriver) && drivers.Contains(defaultDriver))
+			return defaultDriver;
+
+		foreach(var driver in drivers)
+		{
+			if(available.Contains(driver))
+				return driver;
+		}
+
+		return command.Type == Metadata.DataCommandType.Text ? null : defaultDriver;
+	}
+
 	//事务只能复用当前选择器持有且满足驱动和读写要求的同一来源。
 	internal bool CanUse(IDataAccessContextBase context, IDataSource source) =>
 		_sources.Contains(source) && source.Mode.HasFlag(GetMode(context)) &&
@@ -87,27 +109,9 @@ public class DataSourceSelector : IDataSourceSelector
 		_ => true,
 	};
 
-	private string GetDriver(IDataAccessContextBase context)
-	{
-		if(context is DataExecuteContextBase execution && execution.Command != null)
-		{
-			var drivers = execution.Command.Scriptor.Drivers;
-
-			if(!string.IsNullOrEmpty(_defaultDriver) && drivers.Contains(_defaultDriver) && _weighters.ContainsKey(_defaultDriver))
-				return _defaultDriver;
-
-			foreach(var driver in drivers)
-			{
-				if(_weighters.ContainsKey(driver))
-					return driver;
-			}
-
-			if(drivers.Count > 0 && execution.Command.Type == Metadata.DataCommandType.Text)
-				return null;
-		}
-
-		return string.IsNullOrEmpty(context.Driver) ? _defaultDriver : context.Driver;
-	}
+	private string GetDriver(IDataAccessContextBase context) => context is DataExecuteContextBase execution ?
+		GetDriver(execution.Command, _defaultDriver, _weighters.Keys) :
+		string.IsNullOrEmpty(context.Driver) ? _defaultDriver : context.Driver;
 	#endregion
 
 	#region 加权计重

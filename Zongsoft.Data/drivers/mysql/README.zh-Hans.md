@@ -15,6 +15,20 @@
 [**Z**ongsoft.**D**ata.**M**ySql](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/mysql) 是 [_**Z**ongsoft_](https://github.com/Zongsoft/framework) 开源框架中的数据引擎的底层驱动，提供了 [_**M**y**SQL**_](https://www.mysql.com) 数据库访问的相关功能，对上层应用透明，只需将该插件库部署到应用程序的插件目录中即可。
 
 
+## 脚本探查
+
+使用 `ProbeAsync(script, cancellation)` 可以在本地识别脚本参数。只对确认只读的脚本声明 `DataCommandMutability.None`。对单条 `SELECT` 查询（包括以 `WITH` 开始的查询），驱动在独立只读事务中发送带 `LIMIT 0` 的查询，读取首个结果集的列定义后回滚。保留在探查查询中的参数以数据库空值绑定，建议为计算列指定类型转换和列别名。
+
+```csharp
+var prober = accessor.Explorer.Probers["MySql"];
+var procedure = await prober.ProbeAsync(DataCommandMutability.None, script, cancellation: cancellation);
+var command = accessor.Mapping.Commands.Script(prober.Driver, script, procedure);
+```
+
+探查和执行同一条 MySQL 文本命令时，命名参数（`@name` 或 `?name`）与位置参数（裸 `?`）不能混用。探查只改写最外层的 `LIMIT count`、`LIMIT offset,count` 或 `LIMIT count OFFSET offset`，保留原脚本的全部参数。内部查询的常量分页保持不变。分页语法无法确定或内部分页包含参数时，驱动不发送查询，`Result` 为 `null`。
+
+命名文本命令声明 `mutability="none"` 时适用相同规则。存储过程、变化性未知或可写的脚本不执行探查查询，`Result` 为 `null`。零行查询仍会访问数据库，不能保证没有副作用。请使用只读账号，仅探查可信脚本。
+
 ## 适用场景
 
 当 Zongsoft 数据模型存储于 MySQL 时选择本包。上层应用仍面向 `IDataAccess`/`IDataService<T>`；本包负责把表达式和数据变更翻译为对应方言，并通过 MySqlConnector 创建连接。

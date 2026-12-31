@@ -2,5 +2,6 @@ artifacts/Zongsoft.Data.MsSql.plugin
 lib/${Framework}/Zongsoft.Data.MsSql.*
 lib/${Framework}/*/Zongsoft.Data.MsSql.resources.*
 
-nuget:Microsoft.Data.SqlClient@7.0.2
-nuget:System.Security.Cryptography.Pkcs@9.0.21
+nuget:Microsoft.Data.SqlClient@8.0.0
+nuget:Microsoft.Bcl.Cryptography@11.0.1
+nuget:System.Security.Cryptography.Pkcs@11.0.1

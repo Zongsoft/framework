@@ -15,6 +15,12 @@
 [**Z**ongsoft.**D**ata.**C**lick**H**ouse](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/clickhouse) 是 [_**Z**ongsoft_](https://github.com/Zongsoft/framework) 开源框架中的数据引擎的底层驱动，提供了 [_**C**lick**H**ouse_](https://clickhouse.com) 数据库访问的相关功能，对上层应用透明，只需将该插件库部署到应用程序的插件目录中即可。
 
 
+## 脚本探查
+
+`accessor.Explorer.Probers["ClickHouse"].ProbeAsync(script, cancellation)`
+
+识别 `{name:Type}` 值参数，读取 `Nullable(T)` 的可空性、`Decimal(p,s)` 的精度和标度以及 `FixedString(n)` 的长度。同名占位符必须使用一致的类型及类型参数。对于 `{code:FixedString(4)}`，如果调用方只声明 `DataType.String`，探查会补齐长度 `4`。用返回的 `Procedure` 登记脚本后，严格绑定会拒绝五字符输入。标识符参数不支持探查。仅提供参数声明，`Result` 为 `null`。
+
 ## 适用场景
 
 当 Zongsoft 数据模型存储于 ClickHouse 时选择本包。上层应用仍面向 `IDataAccess`/`IDataService<T>`；本包负责把表达式和数据变更翻译为对应方言，并通过 ClickHouse.Driver 创建连接。

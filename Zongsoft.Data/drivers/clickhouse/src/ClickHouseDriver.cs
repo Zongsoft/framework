@@ -45,6 +45,7 @@ public class ClickHouseDriver : DataDriverBase
 	private ClickHouseDriver()
 	{
 		this.Getter = new ClickHouseGetter();
+		this.Features.Set<IProberFeature>(new ClickHouseProberFeature());
 		this.Features.Set<ITransactionFeature>(new TransactionFeature(suppressed: true));
 	}
 	#endregion

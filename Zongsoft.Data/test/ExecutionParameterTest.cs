@@ -1,4 +1,5 @@
 using System;
+using System.Data;
 using System.Collections;
 using System.Threading.Tasks;
 using System.Collections.Generic;
@@ -113,6 +114,96 @@ public sealed class ExecutionParameterTest : IAsyncDisposable
 			Assert.Equal(1, sequence.Disposals);
 		else
 			Assert.Same(parameters, context.Parameters);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task BindingPreservesAnsiDeclaration(bool strict)
+	{
+		_command.Parameters.Clear();
+		_command.Parameters.Add("Value", DataType.AnsiString, 12);
+		using var context = new DataExecuteContext(_access, _command.Name, true, typeof(string), new[] { new Parameter("Value", "ABC") }, new DataExecuteOptions { Strict = strict });
+		await using var session = context.Session;
+		var cancellation = TestContext.Current.CancellationToken;
+		await using var iterator = new ExecutionStatementBuilder().BuildAsync(context, cancellation).GetAsyncEnumerator(cancellation);
+		Assert.True(await iterator.MoveNextAsync());
+		var expression = Assert.Single(iterator.Current.Parameters);
+
+		Assert.Equal(DataType.AnsiString, expression.Type);
+		Assert.Equal("ABC", expression.Value);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task BindAndCloneSnapshotParameterFacets(bool strict)
+	{
+		_command.Parameters.Clear();
+		var direction = new[] { ParameterDirection.Input, ParameterDirection.InputOutput, ParameterDirection.Output, ParameterDirection.ReturnValue };
+		var parameters = new List<Parameter>();
+
+		foreach(var item in direction)
+		{
+			var declaration = _command.Parameters.Add(item.ToString(), DataType.Decimal, 18, item);
+			declaration.Alias = $"p{parameters.Count}";
+			declaration.Precision = 0;
+			declaration.Scale = 0;
+			declaration.Nullable = false;
+			parameters.Add(new Parameter(declaration.Name, 1m, item));
+		}
+
+		using var context = new DataExecuteContext(_access, _command.Name, true, typeof(int), parameters, new DataExecuteOptions { Strict = strict });
+		await using var session = context.Session;
+		var cancellation = TestContext.Current.CancellationToken;
+		await using var iterator = new ExecutionStatementBuilder().BuildAsync(context, cancellation).GetAsyncEnumerator(cancellation);
+		Assert.True(await iterator.MoveNextAsync());
+		var expressions = iterator.Current.Parameters;
+
+		Assert.Equal(direction.Length, expressions.Count);
+
+		for(int i = 0; i < expressions.Count; i++)
+		{
+			var declaration = (DataCommandParameter)_command.Parameters[i];
+			declaration.Length = 4;
+			declaration.Precision = 3;
+			declaration.Scale = 1;
+			declaration.Nullable = true;
+
+			var expression = expressions[$"p{i}"];
+
+			Assert.Equal(direction[i], expression.Direction);
+
+			if(expression.Direction is ParameterDirection.Output or ParameterDirection.ReturnValue)
+				Assert.False(expression.IsChanged);
+
+			var clone = expression.Clone("copy");
+
+			Assert.Equal(expression.IsChanged, clone.IsChanged);
+			Assert.Equal(18, clone.Length);
+			Assert.Equal((byte)0, clone.Precision);
+			Assert.Equal((byte)0, clone.Scale);
+			Assert.False(clone.Nullable);
+		}
+
+		var plain = Expression.Parameter("plain", DataType.String).Clone();
+
+		Assert.Null(plain.Precision);
+		Assert.Null(plain.Scale);
+		Assert.Null(plain.Nullable);
+	}
+
+	[Fact]
+	public async Task StrictBinding_DistinguishesMissingAndNullDefaults()
+	{
+		var declaration = (DataCommandParameter)_command.Parameters["Value"];
+		await Assert.ThrowsAsync<ArgumentException>(() => this.BindAsync([], true));
+		declaration.Value = DBNull.Value;
+		await this.BindAsync([], true);
+		declaration.Nullable = false;
+		await Assert.ThrowsAsync<ArgumentNullException>(() => this.BindAsync([], true));
+		await Assert.ThrowsAsync<ArgumentNullException>(() => this.BindAsync([new Parameter("Value", null)], true));
+		await this.BindAsync([new Parameter("Value", 4)], true);
 	}
 
 	[Fact]

@@ -142,6 +142,9 @@
 	<data name="InsertStatement.EntityKeyRequired.Message" xml:space="preserve">
 		<value>The &apos;{0}&apos; entity must have a key to ignore insert conflicts.</value>
 	</data>
+	<data name="Prober.ParameterDeclarationRequired.Message" xml:space="preserve">
+		<value>SQL Server cannot infer all parameter types. Supply explicit parameter declarations.</value>
+	</data>
 	<data name="UpdateStatement.MultiTableUnsupported.Message" xml:space="preserve">
 		<value>The generated UPDATE statement is invalid because the data engine does not support multi-table updates.</value>
 	</data>

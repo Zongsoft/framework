@@ -254,12 +254,6 @@
   <data name="PostgreSql.Settings.Passfile.Description" xml:space="preserve">
     <value>指定 PostgreSQL 密码文件(PGPASSFILE)的路径，密码将从该文件中获取。</value>
   </data>
-  <data name="PostgreSql.Settings.Multiplexing" xml:space="preserve">
-    <value>多路复用</value>
-  </data>
-  <data name="PostgreSql.Settings.Multiplexing.Description" xml:space="preserve">
-    <value>启用多路复用功能，从而更高效地利用连接资源。</value>
-  </data>
 	<data name="ExpressionVisitor.StatementUnsupported.Message" xml:space="preserve">
 		<value>不支持“{0}”语句。</value>
 	</data>

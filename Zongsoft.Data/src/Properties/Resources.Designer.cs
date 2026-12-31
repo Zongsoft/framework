@@ -718,6 +718,15 @@ namespace Zongsoft.Data.Properties {
         }
         
         /// <summary>
+        ///   查找类似 In mapping file &apos;{0}&apos;, key member {2} (&apos;{3}&apos;) of entity &apos;{1}&apos; must name a scalar property in the same definition. 的本地化字符串。
+        /// </summary>
+        internal static string MetadataFile_InvalidKeyMember_Message {
+            get {
+                return ResourceManager.GetString("MetadataFile.InvalidKeyMember.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 Invalid &apos;{0}&apos; value of the multiplicity attribute. 的本地化字符串。
         /// </summary>
         internal static string MetadataFile_InvalidMultiplicity_Message {
@@ -1083,6 +1092,24 @@ namespace Zongsoft.Data.Properties {
         internal static string UpsertStatement_MissingFields_Message {
             get {
                 return ResourceManager.GetString("UpsertStatement.MissingFields.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 The parameter &apos;{0}&apos; cannot be matched unambiguously to a script placeholder. 的本地化字符串。
+        /// </summary>
+        internal static string Prober_InvalidParameter_Message {
+            get {
+                return ResourceManager.GetString("Prober.InvalidParameter.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 The script cannot be described reliably without execution by this driver. 的本地化字符串。
+        /// </summary>
+        internal static string Prober_UnsupportedScript_Message {
+            get {
+                return ResourceManager.GetString("Prober.UnsupportedScript.Message", resourceCulture);
             }
         }
     }

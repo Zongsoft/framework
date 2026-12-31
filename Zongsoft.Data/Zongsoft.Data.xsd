@@ -103,6 +103,27 @@
 						</xs:annotation>
 					</xs:attribute>
 
+					<xs:attribute name="precision" type="xs:unsignedByte" use="optional">
+						<xs:annotation>
+							<xs:documentation xml:lang="zh">参数精度。</xs:documentation>
+							<xs:documentation xml:lang="en">Parameter precision.</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+
+					<xs:attribute name="scale" type="xs:unsignedByte" use="optional">
+						<xs:annotation>
+							<xs:documentation xml:lang="zh">参数的小数位数。</xs:documentation>
+							<xs:documentation xml:lang="en">Parameter scale.</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+
+					<xs:attribute name="nullable" type="xs:boolean" use="optional">
+						<xs:annotation>
+							<xs:documentation xml:lang="zh">参数是否允许空值。</xs:documentation>
+							<xs:documentation xml:lang="en">Whether the parameter accepts null.</xs:documentation>
+						</xs:annotation>
+					</xs:attribute>
+
 					<xs:attribute name="direction" type="ParameterDirection" use="optional">
 						<xs:annotation>
 							<xs:documentation xml:lang="zh">参数方向，默认为Input。</xs:documentation>

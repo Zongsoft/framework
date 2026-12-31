@@ -18,12 +18,32 @@ description: 开发、重构、测试或审查 Zongsoft.Data ORM 数据引擎及
 
 - [DataAccessProvider](src/DataAccessProvider.cs) 由宿主服务容器按单例装配，沿用基类服务契约。优先使用逻辑名称对应的模块容器注入。显式映射优先，其次按访问器名查找，缺名时取所属集合的默认映射。默认连接回退不改变模块名。
 - `DataAccessProvider.TryGetAccessor` 只选择精确名称及其 `#` 分组，独立访问器通过 `Create` 创建并由调用者释放。缓存按名称与映射实例引用保留当前连接设置、模块服务和过滤器对应的访问器。环境事务只登记一个会话，复用时核对来源实例、驱动和访问模式。
-- 命名命令通过 `IDataExecuteOptions.Strict` 启用严格绑定，默认关闭。选项构建器将 `Strict` 复制到执行选项，`Parameters` 只保存自定义参数。严格模式下，执行上下文保留参数对象供绑定与输出回填使用。未提供输入时使用声明的默认值，显式空值以数据库空值绑定。
+- 命名命令通过 `IDataExecuteOptions.Strict` 启用严格绑定，默认关闭。选项构建器将 `Strict` 复制到执行选项，`Parameters` 只保存自定义参数。严格模式下，执行上下文保留参数对象供绑定与输出回填使用。未提供输入时使用声明的默认值，显式空值以数据库空值绑定，严格绑定拒绝声明不可空的空输入。
 - 命令的逻辑参数名和物理参数名分别按忽略大小写的规则匹配。`ExecutionStatement.GetParameterName` 从构建器预置参数之后的声明起点解析 `?` 对应的物理参数名。预置参数不接受未声明的输入。非集合输入在绑定时保留需要回填的参数对象，避免执行后再次枚举一次性序列。参数枚举和释放抛出同一异常实例时保留一次。
 - SQL Server、PostgreSQL、SQLite 和 DuckDB 按需使用 [DataUtility.ConvertValue](../Zongsoft.Core/src/Data/DataUtility.cs) 转换参数或导入值。驱动用 `value is null or DBNull` 识别空值，并按提供程序要求写入。方言特有的精度、时区和时长规则保留在驱动中。
 - [DataEnvironment.Registration](src/DataEnvironment.cs) 在最终容器中注册同一份 Mapping.LoaderCollection 和 IServiceProvider<Mapping>，文件加载器读取宿主 ApplicationPath。独立 [MetadataFileLoader](src/Metadata/Profiles/MetadataFileLoader.cs) 默认递归搜索 AppContext.BaseDirectory。schema.name 指定映射，container.name 指定命名空间。首次完整装配之前不解析跨来源的关联。
 - 驱动清单分别注册数据驱动与连接设置驱动；两者之一缺失都会影响首次查询。README 的[真实插件用例](README.zh-Hans.md#plugin-quickstart)以 Discussions 模块说明公共接口与数据服务的消费方式，不代表全新部署已经通过集成验证。
-- 手工调试部署要核对最终 SDK/原生依赖。Windows x64 SQLite 在插件内仅保留嵌套 runtimes 时可能找不到 e_sqlite3，隔离验证采用匹配架构原生 DLL 与托管包装器同目录。不要把构建输出复制成功作为原生库可加载的证明。
+- 手工调试部署要核对最终 SDK/原生依赖。SQLitePCLRaw.bundle_e_sqlite3 使用 SQLite 包，项目和部署清单统一指定该包，检查输出中每个架构只有一个 e_sqlite3 来源。Windows x64 SQLite 在插件内仅保留嵌套 runtimes 时可能找不到 e_sqlite3，隔离验证采用匹配架构原生 DLL 与托管包装器同目录。不要把构建输出复制成功作为原生库可加载的证明。
+
+## 数据对象与探查器
+
+`src/DataExplorer.cs` 在访问器 Mapping 内区分实体与命名命令。枚举不连接数据库或探查结果，按名称获取命令时保留映射声明，只补充首个结果集。表和视图不扫描业务库。保留 IDataSource.GetSchemaAsync 的原生模式用途。
+
+MetadataFileResolver 在当前实体的成员读取完成后校验每个 key/member，必须匹配本定义的单值属性。无效时抛 MetadataFileException，附文件、实体、序号和成员名。分文件定义分别校验后再合并，不能借助其它文件补齐。按 XML 顺序调用 IDataEntity.SetKey，编程式 SetKey 仍忽略无效成员。实体和模型单值属性的 IsPrimaryKey 均只读。模型通过 ModelAttribute.Key 或 ModelDescriptor.Key 声明有序主键。服务模型按实体映射的主键顺序投影，缺少任一成员时不提供主键。核对复合键时使用与属性声明顺序不同的键，验证位置绑定、替换和清除。DataExplorer 与 DataSourceSelector 共用默认驱动及脚本匹配规则，按全部配置源选定驱动后再查探查器，不能跳到其他驱动。Probers 在首次访问时捕获驱动能力，命令探查不创建执行会话、不消耗权重。匿名脚本不参与命名查询或枚举。
+
+各驱动通过 Features 注册 IProberFeature。Probers 按驱动名忽略大小写去重，命名文本命令选择 Scriptor 支持的驱动。原生元数据请求通过 DataConnectorManager 取得独立连接，按读取器、命令、连接顺序释放。驱动须保留调用方或命令声明的 Mutability，未声明时保持未知或通过元数据确定。MySQL 只对声明为 None 的单条只读查询使用独立只读事务。确认最外层分页完整后替换为 LIMIT 0，无分页则换行追加 LIMIT 0。使用普通读取器并回滚，不设置会话变量。内层分页含参数或分页语法不明时只返回参数。命名参数与裸问号不能混用，执行文本命令和探查脚本时均需校验。禁止调用存储过程或对未知变化性的脚本试执行。未知结果返回 null，明确无表格结果返回空集。可识别参数但不支持结果探查的驱动保留参数。严格绑定与普通绑定将 Length、Precision、Scale、Nullable 复制到 ParameterExpression，克隆时保留这些值。DataDriverBase 根据表达式初始化 DbParameter，精度和标度的零值以及 Nullable 的 false 均有效。映射加载器和 Zongsoft.Data.xsd 同步维护可空的精度、标度和可空性。
+
+字段参数优先采用目标字段的声明，缺少字段标记时使用简单模式成员。实体的精度和标度均为零时不设置两者，精度非零时保留零标度。只把命令参数的正长度写入 Size，防止实体的默认长度截断输入。已声明类型优先于实参，只有未指定和普通 DataType.Object 可按新值反复推断。克隆保留声明、推断状态和 IsChanged。未赋值的字段由 StatementBinder 读取，显式空值视为已赋值。
+
+ProberFeature.ScriptScanner 只提供扫描流程及共用词法操作。占位符、特殊引号、注释、前缀、物理名称比较与原生类型由各驱动负责，通用层不识别具体数据库。ResolveParameters 校验原始占位符后按顺序匹配声明，逻辑名忽略大小写。显式声明优先，Object 可补探查类型，只有类型相容时才补齐缺省的 Length、Precision、Scale、Nullable。保留 0、false、显式 null 及未设置默认值的区别。命名命令必须使用原映射直接绑定，不得依赖探查补出的别名。验证普通与严格绑定时，从 ProbeAsync、Script 一直检查到实际命令的参数名、顺序和值。
+
+- SQLite 用预编译返回的尾部检查多语句，只跳过空白和注释。对照 SQLiteExpressionVisitor 检查声明类型、长度、精度和标度。
+- DuckDB 用结果列的 DuckDBType.Invalid 判定模式未知，读取 DECIMAL 后释放逻辑类型句柄。
+- PostgreSQL 按 Npgsql 的命名规则处理带点名称、数组切片和美元引用。脚本与过程共享原生类型映射，保留数组信息。
+- SQL Server 区分参数推断异常和首个结果集不确定的错误。按 system_type_id 解释长度，忽略 text、ntext、image 的指针长度。
+- TDengine 的只读文本命令按占位符顺序绑定查询参数。Influx 按原始大小写构造参数字典。ClickHouse 在应用声明前核对重复占位符的原生类型、可空性和类型参数。这三个驱动仅探查参数。
+
+验证 DataExplorerTest、ExecutionParameterTest、ParameterExpressionTest、DataMutationResultTest 及驱动的 ProberTest、ParameterBindingTest。SQLite 与 DuckDB 使用本地预编译，测试探查和显式执行分开。SQL Server 和 PostgreSQL 真实服务测试遵循驱动测试规则。
 
 ## 数据模式(Schema)
 
@@ -186,9 +206,9 @@ SQL Server、PostgreSQL、ClickHouse 和 DuckDB 导入器各自在驱动内管�
 
 MySQL 驱动按 InnoDB 默认配置识别 `1213` 和 `1206`，保留 `1205` 的语句级超时语义。仅执行引擎命令时无需发送探测请求。原生租约在借出前设置保存点，复用或提交前以 `RELEASE SAVEPOINT` 核实事务连续性。再次借出或仍有借用者时，驱动通过 `Func<DbTransaction, string, ValueTask>` 在一次请求中依次释放和重建保存点。未登记此操作的驱动分开执行。提交始终单独执行。保存点操作发出后等待其完成，在登记借用者之前重新检查取消。保存点缺失或检查失败会阻止后续借用和提交，沿用提交前失败的回滚与状态规则。显式或隐式回滚均不验证保存点。原生连接内的操作限制见 [MySQL 驱动说明](drivers/mysql/README.zh-Hans.md)。`DeadlockTest`、`ImportLeaseTest` 和 `ReturningLeaseTest` 使用真实 MySqlConnector 与本机协议回环，覆盖并发提交、提前处置读取器、导入和返回值操作的原生租约。交付验证时，核对实际加载的 Core、Data 与 MySQL 驱动程序集是否与各自的 Release 包一致。
 
-PostgreSQL 失败事务的 COMMIT 可返回 ROLLBACK 标签。Npgsql 10.0.3 的 CommitAsync 可能正常返回。PostgreSqlDriver 通过原连接和事务执行一次 `SELECT 1`，每次实际提交增加一次往返。失败事务会返回 25P02，回退至保存点后已恢复的事务可以继续提交。连接的 Open 状态和历史语句异常均不能代替提交前验证。真实数据库回归入口为 PostgreSql.Tests 的 CommitValidationTest。
+PostgreSQL 失败事务的 COMMIT 可返回 ROLLBACK 标签。使用 Npgsql 11.0.0 时也要验证事务能否提交。PostgreSqlDriver 通过原连接和事务执行一次 `SELECT 1`，每次实际提交增加一次往返。失败事务会返回 25P02，回退至保存点后已恢复的事务可以继续提交。连接的 Open 状态和历史语句异常均不能代替提交前验证。真实数据库回归入口为 PostgreSql.Tests 的 CommitValidationTest。
 
-DuckDB.NET 1.5.5 在事务失效后可能正常结束 COMMIT 并丢弃写入。DuckDB 驱动在原生事务和连接上执行一次 `SELECT 1` 检查事务能否继续执行，覆盖直接通过租约执行和命令错误已被处理的路径。可写脚本仍须逐个读取结果集，多个可见结果集可能导致提供程序的原生内存持续增长。
+DuckDB.NET 2.0.1 下访问缺失表会使事务失效。DuckDB 驱动在原生事务和连接上执行一次 `SELECT 1` 检查事务能否继续执行，覆盖直接通过租约执行和命令错误已被处理的路径。可写脚本仍须逐个读取结果集，限制批次的结果集数量和大小。整数 SUM 可能返回 Int128，验证聚合的有符号、无符号转换与溢出。
 
 环境事务外的连接共享规则如下。IConnectionSharingFeature.CanShare(IDataSource) 判断多个活动读取器是否可共用连接。ConnectionSharingFeature 与接口放在同一个文件中，提供默认返回 false 的虚方法及共享 Instance。DataSession 在初始化时获取当前数据源的特性并保存判断结果，未注册或返回 false 时不共享活动读取器连接；判断在分配同步资源及加入环境事务前完成。DataSource 仅继承驱动的特性，不解析数据库专用连接选项。MsSqlDriver 注册继承 ConnectionSharingFeature 的私有嵌套类 MultipleActiveResultSetsFeature，按当前数据源的连接字符串，经与 CreateConnection 相同的 MsSqlConnectionSettingsDriver.GetSettings(...).GetOptions() 流程读取 MultipleActiveResultSets；实例不保存数据源状态。事务和连接共享特性均通过 Get 获取，包含父集合的声明。
 
@@ -207,9 +227,9 @@ DuckDB 的标准 Appender 必须匹配全部物理列；选择字段导入通过
 - 八个驱动的错误转换使用 OnErrorAsync，导入统一通过 GetRecordsAsync 消费数据，并按字段顺序等待 Member.GetValueAsync；每次返回后先更新 Target，再使用 Value。
 - MySQL 异常转换所需索引元数据通过 GetSchemaAsync 读取，按标识符直接筛选行并按 ORDINAL_POSITION 排序，不拼接 DataTable.Select 表达式。临时导入文件的准备、写入和加载共用清理范围，写入与流释放可等待。SQL Server 的 GetBatchesAsync 先准备第一批再取得连接租约，后续批次在上次 SqlBulkCopy 写入完成后准备；每批最多 1024 行，列映射和类型只解析一次，同一 DataTable 清空后复用。输入枚举器及表由异步迭代器释放，累计计数仅在全部成功后写回上下文。默认共用会话事务；显式抑制环境事务且使用无事务独立连接时，失败前完成的批次保留。SqlBulkCopy 的同步 Dispose 只清理批量对象，不释放调用方拥有的连接。PostgreSQL BinaryImport 的 StartRow、Write、Complete、Dispose 均等待异步接口。
 - SQLite 底层 Open 和命令执行受 Microsoft.Data.Sqlite 的同步限制；SqliteConnector.OpenAsync 等待 PRAGMA 完成后通知 Open，PRAGMA 缓存策略保持按连接字符串使用。DuckDB 命令读取和释放向提供程序异步入口转发，标准 Appender 的本地写入及释放仍同步。不要以 Task.Run 或阻塞等待包装这些限制。
-- TDengine 使用社区维护的 TDengine.Connector.Async 3.2.1.7，默认且只接受 WebSocket。SDK 的 ADO.NET 类型仍以同步客户端执行；TDengineDriver 内部 Connection、Command、Reader 直接调用 ITDengineClientAsync、IStmtAsync、IRowsAsync。命令拥有预备语句，读取器拥有结果集，连接拥有客户端；改变命令文本只标记重新准备，旧语句在下一次异步执行或释放时清理。重复释放等待同一清理任务，同步执行/读取和未完成清理时的同步释放明确拒绝。Database 与 ServerVersion 在 OpenAsync 中异步读取并缓存，ChangeDatabaseAsync 更新数据库名称；属性读取不发起网络请求。
+- TDengine 使用社区维护的 TDengine.Connector.Async 3.2.1.8，默认且只接受 WebSocket。SDK 的 ADO.NET 类型仍以同步客户端执行；TDengineDriver 内部 Connection、Command、Reader 直接调用 ITDengineClientAsync、IStmtAsync、IRowsAsync。命令拥有预备语句，读取器拥有结果集，连接拥有客户端；改变命令文本只标记重新准备，旧语句在下一次异步执行或释放时清理。重复释放等待同一清理任务，同步执行/读取和未完成清理时的同步释放明确拒绝。Database 与 ServerVersion 在 OpenAsync 中异步读取并缓存，ChangeDatabaseAsync 更新数据库名称；属性读取不发起网络请求。
 - TDengine 导入通过 DataSession.Connector.ConnectAsync 打开独立 SDK 客户端，保持按子表聚合和每批最多 1000 行的原生语句提交；所有准备、绑定、提交与释放均等待并传递取消。事务仍明确不受支持。
-- ClickHouse 的批量写入使用 ClickHouseClient.InsertBinaryAsync，采用租约连接的设置及当前数据库，Compression 同时控制批量压缩。ClickHouse 的变更语句和 InfluxDB 的操作支持范围须单独确认。InfluxDB 的映射新增和导入通过 `InfluxUtility.SetValue` 组装数据点。查询使用 `QueryBatches` 返回的列定义映射字段，避免遗漏首行为空的列。InfluxDataReader 只异步读取与释放，取消令牌传入源枚举器；InfluxDB3.Client 1.0.0 仅提供同步 Dispose，其本地客户端释放保留该 SDK 边界。
+- ClickHouse 的批量写入使用 ClickHouseClient.InsertBinaryAsync，采用租约连接的设置及当前数据库，Compression 同时控制批量压缩。ClickHouse 的变更语句和 InfluxDB 的操作支持范围须单独确认。InfluxDB 的映射新增和导入通过 `InfluxUtility.SetValue` 组装数据点。查询使用 `QueryBatches` 返回的列定义映射字段，避免遗漏首行为空的列。InfluxDataReader 只异步读取与释放，取消令牌传入源枚举器；InfluxDB3.Client 1.10.0 的 QueryTimeout 和 WriteTimeout 共用连接设置 Timeout。客户端仅提供同步 Dispose，其本地客户端释放保留该 SDK 边界。
 
 ## 数据连接与故障保护
 

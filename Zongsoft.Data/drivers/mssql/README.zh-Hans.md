@@ -15,6 +15,12 @@
 [**Z**ongsoft.**D**ata.**M**s**S**ql](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/mssql) 是 [_**Z**ongsoft_](https://github.com/Zongsoft/framework) 开源框架中的数据引擎的底层驱动，提供了 [_**M**icrosoft **SQL** **S**erver_](https://www.microsoft.com/sql-server) 数据库访问的相关功能，对上层应用透明，只需将该插件库部署到应用程序的插件目录中即可。
 
 
+## 脚本探查
+
+`accessor.Explorer.Probers["MsSql"].ProbeAsync(script, cancellation)`
+
+通过 SQL Server 的系统描述接口获取参数和首个结果集。若参数重复使用或类型不明确导致推断失败，请向 `ProbeAsync` 传入参数声明。命名存储过程按映射别名查询对象元数据。参数已确定时，动态 SQL、临时表或递归等仍可能使 `Result` 为 `null`。语法和权限错误会抛出异常。
+
 ## 适用场景
 
 当 Zongsoft 数据模型存储于 Microsoft SQL Server 时选择本包。上层应用仍面向 `IDataAccess`/`IDataService<T>`；本包负责把表达式和数据变更翻译为对应方言，并通过 Microsoft.Data.SqlClient 创建连接。
@@ -30,6 +36,8 @@ dotnet add package Zongsoft.Data.MsSql
 请将 `Zongsoft.Data.MsSql.plugin` 与程序集一起部署。清单在宿主环境初始化时注册连接设置驱动，并在工作台下注册数据驱动；只有 NuGet 引用而缺少插件清单，不会在插件宿主中激活驱动。
 
 ## 连接配置
+
+开发版驱动使用 Microsoft.Data.SqlClient 8.0.0。默认情况下，等待连接池分配连接和登录共用连接超时时间。连接池繁忙时，等待时间会减少可用于登录的时间。
 
 ```xml
 <options>

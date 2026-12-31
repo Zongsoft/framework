@@ -147,6 +147,9 @@
   <data name="DataSource.InvalidAccessMode.Message" xml:space="preserve">
     <value>连接字符串配置中的访问模式值“{0}”无效。</value>
   </data>
+  <data name="MetadataFile.InvalidKeyMember.Message" xml:space="preserve">
+    <value>映射文件“{0}”中实体“{1}”的第 {2} 个主键成员“{3}”必须是当前定义中的单值属性。</value>
+  </data>
   <data name="MetadataFile.InvalidMultiplicity.Message" xml:space="preserve">
     <value>多重性特性的值“{0}”无效。</value>
   </data>
@@ -458,5 +461,11 @@
   </data>
   <data name="ExecutionStatement.ValueTooLong.Message" xml:space="preserve">
     <value>输入值超过声明的最大长度 {0}。</value>
+  </data>
+  <data name="Prober.InvalidParameter.Message" xml:space="preserve">
+    <value>无法将参数“{0}”唯一匹配到脚本占位符。</value>
+  </data>
+  <data name="Prober.UnsupportedScript.Message" xml:space="preserve">
+    <value>当前驱动无法在不执行脚本的前提下可靠地探查此脚本。</value>
   </data>
 </root>

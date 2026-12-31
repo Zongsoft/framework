@@ -30,4 +30,19 @@ public class MySqlExecutionStatementVisitor : ExecutionStatementVisitor
 	#region 构造函数
 	private MySqlExecutionStatementVisitor() { }
 	#endregion
+
+	#region 重写方法
+	protected override void OnVisit(ExpressionVisitorContext context, ExecutionStatement statement)
+	{
+		if(statement.Command.Type == Metadata.DataCommandType.Procedure)
+		{
+			base.OnVisit(context, statement);
+			return;
+		}
+
+		var script = statement.Command.Scriptor.GetScript(context.Dialect.Name);
+		MySqlProberFeature.ValidateParameters(script);
+		context.Output.AppendLine(script);
+	}
+	#endregion
 }

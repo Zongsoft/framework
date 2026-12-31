@@ -380,9 +380,9 @@ Use `type="date"` with `DateOnly` and `type="time"` with `TimeOnly` for times of
 
 A mapped command with no `mutability` requires a writable source. Specify `mutability="none"` for read-only commands. Use `datetimeoffset` for timestamps with an offset, subject to database support.
 
-Named commands infer parameter types from the supplied values by default. Pass `new DataExecuteOptions { Strict = true }` to bind parameters by their declared names, directions, and types. `IDataExecuteOptions.Strict` is independent of the custom entries in `Parameters`.
+Both regular and strict binding honor declared parameter types, including arrays and driver-specific types. A non-null value determines the type only when the type is unspecified or `DataType.Object`. Regular binding matches logical names and ignores undeclared arguments. Pass `new DataExecuteOptions { Strict = true }` to enable additional validation and type conversion. `IDataExecuteOptions.Strict` is independent of the custom entries in `Parameters`.
 
-Strict binding compares names case-insensitively. It rejects unknown or duplicate names, mismatched directions, and values exceeding the declared length. Omitted inputs use the mapped `value` and fail if no default is declared. Explicit `null` and `DBNull.Value` bind a database null. Output and return parameters keep their declared positions. Strict binding reuses a supplied `Parameter[]`. Leave the array entries and parameters unchanged until execution, result enumeration, and output binding have all finished.
+Strict binding compares names case-insensitively. It rejects unknown or duplicate names, mismatched directions, and values exceeding the declared length. Omitted inputs use the mapped `value` and fail if no default is declared. Explicit `null` and `DBNull.Value` bind a database null. Strict binding rejects null inputs declared with `nullable="false"`. Output and return parameters keep their declared positions. Strict binding reuses a supplied `Parameter[]`. Leave the array entries and parameters unchanged until execution, result enumeration, and output binding have all finished.
 
 [Zongsoft.Data.xsd](Zongsoft.Data.xsd) defines the mapping XML. Use `type="procedure"` and an alias naming an existing stored procedure. Declare output-parameter directions and read the supplied `Parameter` objects after completing the query or ending enumeration and awaiting enumerator disposal.
 
@@ -401,6 +401,43 @@ Strict binding compares names case-insensitively. It rejects unknown or duplicat
 
 
 <a name="connection"></a>
+## Data objects and script probing
+
+Use `IDataAccess.Explorer` to browse the accessor's mapping. Tables and views return a `Tablature`. Named commands and stored procedures return a `Procedure`. Single-object lookups accept qualified names and return `null` for missing objects. Tables and commands may share a name. Anonymous scripts are excluded from named lookups and listings.
+
+`GetTablaturesAsync()` and `GetProceduresAsync()` read only the mapping. The command list includes parameter declarations. Call `GetProcedureAsync(name)` after selecting a command to request metadata for its first result set. MySQL may issue a zero-row query for a text command declared read-only. A table's `Key` references entries in `Fields` in the order supplied by the mapping.
+
+Composite keys bind in the order of `<member>` elements in `<key>`. Names are case-insensitive. Each XML `<member>` must name a scalar property declared in the same `<entity>`. Loading fails for blank names, navigation properties and properties declared only in another file. When splitting an entity across files, declare only local key members in each file.
+
+Call `entity.SetKey("Store", "Id")` to replace the entire key or `entity.SetKey()` to clear it. Removing a property removes it from the key. If you register another property with that name, declare the full key again to include it. When merging definitions of the same entity, the mapping retains existing key members in order and appends new members in declaration order.
+
+`Model.GetDescriptor<T>()` reads the type's `[Model(Key = [nameof(Store), nameof(Id)])]` declaration. `service.GetDescriptor()` uses the effective entity key in mapping order. If the service model lacks any key member, `HasKey` is `false` and `Key` is empty. Without a mapping, the type declaration applies.
+
+Both probing and execution prefer the default driver's script, then match configured drivers in script registration order. If the selected driver cannot probe, the mapped parameters remain available and `Result` is `null`.
+
+The example uses a configured accessor named `accessor` and a cancellation token named `cancellation`. Write the script in the selected driver's dialect. Execution is a separate operation after registration.
+
+```csharp
+var explorer = accessor.Explorer;
+var table = await explorer.GetTablatureAsync("Sales.Posting", cancellation);
+var operation = await explorer.GetProcedureAsync("Sales.GetDailyNet", cancellation);
+
+if(explorer.Probers.TryGetValue("SQLite", out var prober))
+{
+	var script = "SELECT @StoreId AS StoreId";
+	var probe = await prober.ProbeAsync(DataCommandMutability.None, script, cancellation: cancellation);
+	var command = accessor.Mapping.Commands.Script(prober.Driver, script, probe);
+}
+```
+
+Import `Zongsoft.Data.Metadata` for `DataCommandMutability`. `None` declares a read-only operation. `null` means unknown. `Procedure.Mutability` preserves the caller’s or mapping’s declaration. `Script(driver, script, procedure)` throws `ArgumentException` for unknown mutability. Once you know the operation’s effects, you can also call `Script(driver, mutability, script, procedure.Parameters)`.
+
+Look up a prober in `Probers` by driver name. Each supported driver appears once. Pass known `IEnumerable<Procedure.Parameter>` declarations to `ProbeAsync(script, parameters, cancellation)`. Unresolved types use `DataType.Object`. The binding uses `Alias` for the placeholder and the logical name for caller input. Declare all parameters in a command mapping, including any alias required by the driver. Probing a script can supply a missing physical name. Dynamic probing preserves explicit declarations. The driver can resolve `DataType.Object` and fill in missing length, precision, scale and nullability for compatible types. Explicit `0` and `false` values are preserved. For named commands, the mapping supplies all parameters and probing adds only result fields. Optional attributes include `precision`, `scale` and `nullable`. Setting `Procedure.Parameter.DefaultValue = null` explicitly supplies a database null default, represented by `DBNull.Value` on a command parameter. Omitting the initializer leaves the default unspecified.
+
+A null `Result` means the schema is unknown. An empty collection confirms that there is no tabular result. A query returning zero rows can still have columns. Use aliases to make column names nonempty and unique under case-insensitive comparison. If probing fails, keep the draft script and avoid applying previous columns to it.
+
+SQL Server, PostgreSQL, SQLite and DuckDB support result metadata to varying degrees. [MySQL](drivers/mysql/README.md#script-probing) supports single queries declared read-only. ClickHouse, TDengine and InfluxDB identify supported parameter placeholders only and leave the result unknown. Refer to the [driver documentation](#drivers) for limitations.
+
 ## Connection Settings
 
 Connection settings follow the [Core settings contract](../Zongsoft.Core/docs/settings.md). `Value` contains explicit driver parameters and extension properties such as `CircuitBreaker.Duration`. Database drivers create provider options through `GetOptions()`; pass those native options or their connection string to the provider, rather than the complete framework `Value`.

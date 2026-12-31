@@ -661,6 +661,7 @@ public sealed class DataAsyncPipelineTest
 		public Func<DataSelectContextBase, CancellationToken, ValueTask> Select { get; set; } = (_, _) => throw new NotSupportedException();
 		protected override ValueTask OnExecuteAsync(DataExecuteContextBase context, CancellationToken cancellation) => this.Execute(context, cancellation);
 		protected override ValueTask OnSelectAsync(DataSelectContextBase context, CancellationToken cancellation) => this.Select(context, cancellation);
+		public override IDataExplorer Explorer => throw new NotSupportedException();
 		protected override ISchemaParser CreateSchema() => new EmptySchemaParser();
 		protected override IDataSequencer CreateSequencer() => throw new NotSupportedException();
 		protected override DataExecuteContextBase CreateExecuteContext(string name, bool isScalar, Type resultType, IEnumerable<Parameter> parameters, IDataExecuteOptions options) => this.Execution = new ExecuteContext(this, name, isScalar, resultType, parameters, options);

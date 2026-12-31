@@ -46,6 +46,7 @@ public partial class SQLiteDriver : DataDriverBase
 	{
 		this.Getter = new SQLiteGetter();
 		this.Setter = new SQLiteSetter();
+		this.Features.Set<IProberFeature>(new SQLiteProberFeature());
 		this.Features.Set<IReturningFeature>(new ReturningFeature(older: false));
 	}
 	#endregion

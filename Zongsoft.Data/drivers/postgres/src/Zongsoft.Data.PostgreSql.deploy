@@ -2,4 +2,4 @@ artifacts/Zongsoft.Data.PostgreSql.plugin
 lib/${Framework}/Zongsoft.Data.PostgreSql.*
 lib/${Framework}/*/Zongsoft.Data.PostgreSql.resources.*
 
-nuget:Npgsql@10.0.3
+nuget:Npgsql@11.0.0

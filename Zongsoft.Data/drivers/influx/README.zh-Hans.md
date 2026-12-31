@@ -15,6 +15,12 @@
 [**Z**ongsoft.**D**ata.**I**nflux](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/influx) 是 [_**Z**ongsoft_](https://github.com/Zongsoft/framework) 开源框架中的数据引擎的底层驱动，提供了 [_**I**nflux**DB**_](https://www.influxdata.com) 时序库访问的相关功能，对上层应用透明，只需将该插件库部署到应用程序的插件目录中即可。
 
 
+## 脚本探查
+
+`accessor.Explorer.Probers["Influx"].ProbeAsync(script, cancellation)`
+
+识别 SQL 中的 `$name` 值参数，主要用于 `WHERE` 条件，例如 `WHERE store_id = $store`。参数名区分大小写。逻辑名为 `Store` 时，动态探查会补上别名 `store`。仅提供参数声明，`Result` 为 `null`。
+
 ## 适用场景
 
 当 Zongsoft 数据模型存储于 InfluxDB 3 时选择本包。上层应用仍面向 `IDataAccess`/`IDataService<T>`；本包负责把表达式和数据变更翻译为对应方言，并通过 InfluxDB3.Client 创建连接。
@@ -30,6 +36,8 @@ dotnet add package Zongsoft.Data.Influx
 请将 `Zongsoft.Data.Influx.plugin` 与程序集一起部署。清单在宿主环境初始化时注册连接设置驱动，并在工作台下注册数据驱动；只有 NuGet 引用而缺少插件清单，不会在插件宿主中激活驱动。
 
 ## 连接配置
+
+开发版驱动使用 InfluxDB3.Client 1.10.0。连接设置中的 `Timeout` 同时适用于查询和写入，默认值为 15 秒。
 
 ```xml
 <options>

@@ -15,6 +15,12 @@
 [**Z**ongsoft.**D**ata.**SQL**ite](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/sqlite) is a low-level data engine driver in the [_**Z**ongsoft_](https://github.com/Zongsoft/framework) open-source framework. It provides access to [_**SQL**ite_](https://sqlite.org) and is transparent to upper-layer applications; deploy this plugin library to the application plugin directory to enable it.
 
 
+## Script probing
+
+`accessor.Explorer.Probers["SQLite"].ProbeAsync(script, cancellation)`
+
+The driver prepares one query or data operation. Use `@name`, `:name` or `$name`. Positional placeholders and `PRAGMA` are unsupported. Names are case-sensitive. For `@store`, probing can supply an alias for a logical parameter named `Store`. Set `Alias` to `store` or `@store` explicitly in a named mapping. Declarations such as `NVARCHAR(30)` and `DECIMAL(18,4)` supply length or precision and scale. Expressions without a declared type use `DataType.Object`.
+
 ## When to Use This Driver
 
 Choose this package when a Zongsoft data model is stored in SQLite. The public application contract remains `IDataAccess`/`IDataService<T>`; this package translates expressions and mutations into the database dialect and creates connections through Microsoft.Data.Sqlite.
@@ -124,4 +130,4 @@ Additional artifacts listed by the deployment manifest include `Zongsoft.Data.SQ
 
 ### Native Dependency Troubleshooting
 
-Windows x64 manual deployment requires a matching `e_sqlite3.dll` discoverable by the managed components. Do not assume a plugin's nested `runtimes` directory automatically joins native search paths. The project and deployment manifest use Microsoft.Data.Sqlite `10.0.12`, SQLitePCLRaw `3.0.5`, and SourceGear.sqlite3 `3.53.4`; retain the corresponding native assets when deploying.
+Windows x64 manual deployment requires a matching `e_sqlite3.dll` discoverable by the managed components. Do not assume a plugin's nested `runtimes` directory automatically joins native search paths. The project and deployment manifest use Microsoft.Data.Sqlite `11.0.1`, SQLitePCLRaw `3.0.5`, and `SQLite` `3.55.0`; retain the corresponding native assets when deploying.

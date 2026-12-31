@@ -42,6 +42,7 @@ public partial class MsSqlDriver : DataDriverBase
 	#region 私有构造
 	private MsSqlDriver()
 	{
+		this.Features.Set<IProberFeature>(new MsSqlProberFeature());
 		this.Features.Set<IReturningFeature>(ReturningFeature.Instance);
 		this.Features.Set<IConnectionSharingFeature>(new MultipleActiveResultSetsFeature());
 		this.Setter = new MsSqlSetter();
@@ -100,11 +101,6 @@ public partial class MsSqlDriver : DataDriverBase
 			DbType.Object when expression.Type.Name.Equals("text", StringComparison.OrdinalIgnoreCase) => DbType.String,
 			_ => expression.Type,
 		};
-
-		if(expression.Schema != null && expression.Schema.Token.Property.IsSimplex)
-			((SqlParameter)parameter).IsNullable = ((Metadata.IDataEntitySimplexProperty)expression.Schema.Token.Property).Nullable;
-		else
-			((SqlParameter)parameter).IsNullable = false;
 	}
 	#endregion
 

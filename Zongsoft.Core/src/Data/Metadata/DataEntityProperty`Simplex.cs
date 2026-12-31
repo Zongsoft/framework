@@ -16,6 +16,8 @@
 
 using System;
 using System.Data;
+using System.Linq;
+using System.Collections.Generic;
 
 namespace Zongsoft.Data.Metadata;
 
@@ -127,20 +129,8 @@ public class DataEntitySimplexProperty : DataEntityPropertyBase, IDataEntitySimp
 	/// <summary>获取或设置序号器元数据。</summary>
 	public IDataEntityPropertySequence Sequence { get; set; }
 
-	/// <summary>获取或设置一个值，指示当前属性是否为主键。</summary>
-	public bool IsPrimaryKey
-	{
-		get; set
-		{
-			if(field == value)
-				return;
-
-			field = value;
-
-			//清除当前实体的主键缓存
-			this.Entity?.Key = null;
-		}
-	}
+	/// <inheritdoc/>
+	public bool IsPrimaryKey => this.Entity?.Key.Contains(this, ReferenceEqualityComparer.Instance) == true;
 	#endregion
 
 	#region 重写属性

@@ -4,6 +4,7 @@ using System.Data;
 using System.Reflection;
 
 using Zongsoft.Data.Metadata;
+using Zongsoft.Data.Exploring;
 
 namespace Zongsoft.Data.Tests;
 
@@ -87,10 +88,95 @@ public class ModelDescriptorServiceTest
 		var external = Assert.IsType<ModelPropertyDescriptor.SimplexPropertyDescriptor>(generic.Properties[nameof(ServiceModel.ExternalIdentifier)]);
 		Assert.False(external.Sequence.IsEmpty);
 		Assert.Equal("#ServiceModel:ExternalIdentifier", external.Sequence.Name);
+		Assert.Equal([external, identifier], generic.Key);
+		Assert.Same(runtime.Properties["ExternalIdentifier"], runtime.Key[0]);
+		Assert.Same(runtimeIdentifier, runtime.Key[1]);
+
+		var entity = generic.ToEntity();
+		var table = generic.ToTablature();
+
+		Assert.Same(entity.Properties["ExternalIdentifier"], entity.Key[0]);
+		Assert.Same(entity.Properties["Identifier"], entity.Key[1]);
+		Assert.Same(table.Fields["ExternalIdentifier"], table.Key[0]);
+		Assert.Same(table.Fields["Identifier"], table.Key[1]);
 
 		var cachedIdentifier = Assert.IsType<ModelPropertyDescriptor.SimplexPropertyDescriptor>(intrinsic.Properties[nameof(ServiceModel.Identifier)]);
+		Assert.Same(cachedIdentifier, Assert.Single(intrinsic.Key));
 		Assert.Equal(DataType.Int32, cachedIdentifier.DataType);
 		Assert.False(cachedIdentifier.Sequence.IsEmpty);
+	}
+
+	[Fact]
+	public void PartialServiceKeysAreNotProjected()
+	{
+		var entity = new DataEntity("Mapping", nameof(ServiceModel));
+		var id = entity.Properties.Simplex(nameof(ServiceModel.Identifier), DataType.Int32, false);
+		entity.Properties.Simplex("Tenant", DataType.Int32, false);
+		entity.SetKey("Tenant", id.Name);
+		var schema = new TestSchema(entity.QualifiedName, "*", typeof(ServiceModel), id);
+		var service = CreateService<ServiceModel>(entity.QualifiedName, new TestSchemaParser(schema));
+
+		var model = service.GetDescriptor();
+
+		Assert.False(model.HasKey);
+		Assert.False(Assert.IsType<ModelPropertyDescriptor.SimplexPropertyDescriptor>(model.Properties[id.Name]).IsPrimaryKey);
+		Assert.Empty(model.ToEntity().Key);
+		Assert.Empty(model.ToTablature().Key);
+		Assert.Single(Model.GetDescriptor<ServiceModel>().Key);
+	}
+
+	[Fact]
+	public void MappingUsesNearestKeyIncludingInheritedMembers()
+	{
+		var mapping = new Mapping();
+		var parent = new DataEntity("Mapping", "Parent");
+		parent.Property("Identifier", DataType.Int32).Property("ExternalIdentifier", DataType.Int32).SetKey("ExternalIdentifier", "Identifier");
+		var entity = new DataEntity("Mapping", nameof(ServiceModel), parent.Name);
+		entity.Property("Name", DataType.String);
+		mapping.Entities.Add(parent);
+		mapping.Entities.Add(entity);
+		var schema = new TestSchema(entity.QualifiedName, "*", typeof(ServiceModel), parent.Properties["Identifier"], parent.Properties["ExternalIdentifier"], entity.Properties["Name"]);
+		var parser = new TestSchemaParser(schema);
+		var service = CreateService<ServiceModel>(entity.QualifiedName, parser, mapping);
+		var schemaOnly = CreateService<ServiceModel>(entity.QualifiedName, parser);
+
+		foreach(var model in new[] { service.GetDescriptor(), schemaOnly.GetDescriptor() })
+		{
+			Assert.Same(model.Properties["ExternalIdentifier"], model.Key[0]);
+			Assert.Same(model.Properties["Identifier"], model.Key[1]);
+		}
+
+		entity.SetKey("Name");
+
+		var overridden = service.GetDescriptor();
+
+		Assert.Same(overridden.Properties["Name"], Assert.Single(overridden.Key));
+
+		var inherited = new TestSchema(entity.QualifiedName, "*", typeof(ServiceModel), parent.Properties["Identifier"]);
+		var projected = CreateService<ServiceModel>(entity.QualifiedName, new TestSchemaParser(inherited)).GetDescriptor();
+
+		Assert.Same(projected.Properties["Name"], Assert.Single(projected.Key));
+
+		entity.SetKey();
+		parent.SetKey();
+
+		Assert.Empty(service.GetDescriptor().Key);
+		Assert.Single(Model.GetDescriptor<ServiceModel>().Key);
+	}
+
+	[Fact]
+	public void MappingWithoutSchemaOverridesOnlyRegisteredModels()
+	{
+		var mapping = new Mapping();
+		var entity = new DataEntity("Mapping", nameof(ServiceModel));
+		entity.Property("ExternalIdentifier", DataType.Int32).SetKey("ExternalIdentifier");
+		mapping.Entities.Add(entity);
+
+		var registered = CreateService<ServiceModel>(entity.QualifiedName, null, mapping).GetDescriptor();
+		var unregistered = CreateService<ServiceModel>("Other", null, mapping).GetDescriptor();
+
+		Assert.Same(registered.Properties["ExternalIdentifier"], Assert.Single(registered.Key));
+		Assert.Same(unregistered.Properties["Identifier"], Assert.Single(unregistered.Key));
 	}
 
 	[Fact]
@@ -140,7 +226,6 @@ public class ModelDescriptorServiceTest
 		var identifier = entity.Properties.Simplex(nameof(ServiceModel.Identifier), DataType.Int64, 19, 0, false, true);
 		identifier.Alias = "MappedIdentifier";
 		identifier.Hint = "Mapped identifier";
-		identifier.IsPrimaryKey = true;
 		identifier.Sortable = true;
 		identifier.DefaultValue = 100L;
 
@@ -149,13 +234,19 @@ public class ModelDescriptorServiceTest
 
 		var external = entity.Properties.Simplex(nameof(ServiceModel.ExternalIdentifier), DataType.Int32, false);
 		external.Sequence = DataEntityPropertySequence.Create(external, "#");
+		entity.SetKey(external.Name, identifier.Name);
 
 		return new TestSchema("Mapping.ServiceModel", "*", typeof(ServiceModel), identifier, name, external);
 	}
 
-	private static IDataService<TModel> CreateService<TModel>(string name, ISchemaParser parser)
+	private static IDataService<TModel> CreateService<TModel>(string name, ISchemaParser parser, Mapping mapping = null)
 	{
-		var dataAccess = parser == null ? null : CreateProxy<IDataAccess>(method => method.Name == "get_Schema" ? parser : null);
+		var dataAccess = parser == null && mapping == null ? null : CreateProxy<IDataAccess>(method => method.Name switch
+		{
+			"get_Schema" => parser,
+			"get_Mapping" => mapping,
+			_ => null,
+		});
 
 		return CreateProxy<IDataService<TModel>>(method => method.Name switch
 		{
@@ -172,10 +263,10 @@ public class ModelDescriptorServiceTest
 		return proxy;
 	}
 
-	[Model("Tests.ServiceModel")]
+	[Model("Tests.ServiceModel", Key = [nameof(Identifier)])]
 	public sealed class ServiceModel
 	{
-		[ModelProperty(DbType.Int32, false, IsPrimaryKey = true, Sequence = "#")]
+		[ModelProperty(DbType.Int32, false, Sequence = "#")]
 		public int Identifier { get; set; }
 
 		[ModelProperty(DbType.String, 16, false)]

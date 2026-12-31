@@ -876,6 +876,9 @@
   <data name="DataAssociation.InvalidAnchor.Message" xml:space="preserve">
 		<value>复杂属性“{1}”的关联锚点“{0}”无效。</value>
 	</data>
+  <data name="DataCommand.MissingMutability.Message" xml:space="preserve">
+    <value>登记脚本前必须明确操作的数据变化性。</value>
+  </data>
   <data name="DataCommand.Duplicate.Message" xml:space="preserve">
 		<value>集合中已存在数据命令“{0}”。</value>
 	</data>
@@ -975,6 +978,9 @@
   <data name="HierarchicalNode.CircularReference.Message" xml:space="preserve">
 		<value>层级结构中“{1}”类型的“{0}”节点存在循环引用。</value>
 	</data>
+  <data name="Model.AssociationTargetMissing.Message" xml:space="preserve">
+		<value>无法确定模型关联“{0}.{1}”通过端口“{2}”指向的目标。</value>
+	</data>
   <data name="Model.BaseDefaultConstructorRequired.Message" xml:space="preserve">
 		<value>模型基类“{0}”缺少默认构造函数。</value>
 	</data>
@@ -1017,6 +1023,9 @@
   <data name="Model.InvalidAssociationLink.Message" xml:space="preserve">
 		<value>模型属性“{1}.{2}”的关联链接“{0}”无效。</value>
 	</data>
+  <data name="Model.InvalidKeyMember.Message" xml:space="preserve">
+		<value>模型“{0}”的主键成员“{1}”不存在、重复或不是本模型的单值属性。</value>
+	</data>
   <data name="Model.InvalidPropertyMember.Message" xml:space="preserve">
 		<value>“{0}”不是有效的模型属性成员。</value>
 	</data>
@@ -1025,6 +1034,9 @@
 	</data>
   <data name="Model.MultipleContracts.Message" xml:space="preserve">
 		<value>数据服务“{0}”实现了多个模型契约。</value>
+	</data>
+  <data name="Model.PropertyAlreadyOwned.Message" xml:space="preserve">
+		<value>属性“{0}”已属于模型“{1}”。</value>
 	</data>
   <data name="Model.PropertyAttributeTypeRequired.Message" xml:space="preserve">
 		<value>属性“{0}”的属性特性缺少类型。</value>
@@ -1535,4 +1547,7 @@
 	<data name="Transaction.Decision.Message" xml:space="preserve"><value>事务未能完成请求的操作（{0}），最终状态为 {1}。</value></data>
 	<data name="Transaction.InvalidResult.Message" xml:space="preserve"><value>数据库在事务接受终结决议后中断了操作。</value></data>
 	<data name="Transaction.Failures.Message" xml:space="preserve"><value>事务 {0} 终结，状态为 {1}，报告了 {2} 项故障。</value></data>
+  <data name="Tablature.InvalidKey.Message" xml:space="preserve">
+    <value>主键成员“{0}”不存在或重复。</value>
+  </data>
 </root>

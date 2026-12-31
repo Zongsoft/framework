@@ -15,6 +15,12 @@
 [**Z**ongsoft.**D**ata.**I**nflux](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/influx) is a low-level data engine driver in the [_**Z**ongsoft_](https://github.com/Zongsoft/framework) open-source framework. It provides access to [_**I**nflux**DB**_](https://www.influxdata.com) and is transparent to upper-layer applications; deploy this plugin library to the application plugin directory to enable it.
 
 
+## Script probing
+
+`accessor.Explorer.Probers["Influx"].ProbeAsync(script, cancellation)`
+
+Use `$name` value parameters primarily in `WHERE` predicates, as in `WHERE store_id = $store`. Names are case-sensitive. For a logical parameter named `Store`, probing supplies the alias `store`. Probing returns parameter declarations only and leaves `Result` null.
+
 ## When to Use This Driver
 
 Choose this package when a Zongsoft data model is stored in InfluxDB 3. The public application contract remains `IDataAccess`/`IDataService<T>`; this package translates expressions and mutations into the database dialect and creates connections through InfluxDB3.Client.
@@ -30,6 +36,8 @@ dotnet add package Zongsoft.Data.Influx
 Deploy `Zongsoft.Data.Influx.plugin` with the assembly. The manifest registers the connection-settings driver during environment initialization and the data driver under the workbench. A NuGet reference without the plugin manifest does not activate the driver in a plugin host.
 
 ## Connection Configuration
+
+The development driver uses InfluxDB3.Client 1.10.0. The `Timeout` connection setting applies to both queries and writes. It defaults to 15 seconds.
 
 ```xml
 <options>

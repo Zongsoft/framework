@@ -65,6 +65,9 @@ public class DataCommandBase<TScriptor> : IDataCommand, Mapping.IMember where TS
 	/// <summary>获取或设置数据命令的变化性。</summary>
 	public DataCommandMutability Mutability { get; set; }
 
+	/// <summary>获取是否为按脚本登记的匿名命令。</summary>
+	public bool IsAnonymous { get; internal init; }
+
 	/// <summary>获取数据命令的参数集合。</summary>
 	public DataCommandParameterCollection Parameters { get; }
 

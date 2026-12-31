@@ -15,6 +15,7 @@
  */
 
 using System;
+using System.Linq;
 using System.Collections.Generic;
 
 using Zongsoft.Data.Metadata;
@@ -52,7 +53,6 @@ public static class ModelDescriptorUtility
 				property.Scale = simplex.Scale;
 				property.Sortable = simplex.Sortable;
 				property.DefaultValue = simplex.DefaultValue;
-				property.IsPrimaryKey = simplex.IsPrimaryKey;
 
 				if(!string.IsNullOrWhiteSpace(simplex.Sequence.Name))
 					property.Sequence = DataEntityPropertySequence.Create(property, simplex.Sequence);
@@ -77,6 +77,9 @@ public static class ModelDescriptorUtility
 			property.Links = ToLinks(property, complex.Links);
 			property.Constraints = ToConstraints(complex.Constraints);
 		}
+
+		if(model.HasKey)
+			entity.SetKey(model.Key.Select(static key => key.Name));
 
 		return entity;
 	}

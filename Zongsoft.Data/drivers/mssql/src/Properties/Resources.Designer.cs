@@ -313,6 +313,15 @@ namespace Zongsoft.Data.MsSql.Properties {
         }
 
         /// <summary>
+        ///   查找类似 SQL Server cannot infer all parameter types. Supply explicit parameter declarations. 的本地化字符串。
+        /// </summary>
+        internal static string Prober_ParameterDeclarationRequired_Message {
+            get {
+                return ResourceManager.GetString("Prober.ParameterDeclarationRequired.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 The generated UPDATE statement is invalid because the data engine does not support multi-table updates. 的本地化字符串。
         /// </summary>
         internal static string UpdateStatement_MultiTableUnsupported_Message {

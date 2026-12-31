@@ -15,6 +15,12 @@
 [**Z**ongsoft.**D**ata.**P**ostgre**S**ql](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/postgres) is a low-level data engine driver in the [_**Z**ongsoft_](https://github.com/Zongsoft/framework) open-source framework. It provides access to [_**P**ostgre**SQL**_](https://www.postgresql.org) and is transparent to upper-layer applications; deploy this plugin library to the application plugin directory to enable it.
 
 
+## Script probing
+
+`accessor.Explorer.Probers["PostgreSql"].ProbeAsync(script, cancellation)`
+
+Use `@name` or `:name`, including dotted names such as `@store.id`. Names are case-insensitive. Positional parameters such as `$1` are unsupported for probing. Supply declarations when types cannot be inferred. Script and procedure fields retain PostgreSQL type information, including arrays. Procedures use named output arguments. Ambiguous overloads leave the result unknown.
+
 ## When to Use This Driver
 
 Choose this package when a Zongsoft data model is stored in PostgreSQL. The public application contract remains `IDataAccess`/`IDataService<T>`; this package translates expressions and mutations into the database dialect and creates connections through Npgsql.
@@ -30,6 +36,8 @@ dotnet add package Zongsoft.Data.PostgreSql
 Deploy `Zongsoft.Data.PostgreSql.plugin` with the assembly. The manifest registers the connection-settings driver during environment initialization and the data driver under the workbench. A NuGet reference without the plugin manifest does not activate the driver in a plugin host.
 
 ## Connection Configuration
+
+The development driver uses Npgsql 11.0.0. It does not support `Multiplexing`. For a .NET 10 host, ensure that `Microsoft.Extensions.Logging.Abstractions` and `Microsoft.Extensions.DependencyInjection.Abstractions` resolve to version 11.0.0 or a compatible later version.
 
 ```xml
 <options>

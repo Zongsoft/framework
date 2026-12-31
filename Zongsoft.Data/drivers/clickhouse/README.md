@@ -15,6 +15,12 @@
 [**Z**ongsoft.**D**ata.**C**lick**H**ouse](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/clickhouse) is a low-level data engine driver in the [_**Z**ongsoft_](https://github.com/Zongsoft/framework) open-source framework. It provides access to [_**C**lick**H**ouse_](https://clickhouse.com) and is transparent to upper-layer applications; deploy this plugin library to the application plugin directory to enable it.
 
 
+## Script probing
+
+`accessor.Explorer.Probers["ClickHouse"].ProbeAsync(script, cancellation)`
+
+Use `{name:Type}` value parameters. Probing reads nullability from `Nullable(T)`, precision and scale from `Decimal(p,s)` and length from `FixedString(n)`. Repeated placeholders must agree on the type and its arguments. For `{code:FixedString(4)}`, a declaration of `DataType.String` alone picks up length `4` from the probe. Registering the script with the returned `Procedure` enables strict binding to reject a five-character input. Identifier parameters are unsupported. Probing returns parameter declarations only and leaves `Result` null.
+
 ## When to Use This Driver
 
 Choose this package when a Zongsoft data model is stored in ClickHouse. The public application contract remains `IDataAccess`/`IDataService<T>`; this package translates expressions and mutations into the database dialect and creates connections through ClickHouse.Driver.

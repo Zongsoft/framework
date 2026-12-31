@@ -44,6 +44,7 @@ public partial class PostgreSqlDriver : DataDriverBase
 	{
 		this.Getter = new PostgreSqlGetter();
 		this.Setter = new PostgreSqlSetter();
+		this.Features.Set<IProberFeature>(new PostgreSqlProberFeature());
 		this.Features.Set<IReturningFeature>(ReturningFeature.Instance);
 		this.Features.Set<Zongsoft.Common.IValidator<DbTransaction>>(new TransactionValidator());
 	}

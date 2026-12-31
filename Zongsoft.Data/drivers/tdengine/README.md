@@ -15,6 +15,12 @@
 [**Z**ongsoft.**D**ata.**TD**engine](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/tdengine) is a low-level data engine driver in the [_**Z**ongsoft_](https://github.com/Zongsoft/framework) open-source framework. It provides access to [_**TD**engine_](https://www.taosdata.com) and is transparent to upper-layer applications; deploy this plugin library to the application plugin directory to enable it.
 
 
+## Script probing
+
+`accessor.Explorer.Probers["TDengine"].ProbeAsync(script, cancellation)`
+
+Supply declarations in `?` placeholder order. Undeclared placeholders receive names such as `p1` and `p2`. For a verified read-only query, call `ProbeAsync(DataCommandMutability.None, script, cancellation: cancellation)` and register it with `Script(prober.Driver, script, procedure)`. Execution binds values in placeholder order. Probing returns parameter declarations only and leaves `Result` null.
+
 ## When to Use This Driver
 
 Choose this package when a Zongsoft data model is stored in TDengine. The public application contract remains `IDataAccess`/`IDataService<T>`; this driver accesses TDengine over WebSocket.
@@ -84,7 +90,7 @@ The TDengine 3.4.0 driver (in development) uses `tdengine/tsdb:3.4.4.2` for test
 
 The host must provide `Zongsoft.Core` 8.10.0 or later and load `Zongsoft.Data` 8.5.0 or later.
 
-The connector dependency is the community-maintained [TDengine.Connector.Async 3.2.1.7](https://www.nuget.org/packages/TDengine.Connector.Async/3.2.1.7). Deploy the dependency version matching this driver.
+The connector dependency is the community-maintained [TDengine.Connector.Async 3.2.1.8](https://www.nuget.org/packages/TDengine.Connector.Async/3.2.1.8). Deploy the dependency version matching this driver.
 
 Database behavior is not completely portable. Verify identifier casing, null and comparison rules, date/time precision, generated values, transaction semantics, and bulk-import constraints on the same server/provider versions used in production. Repository tests require an explicitly configured disposable database and are not ordinary offline unit tests.
 

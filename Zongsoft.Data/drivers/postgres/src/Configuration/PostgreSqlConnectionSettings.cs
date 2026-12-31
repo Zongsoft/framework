@@ -284,16 +284,6 @@ public sealed class PostgreSqlConnectionSettings : ConnectionSettingsBase<Postgr
 	}
 
 	[Category("Other")]
-	[DefaultValue(false)]
-	[ConnectionSetting(Visible = false)]
-	[Alias(nameof(NpgsqlConnectionStringBuilder.Multiplexing))]
-	public bool Multiplexing
-	{
-		get => this.GetValue<bool>();
-		set => this.SetValue(value);
-	}
-
-	[Category("Other")]
 	[DefaultValue(8192)]
 	[ConnectionSetting(Visible = false)]
 	[Alias(nameof(NpgsqlConnectionStringBuilder.ReadBufferSize))]

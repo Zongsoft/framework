@@ -15,10 +15,13 @@
  */
 
 using System;
-using System.Reflection;
-using System.ComponentModel;
+using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Reflection;
+using System.ComponentModel;
+using System.Collections.Generic;
 
 namespace Zongsoft.Data;
 
@@ -54,16 +57,10 @@ partial class ModelPropertyDescriptor
 			}
 		}
 
-		/// <summary>获取或设置一个值，指示当前属性是否为主键。</summary>
-		public bool IsPrimaryKey
-		{
-			get; set
-			{
-				this.OnPropertyChanging(nameof(this.IsPrimaryKey));
-				field = value;
-				this.OnPropertyChanged(nameof(this.IsPrimaryKey));
-			}
-		}
+		/// <summary>获取一个值，指示当前属性是否为所属模型的主键成员。</summary>
+		[JsonIgnore]
+		[Serialization.SerializationMember(Ignored = true)]
+		public bool IsPrimaryKey => this.Model?.Key.Contains(this, ReferenceEqualityComparer.Instance) == true;
 
 		/// <summary>获取或设置文本或数组属性的最大长度。</summary>
 		public int Length
@@ -144,6 +141,11 @@ partial class ModelPropertyDescriptor
 		}
 		#endregion
 
+		#region 事件触发
+		internal void OnPrimaryKeyChanging() => this.OnPropertyChanging(nameof(this.IsPrimaryKey));
+		internal void OnPrimaryKeyChanged() => this.OnPropertyChanged(nameof(this.IsPrimaryKey));
+		#endregion
+
 		#region 重写方法
 		internal protected override void Populate(MemberInfo member)
 		{
@@ -179,12 +181,6 @@ partial class ModelPropertyDescriptor
 				if(attribute.Type != null)
 					this.DataType = attribute.Type;
 
-				if(this.IsPrimaryKey = attribute.IsPrimaryKey)
-				{
-					this.Sortable = true;
-					this.Nullable = false;
-				}
-
 				if(attribute.DefaultValue != null)
 				{
 					if(attribute.DefaultValue is string text && DataPropertyFunction.TryParse(text, out var function))
@@ -217,18 +213,16 @@ partial class ModelPropertyDescriptor
 						case JsonTokenType.False:
 							return false;
 						case JsonTokenType.Number:
-							var text = reader.GetString();
-
-							if(int.TryParse(text, out var int32))
+							if(reader.TryGetInt32(out var int32))
 								return int32;
-							else if(long.TryParse(text, out var int64))
+							if(reader.TryGetInt64(out var int64))
 								return int64;
-							else if(float.TryParse(text, out var @single))
-								return @single;
-							else if(double.TryParse(text, out var @double))
-								return @double;
 
-							return decimal.Parse(text);
+							var text = reader.HasValueSequence ? Encoding.UTF8.GetString(reader.ValueSequence) : Encoding.UTF8.GetString(reader.ValueSpan);
+							if(Common.DecimalUtility.TryParseExact(text, out var number))
+								return number;
+
+							return reader.GetDouble();
 						case JsonTokenType.String:
 							return DataPropertyFunction.TryParse(reader.GetString(), out var function) ? (object)function : reader.GetString();
 						default:

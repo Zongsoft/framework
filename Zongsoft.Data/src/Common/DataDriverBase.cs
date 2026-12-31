@@ -88,6 +88,16 @@ public abstract class DataDriverBase : IDataDriver
 				//设置命令参数各属性
 				this.SetParameter(dbParameter, parameter);
 
+				// 实体属性可能使用默认长度，将其设置为 Size 会截断部分驱动的输入值。
+				if(parameter.Field == null && parameter.Length > 0)
+					dbParameter.Size = parameter.Length;
+				if(parameter.Precision is byte precision)
+					dbParameter.Precision = precision;
+				if(parameter.Scale is byte scale)
+					dbParameter.Scale = scale;
+				if(parameter.Nullable is bool nullable)
+					dbParameter.IsNullable = nullable;
+
 				//将参数加入到命令的参数集中
 				command.Parameters.Add(dbParameter);
 			}

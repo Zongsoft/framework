@@ -26,21 +26,36 @@ public class ParameterExpression : Expression
 	#endregion
 
 	#region 成员字段
+	private DataType _type;
+	private DataType _inferred;
 	private object _value;
 	private bool _isChanged;
 	#endregion
 
 	#region 构造函数
-	private ParameterExpression(string name, DataType type, ParameterDirection direction, object value, FieldIdentifier field, SchemaMember schema, bool isChanged)
+	private ParameterExpression(ParameterExpression source, string name)
 	{
-		_value = value;
-		_isChanged = isChanged;
+		_type = source._type;
+		_inferred = source._inferred;
+		_value = source._value;
+		_isChanged = source._isChanged;
 
-		this.Name = name;
-		this.Type = type;
-		this.Field = field;
-		this.Schema = schema;
-		this.Direction = direction;
+		this.Name = name ?? source.Name;
+		this.Field = source.Field;
+		this.Schema = source.Schema;
+		this.Direction = source.Direction;
+		this.Length = source.Length;
+		this.Precision = source.Precision;
+		this.Scale = source.Scale;
+		this.Nullable = source.Nullable;
+	}
+
+	internal ParameterExpression(Metadata.IDataCommandParameter parameter) : this(parameter.Name, parameter.Type, parameter.Direction)
+	{
+		this.Length = parameter.Length;
+		this.Precision = parameter.Precision;
+		this.Scale = parameter.Scale;
+		this.Nullable = parameter.Nullable;
 	}
 
 	public ParameterExpression(string name, DataType type, ParameterDirection direction = ParameterDirection.Input)
@@ -53,48 +68,29 @@ public class ParameterExpression : Expression
 		this.Direction = direction;
 	}
 
-	public ParameterExpression(string name, DataType type, object value)
-	{
-		if(string.IsNullOrEmpty(name))
-			throw new ArgumentNullException(nameof(name));
-
-		this.Name = name;
-		this.Direction = ParameterDirection.Input;
-
-		if(value != null)
-			this.Value = value;
-
-		this.Type = type;
-	}
+	public ParameterExpression(string name, DataType type, object value) : this(name, type) => this.Value = value;
 
 	public ParameterExpression(FieldIdentifier field, object value) : this(field, null, value) { }
 	public ParameterExpression(FieldIdentifier field, SchemaMember schema)
 	{
 		this.Name = ANONYMOUS;
-		this.Schema = schema;
 		this.Field = field ?? throw new ArgumentNullException(nameof(field));
+		this.Schema = schema;
 		this.Direction = ParameterDirection.Input;
 
-		if(field.Token.Property.IsSimplex)
-			this.Type = ((Metadata.IDataEntitySimplexProperty)field.Token.Property).Type;
+		// 关联写入时取值成员与目标字段可能不同，优先采用目标字段的声明。
+		var property = field.Token.Property as Metadata.IDataEntitySimplexProperty ?? schema?.Token.Property as Metadata.IDataEntitySimplexProperty;
+		if(property != null)
+		{
+			this.Type = property.Type;
+			this.Length = property.Length;
+			this.Precision = property.Precision == 0 ? null : property.Precision;
+			this.Scale = property.Precision == 0 && property.Scale == 0 ? null : property.Scale;
+			this.Nullable = property.Nullable;
+		}
 	}
 
-	public ParameterExpression(FieldIdentifier field, SchemaMember schema, object value)
-	{
-		this.Name = ANONYMOUS;
-		this.Schema = schema;
-		this.Field = field ?? throw new ArgumentNullException(nameof(field));
-		this.Direction = ParameterDirection.Input;
-
-		/*
-		 * 注意：更新Value属性会导致 HasValue 属性值为真！
-		 * 而 HasValue 为真的参数可能会在写入操作的参数绑定中被忽略。
-		 */
-		this.Value = value;
-
-		if(field.Token.Property.IsSimplex)
-			this.Type = ((Metadata.IDataEntitySimplexProperty)field.Token.Property).Type;
-	}
+	public ParameterExpression(FieldIdentifier field, SchemaMember schema, object value) : this(field, schema) => this.Value = value;
 	#endregion
 
 	#region 公共属性
@@ -112,7 +108,27 @@ public class ParameterExpression : Expression
 	public ParameterDirection Direction { get; }
 
 	/// <summary>获取或设置参数的数据类型。</summary>
-	public DataType Type { get; set; }
+	public DataType Type
+	{
+		get => _type ?? _inferred ?? DataType.Object;
+		set
+		{
+			_type = value == DataType.Object ? null : value;
+			_inferred = null;
+		}
+	}
+
+	/// <summary>获取或设置参数的最大长度。</summary>
+	public int Length { get; set; }
+
+	/// <summary>获取或设置参数的精度。</summary>
+	public byte? Precision { get; set; }
+
+	/// <summary>获取或设置参数的小数位数。</summary>
+	public byte? Scale { get; set; }
+
+	/// <summary>获取或设置参数是否允许空值。</summary>
+	public bool? Nullable { get; set; }
 
 	/// <summary>获取或设置参数值。</summary>
 	/// <remarks>赋值后 <see cref="IsChanged" /> 为真。空值保留已声明的类型。</remarks>
@@ -128,9 +144,9 @@ public class ParameterExpression : Expression
 				if(value.GetType().IsEnum)
 					_value = System.Convert.ChangeType(value, Enum.GetUnderlyingType(value.GetType()));
 
-				//时长没有独立的 DbType，保留调用方声明的时间或驱动专用类型。
-				if(value is not TimeSpan || this.Type?.DbType is not (DbType.Time or DbType.Object))
-					this.Type = Utility.GetDbType(_value);
+				// 推断结果仅对应当前实参，后续赋值仍可重新推断。
+				if(_type == null)
+					_inferred = Utility.GetDbType(_value);
 			}
 
 			_isChanged = true;
@@ -142,7 +158,7 @@ public class ParameterExpression : Expression
 	#endregion
 
 	#region 公共方法
-	public ParameterExpression Clone(string name = null) => new(name ?? this.Name, this.Type, this.Direction, this.Value, this.Field, this.Schema, _isChanged);
+	public ParameterExpression Clone(string name = null) => new(this, name);
 	#endregion
 
 	#region 重写方法

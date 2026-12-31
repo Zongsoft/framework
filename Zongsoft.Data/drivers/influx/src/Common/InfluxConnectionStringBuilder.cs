@@ -59,7 +59,8 @@ public class InfluxConnectionStringBuilder : DbConnectionStringBuilder
 	}
 
 	[DefaultValue("15s")]
-	[Alias(nameof(ClientConfig.Timeout))]
+	[Alias(nameof(ClientConfig.QueryTimeout))]
+	[Alias(nameof(ClientConfig.WriteTimeout))]
 	public TimeSpan Timeout
 	{
 		get => this.GetValue<TimeSpan>();
@@ -120,7 +121,8 @@ public class InfluxConnectionStringBuilder : DbConnectionStringBuilder
 		Token = this.Token,
 		Database = this.Database,
 		Organization = this.Organization,
-		Timeout = this.Timeout,
+		QueryTimeout = this.Timeout,
+		WriteTimeout = this.Timeout,
 		WriteOptions = new WriteOptions()
 		{
 			Precision = InfluxUtility.GetPrecision(this.Precision),

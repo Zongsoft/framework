@@ -17,6 +17,39 @@ namespace Zongsoft.Data.Tests;
 public class DataMutationResultTest
 {
 	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task BatchClonesRetainFieldAndBindingState(bool upsert)
+	{
+		await using var fixture = new Fixture(upsert, new[] { new Row { Label = "First" }, new Row { Label = "Second" } }, false);
+		var cancellation = TestContext.Current.CancellationToken;
+		var statements = upsert ?
+			new UpsertStatementBuilder().BuildAsync((DataUpsertContext)fixture.Context, cancellation) :
+			new InsertStatementBuilder().BuildAsync((DataInsertContext)fixture.Context, cancellation);
+		await using var iterator = statements.GetAsyncEnumerator(cancellation);
+		Assert.True(await iterator.MoveNextAsync());
+		var labels = new List<ParameterExpression>();
+
+		foreach(var parameter in iterator.Current.Parameters)
+		{
+			if(parameter.Field?.Name == nameof(Row.Label))
+				labels.Add(parameter);
+		}
+
+		Assert.Equal(2, labels.Count);
+		Assert.Same(labels[0].Schema, labels[1].Schema);
+		Assert.Same(labels[0].Field, labels[1].Field);
+		Assert.NotEqual(labels[0].Name, labels[1].Name);
+		Assert.All(labels, parameter =>
+		{
+			Assert.False(parameter.IsChanged);
+			Assert.Equal(DataType.String, parameter.Type);
+			Assert.True(parameter.Nullable);
+			Assert.Equal(100, parameter.Length);
+		});
+	}
+
+	[Theory]
 	[InlineData(false, false)]
 	[InlineData(false, true)]
 	[InlineData(true, false)]

@@ -37,6 +37,8 @@ public class ModelAttribute : Attribute
 	public string Name { get; }
 	/// <summary>获取或设置模型别名。</summary>
 	public string Alias { get; set; }
+	/// <summary>获取或设置按主键顺序排列的单值属性名称。</summary>
+	public string[] Key { get; set; }
 	/// <summary>获取或设置一个值，指示是否为不可变模型。</summary>
 	public bool Immutable { get; set; }
 	#endregion

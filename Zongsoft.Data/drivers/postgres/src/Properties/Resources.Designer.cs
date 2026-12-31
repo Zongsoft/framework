@@ -342,24 +342,6 @@ namespace Zongsoft.Data.PostgreSql.Properties {
         }
 
         /// <summary>
-        ///   查找类似 Multiplexing 的本地化字符串。
-        /// </summary>
-        internal static string PostgreSql_Settings_Multiplexing {
-            get {
-                return ResourceManager.GetString("PostgreSql.Settings.Multiplexing", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   查找类似 Enables multiplexing, which allows more efficient use of connections. 的本地化字符串。
-        /// </summary>
-        internal static string PostgreSql_Settings_Multiplexing_Description {
-            get {
-                return ResourceManager.GetString("PostgreSql.Settings.Multiplexing.Description", resourceCulture);
-            }
-        }
-
-        /// <summary>
         ///   查找类似 Passfile 的本地化字符串。
         /// </summary>
         internal static string PostgreSql_Settings_Passfile {

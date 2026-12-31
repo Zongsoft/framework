@@ -43,12 +43,14 @@ public class MySqlDriver : DataDriverBase
 	#region 私有构造
 	private MySqlDriver()
 	{
+		this.Features.Set<IProberFeature>(new MySqlProberFeature());
+		this.Features.Set<IMultitableFeature>(new MultitableFeature(true, true));
+		this.Features.Set<IReturningFeature>(new Features.MySqlReturningFeature());
+		this.Features.Set<Func<DbTransaction, string, ValueTask>>(RenewSavepointAsync);
+
 		// InnoDB 死锁和锁表空间耗尽会结束整笔事务。默认的锁等待超时只撤销当前语句。
 		this.Features.Set<Func<DbTransaction, DbException, bool>>(static (transaction, error) =>
 			transaction is MySqlTransaction && error is MySqlException { ErrorCode: MySqlErrorCode.LockDeadlock or MySqlErrorCode.LockTableFull });
-		this.Features.Set<Func<DbTransaction, string, ValueTask>>(RenewSavepointAsync);
-		this.Features.Set<IMultitableFeature>(new MultitableFeature(true, true));
-		this.Features.Set<IReturningFeature>(new Features.MySqlReturningFeature());
 	}
 	#endregion
 

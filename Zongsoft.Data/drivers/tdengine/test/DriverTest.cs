@@ -8,11 +8,14 @@ using System.Collections.Generic;
 
 using TDengine.Driver;
 
+using Zongsoft.Data.Common;
 using Zongsoft.Data.Metadata;
 using Zongsoft.Data.Common.Expressions;
 
 namespace Zongsoft.Data.TDengine.Tests;
 
+[CollectionDefinition(nameof(DriverTest), DisableParallelization = true)]
+[Collection(nameof(DriverTest))]
 [Trait("Category", "Unit")]
 public sealed class DriverTest() : Zongsoft.Data.Tests.ExpressionVisitorTestBase(new TDengineExpressionVisitor(), singleResult: true)
 {
@@ -95,6 +98,66 @@ public sealed class DriverTest() : Zongsoft.Data.Tests.ExpressionVisitorTestBase
 			Expression.Equal(store, tag),
 			Expression.Equal(query.Table.CreateField("Id"), parent));
 
+		await using var command = TDengineDriver.Instance.CreateCommand(null, query);
+
+		Assert.Equal("ParentId", parent.Name);
+		Assert.Equal("p1", tag.Name);
+
+		command.Parameters["ParentId"].Value = 42;
+		await VerifyQueryAsync(command);
+	}
+
+	[Theory]
+	[InlineData(true, true)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(false, false)]
+	public async Task ReadOnlyTextBindsInPlaceholderOrderAsync(bool strict, bool declared)
+	{
+		DataEnvironment.Drivers.Add(TDengineDriver.Instance);
+
+		try
+		{
+			var cancellation = TestContext.Current.CancellationToken;
+			var settings = Configuration.TDengineConnectionSettingsDriver.Instance.GetSettings("Probe", "Database=Probe");
+			var mapping = new Mapping();
+			await using var access = new DataAccess(settings.Name, new DataAccessOptions([settings], mapping: mapping));
+			var prober = Assert.Single(access.Explorer.Probers);
+			var script = "SELECT * FROM meters WHERE a=? AND b=? --?";
+
+			var procedure = await prober.ProbeAsync(DataCommandMutability.None, script,
+				declared ? [new("Store", DataType.Int32), new("Amount", DataType.Int32)] : null, cancellation);
+			var first = declared ? "Store" : "p1";
+			var second = declared ? "Amount" : "p2";
+
+			Assert.Equal(first, procedure.Parameters[0].Name);
+			Assert.Equal("?", procedure.Parameters[0].Alias);
+			Assert.Equal(second, procedure.Parameters[1].Name);
+			Assert.Equal("?", procedure.Parameters[1].Alias);
+
+			var command = mapping.Commands.Script(prober.Driver, script, procedure);
+			using var context = new DataExecuteContext(access, command.QualifiedName, true, typeof(int),
+				[new Parameter(second, 42), new Parameter(first, 88)], new DataExecuteOptions { Strict = strict });
+			await using var session = context.Session;
+			await using var iterator = new TDengineExecutionStatementBuilder().BuildAsync(context, cancellation).GetAsyncEnumerator(cancellation);
+
+			Assert.True(await iterator.MoveNextAsync());
+
+			await using var native = TDengineDriver.Instance.CreateCommand(context, iterator.Current);
+
+			Assert.Equal("p1", native.Parameters[0].ParameterName);
+			Assert.Equal("p2", native.Parameters[1].ParameterName);
+
+			await VerifyQueryAsync(native);
+		}
+		finally
+		{
+			DataEnvironment.Drivers.Remove(TDengineDriver.Instance);
+		}
+	}
+
+	private static async Task VerifyQueryAsync(DbCommand command)
+	{
 		var rows = SdkProxy.Create<IRowsAsync>(out var rowCalls);
 		rowCalls.Callbacks[nameof(IRowsAsync.ReadAsync)] = _ => Task.FromResult(false);
 		var statement = SdkProxy.Create<IStmtAsync>(out var statementCalls);
@@ -112,12 +175,9 @@ public sealed class DriverTest() : Zongsoft.Data.Tests.ExpressionVisitorTestBase
 		clientCalls.Callbacks[nameof(ITDengineClientAsync.StmtInitAsync)] = _ => Task.FromResult(statement);
 
 		await using var connection = CreateOpenConnection(client);
-		await using var command = TDengineDriver.Instance.CreateCommand(null, query);
-		Assert.Equal("ParentId", parent.Name);
-		Assert.Equal("p1", tag.Name);
 		command.Connection = connection;
-		command.Parameters["ParentId"].Value = 42;
 		await command.ExecuteScalarAsync(TestContext.Current.CancellationToken);
+
 		Assert.Equal(1, statementCalls.Count(nameof(IStmtAsync.BindRowAsync)));
 		Assert.Equal(0, statementCalls.Count(nameof(IStmtAsync.SetTagsAsync)));
 	}

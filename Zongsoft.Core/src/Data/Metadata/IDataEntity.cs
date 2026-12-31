@@ -56,4 +56,10 @@ public interface IDataEntity
 	/// <summary>获取数据实体的属性元数据集合。</summary>
 	DataEntityPropertyCollection Properties { get; }
 	#endregion
+
+	#region 公共方法
+	/// <summary>按指定的成员顺序重新定义实体主键。</summary>
+	/// <param name="keys">单值属性名，忽略大小写，重复成员仅保留首次出现的位置。不指定成员则清除主键。</param>
+	void SetKey(params ReadOnlySpan<string> keys);
+	#endregion
 }

@@ -7,6 +7,8 @@ using System.Collections.Generic;
 
 using Zongsoft.Data.Common;
 using Zongsoft.Data.Common.Expressions;
+using Zongsoft.Data.Exploring;
+using Zongsoft.Data.Features;
 using Zongsoft.Data.Metadata;
 
 namespace Zongsoft.Data.Tests;
@@ -61,6 +63,126 @@ public class DataSourceSelectorTest
 		}
 	}
 
+	[Theory]
+	[InlineData(true, true, "Default")]
+	[InlineData(false, true, "DuckDB")]
+	[InlineData(false, false, "DuckDB")]
+	public async Task ExplorerUsesExecutionDriverWithoutSelectingSource(bool defaultScript, bool support, string expected)
+	{
+		var primary = new DataSourceMocker("Test", "Default");
+		var sqlite = new DataSourceMocker("Test#1", "SQLite");
+		var duckdb = new DataSourceMocker("Test#2", "DuckDB");
+		var providers = new Sources(sqlite, duckdb, primary);
+
+		foreach(var source in providers.Items)
+		{
+			if(support || source != duckdb)
+				source.Features.Set<IProberFeature>(new Feature());
+		}
+
+		var mapping = new Mapping();
+		var command = mapping.Commands.Add("Sales.Daily");
+		command.Script("Missing", "SELECT 0");
+		command.Script("duckdb", "SELECT 1");
+		command.Script("SQLite", "SELECT 2");
+
+		if(defaultScript)
+			command.Script("Default", "SELECT 3");
+
+		await using var access = new DataAccess("Test", new DataAccessOptions(mapping: mapping));
+		access.Provider.Multiplexer = providers;
+		var cancellation = TestContext.Current.CancellationToken;
+
+		await foreach(var item in access.Explorer.GetProceduresAsync(cancellation))
+			Assert.Null(item.Result);
+
+		Assert.Equal(0, providers.Reads);
+
+		var operation = await access.Explorer.GetProcedureAsync(command.QualifiedName, cancellation);
+
+		Assert.Equal(1, providers.Reads);
+		Assert.Equal(0, providers.Selections);
+
+		if(support)
+			Assert.Equal(expected, Assert.Single(operation.Result).Name);
+		else
+			Assert.Null(operation.Result);
+
+		using var context = new DataExecuteContextMocker(access, command.QualifiedName);
+
+		Assert.Equal(expected, providers.GetSource(context).Driver.Name);
+	}
+
+	[Fact]
+	public async Task ProbersCaptureFeatureAndForwardCancellation()
+	{
+		var primary = new DataSourceMocker("Test", "Sample");
+		var secondary = new DataSourceMocker("Test#1", "sample");
+		var feature = new Feature();
+		primary.Features.Set<IProberFeature>(feature);
+		secondary.Features.Set<IProberFeature>(new Feature());
+		var mapping = new Mapping();
+		var command = mapping.Commands.Add("Sales.Daily", DataCommandType.Procedure);
+		await using var access = new DataAccess("Test", new DataAccessOptions(mapping: mapping));
+		access.Provider.Multiplexer = new Sources(secondary, primary);
+		var prober = Assert.Single(access.Explorer.Probers);
+		primary.Features.Set<IProberFeature>(null);
+		var cancellation = TestContext.Current.CancellationToken;
+		var procedure = await access.Explorer.GetProcedureAsync(command.QualifiedName, cancellation);
+		var script = await prober.ProbeAsync(DataCommandMutability.None, "SELECT 1", cancellation);
+
+		Assert.Equal("Sample", Assert.Single(procedure.Result).Name);
+		Assert.Equal(DataCommandMutability.None, script.Mutability);
+		Assert.Equal(cancellation, feature.Cancellation);
+		Assert.Equal(2, feature.Calls);
+
+		await prober.ProbeAsync(DataCommandMutability.None, "SELECT 1", cancellation: cancellation);
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+			await prober.ProbeAsync(DataCommandMutability.None, "SELECT 1", new CancellationToken(true)));
+
+		Assert.Equal(3, feature.Calls);
+	}
+
+	private sealed class Sources(params IDataSource[] sources) : IDataMultiplexer, IDataSourceProvider
+	{
+		public int Selections { get; private set; }
+		public int Reads { get; private set; }
+		public IDataSource[] Items { get; } = sources;
+		public IDataSourceProvider Provider => this;
+		public IDataSourceSelector Selector { get; } = new DataSourceSelector(sources);
+
+		public IEnumerable<IDataSource> GetSources(string name)
+		{
+			this.Reads++;
+			return this.Items;
+		}
+
+		public IDataSource GetSource(IDataAccessContextBase context)
+		{
+			this.Selections++;
+			return this.Selector.GetSource(context);
+		}
+	}
+
+	private sealed class Feature : ProberFeature
+	{
+		public int Calls { get; private set; }
+		public CancellationToken Cancellation { get; private set; }
+
+		public override ValueTask<Procedure> ProbeAsync(IDataSource source, DataCommandMutability? mutability, string script, IReadOnlyList<Procedure.Parameter> parameters, CancellationToken cancellation = default)
+		{
+			this.Calls++;
+			this.Cancellation = cancellation;
+			return ValueTask.FromResult(new Procedure(parameters) { Mutability = mutability });
+		}
+
+		public override ValueTask<IReadOnlyList<Field>> ProbeAsync(IDataSource source, IDataCommand command, CancellationToken cancellation = default)
+		{
+			this.Calls++;
+			return ValueTask.FromResult<IReadOnlyList<Field>>([new(source.Driver.Name, DataType.Int32)]);
+		}
+	}
+
 	private static DataCommand CreateCommand()
 	{
 		var command = new DataCommand("SelectorTests", $"Command{Guid.NewGuid():N}");
@@ -79,7 +201,7 @@ public class DataSourceSelectorTest
 		public string ConnectionString => string.Empty;
 		public DataAccessMode Mode { get; set; } = DataAccessMode.All;
 		public IDataDriver Driver { get; } = new DataDriverMocker(driver);
-		public FeatureCollection Features => null;
+		public FeatureCollection Features { get; } = new();
 		public IDictionary<string, object> Properties { get; } = new Dictionary<string, object>();
 
 		public ValueTask<DataTable> GetSchemaAsync(string name, bool refresh = false, CancellationToken cancellation = default) => ValueTask.FromResult<DataTable>(null);

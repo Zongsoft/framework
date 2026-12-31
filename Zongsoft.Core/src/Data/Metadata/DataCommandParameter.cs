@@ -51,6 +51,18 @@ public class DataCommandParameter : IDataCommandParameter
 	/// <summary>获取或设置命令参数的最大长度。</summary>
 	public int Length { get; set; }
 
+	/// <summary>获取参数精度。</summary>
+	public byte? Precision { get; set; }
+
+	/// <summary>获取参数的小数位数。</summary>
+	public byte? Scale { get; set; }
+
+	/// <summary>获取参数是否允许空值。</summary>
+	public bool? Nullable { get; set; }
+
+	/// <summary>获取是否提供了默认值。显式空默认值以 <see cref="DBNull.Value"/> 表示。</summary>
+	public bool HasDefaultValue => this.Value != null;
+
 	/// <summary>获取或设置命令参数的默认值。</summary>
 	public object Value { get; set; }
 
@@ -60,7 +72,7 @@ public class DataCommandParameter : IDataCommandParameter
 
 	#region 重写方法
 	public override string ToString() => string.IsNullOrEmpty(this.Alias) || string.Equals(this.Name, this.Alias) ?
-		$"[{this.Direction}] {this.Name}:{this.Type}({this.Length})":
+		$"[{this.Direction}] {this.Name}:{this.Type}({this.Length})" :
 		$"[{this.Direction}] {this.Name}|{this.Alias}:{this.Type}({this.Length})";
 	#endregion
 }

@@ -111,17 +111,20 @@ public class ExecuteTransactionTest(DatabaseFixture database)
 	}
 
 	[Fact]
-	public async Task MissingTableDoesNotAbortPriorWritesAsync()
+	public async Task MissingTableAbortsPriorWritesAsync()
 	{
 		await this.CheckBatchAsync(table => $"""
 			INSERT INTO {table} VALUES (1) RETURNING Id;
 			SELECT * FROM {table}_Missing;
-			""", 1, async (name, _, cancellation) =>
+			""", 0, async (name, _, cancellation) =>
 		{
 			await using var root = new Transaction();
+
 			await Assert.ThrowsAsync<DuckDBException>(() => database.Accessor.ExecuteScalarAsync(name, cancellation).AsTask());
-			await root.CommitAsync(cancellation);
-			Assert.Equal(Transactions.TransactionStatus.Committed, root.Context.Status);
+			var error = await Assert.ThrowsAsync<DuckDBException>(() => root.CommitAsync(cancellation));
+
+			Assert.Equal(DuckDBErrorType.Transaction, error.ErrorType);
+			Assert.Equal(Transactions.TransactionStatus.Aborted, root.Context.Status);
 		});
 	}
 

@@ -33,12 +33,20 @@ dotnet add package Zongsoft.Core
   > 查找单位与币种、换算数量、解析金额，并按单价计算总额。[数量、金额与单价](docs/quantities.zh-Hans.md)
 - **集合** _(`Zongsoft.Collections`)_
   > 层次节点、分类树、参数包、同步集合、队列、对象池，以及集合和字典扩展。
+  > [`NamedCollection<T>`](src/Collections/NamedCollection.cs) 和 [`ReadOnlyNamedCollection<T>`](src/Collections/ReadOnlyNamedCollection.cs) 支持按位置和名称访问元素，默认忽略名称大小写。只读集合在构造时固定成员和顺序，保留元素引用。
 - **组件模型** _(`Zongsoft.Components`)_
   > 命令基础设施、命令行解析、[命令选项变量与开关](docs/variables.zh-Hans.md#命令选项变量)、事件交换、特性管道、重试/回退/熔断/限流/超时特性、状态机、工作者、监视器、处理器、执行器、过滤器、转换器和标识符。
 - **配置** _(`Zongsoft.Configuration`)_
   > [普通设置（Settings）与连接设置（ConnectionSettings）](docs/settings.zh-Hans.md)、配置绑定和识别、[XML 配置提供程序与处理指令](docs/xml-configuration.zh-Hans.md)、[数据库配置](docs/settings.zh-Hans.md#数据库配置)、[Profile/INI 解析、指令扩展及变量视图](docs/profiles.zh-Hans.md)，以及与 `Microsoft.Extensions.Options` 的集成。
 - **数据抽象** _(`Zongsoft.Data`)_
   > 查询条件、条件集合、范围、分页、排序、操作数、模型描述、数据访问/数据服务契约、操作选项和事件、元数据模型、归档契约和事务基础类型。
+  > 通过 [`IDataExplorer`](src/Data/IDataExplorer.cs) 浏览映射对象并查找指定驱动的 [`IDataProber`](src/Data/IDataProber.cs)。引入 `Zongsoft.Data.Exploring` 后，可对模型描述或实体调用 `ToTablature()`，对命令调用 `ToProcedure()`。 `Procedure.Mutability` 表示操作的读写特性。`null` 表示未知，`DataCommandMutability.None` 表示只读。
+  >
+  > 在属性登记完成后，用 `entity.SetKey("Store", "Id")` 按顺序定义整个主键，`entity.SetKey()` 清除主键。实体和模型单值属性的 `IsPrimaryKey` 都是只读的。实体绑定到映射后，其属性不能转移给其他实体。
+  >
+  > 在模型上用 `[Model(Key = [nameof(Store), nameof(Id)])]` 按逻辑属性名声明主键。特性会将键成员设为不可空、可排序。手工设置 `model.Key` 时请使用 `model.Properties` 中的单值属性实例，这只改变主键及其顺序。赋值 `null` 或空数组可清除主键。`ToEntity()`、`ToTablature()` 和 JSON 中的主键名称数组均保持这一顺序。
+  >
+  > `ToTablature()` 按名称合并继承成员，忽略大小写，采用最近的声明。主键按声明顺序引用最终字段。转换模型的跳跃关联（如 `Store:Owner`）时，请提供目标属性类型或可解析的直接导航。无法确定目标时会抛出 `InvalidOperationException`。已知变化性且无需提供参数声明时，可以调用 `prober.ProbeAsync(mutability, script, cancellation)`。
 - **服务** _(`Zongsoft.Services`)_
   > 应用上下文和应用模块、服务注册/发现辅助类型、依赖元数据、模块化服务、服务访问器和分布式锁抽象。
 - **缓存** _(`Zongsoft.Caching`)_

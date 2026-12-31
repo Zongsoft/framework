@@ -15,6 +15,7 @@
  */
 
 using System;
+using System.Linq;
 using System.Collections.Generic;
 
 namespace Zongsoft.Data.Metadata;
@@ -33,6 +34,7 @@ public class DataEntityBase : IDataEntity, Mapping.IMember
 		if(string.IsNullOrEmpty(name))
 			throw new ArgumentNullException(nameof(name));
 
+		this.Key = [];
 		this.Namespace = @namespace;
 		this.Name = name;
 		this.Alias = null;
@@ -58,7 +60,11 @@ public class DataEntityBase : IDataEntity, Mapping.IMember
 
 	/// <summary>获取或设置数据实体的别名。</summary>
 	/// <remarks>注意：如果 <see cref="Namespace"/> 属性不为空(<c>null</c>)或空字符串，则该属性默认为：<c>{Namespace}_{Name}</c>。</remarks>
-	public string Alias { get => _alias; set => _alias = value ?? (string.IsNullOrEmpty(this.Namespace) ? value : $"{this.Namespace}_{this.Name}"); }
+	public string Alias
+	{
+		get => _alias;
+		set => _alias = value ?? (string.IsNullOrEmpty(this.Namespace) ? value : $"{this.Namespace}_{this.Name}");
+	}
 
 	/// <summary>获取或设置数据实体继承的父实体名。</summary>
 	public string BaseName { get; set; }
@@ -70,44 +76,45 @@ public class DataEntityBase : IDataEntity, Mapping.IMember
 	public bool Immutable { get; set; }
 
 	/// <summary>获取一个值，指示该实体是否定义了主键。</summary>
-	public bool HasKey => this.Key != null && this.Key.Length > 0;
+	public bool HasKey => this.Key.Length > 0;
 
 	/// <summary>获取数据实体的主键。</summary>
-	public IDataEntitySimplexProperty[] Key
-	{
-		get => field ??= this.GetKey();
-		internal set;
-	}
+	public IDataEntitySimplexProperty[] Key { get; private set; }
 
 	/// <summary>获取数据实体的属性元数据集合。</summary>
 	public DataEntityPropertyCollection Properties { get; }
 	#endregion
 
 	#region 主键方法
-	private IDataEntitySimplexProperty[] GetKey()
-	{
-		var keys = new List<IDataEntitySimplexProperty>(5);
+	/// <summary>按指定的成员顺序重新定义实体主键。</summary>
+	/// <param name="keys">按主键顺序排列的单值属性名集合。</param>
+	public void SetKey(IEnumerable<string> keys) => this.SetKey([.. keys]);
 
-		foreach(var property in this.Properties)
-		{
-			if(property.IsSimplex(out var simplex) && simplex.IsPrimaryKey)
-				keys.Add(simplex);
-		}
-
-		return [.. keys];
-	}
-
-	public void SetKey(params IEnumerable<string> keys) => this.SetKey([.. keys]);
+	/// <summary>按指定的成员顺序重新定义实体主键。</summary>
+	/// <param name="keys">单值属性名，忽略大小写，重复成员仅保留首次出现的位置。不指定成员则清除主键。</param>
 	public void SetKey(params ReadOnlySpan<string> keys)
 	{
 		if(keys.IsEmpty)
-			return;
-
-		foreach(var property in this.Properties)
 		{
-			if(property.IsSimplex(out var simplex))
-				simplex.IsPrimaryKey = keys.Contains(property.Name);
+			this.Key = [];
+			return;
 		}
+
+		var members = new List<IDataEntitySimplexProperty>(keys.Length);
+
+		foreach(var name in keys)
+		{
+			if(string.IsNullOrEmpty(name))
+				continue;
+
+			if(this.Properties.TryGetValue(name, out var property) &&
+			   ReferenceEquals(property.Entity, this) &&
+			   property.IsSimplex(out var simplex) &&
+			   !members.Contains(simplex, ReferenceEqualityComparer.Instance))
+				members.Add(simplex);
+		}
+
+		this.Key = [.. members];
 	}
 	#endregion
 

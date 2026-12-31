@@ -142,6 +142,9 @@
 	<data name="InsertStatement.EntityKeyRequired.Message" xml:space="preserve">
 		<value>实体“{0}”必须定义键，才能忽略新增冲突。</value>
 	</data>
+	<data name="Prober.ParameterDeclarationRequired.Message" xml:space="preserve">
+		<value>SQL Server 无法推断全部参数的类型，请显式提供参数声明。</value>
+	</data>
 	<data name="UpdateStatement.MultiTableUnsupported.Message" xml:space="preserve">
 		<value>生成的 UPDATE 语句无效，因为数据引擎不支持多表更新。</value>
 	</data>

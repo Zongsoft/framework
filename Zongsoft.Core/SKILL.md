@@ -45,6 +45,8 @@ DataServiceBase 构造时按类型继承层级选取最近一层声明的 DataSe
 
 SelectAsync 在调用时启动一次准备，枚举时等待同一准备结果；未枚举也观察准备故障并释放上下文。可兼容的已完成短路结果保持对象身份。方法令牌和枚举令牌共同约束枚举；取消一个等待者不取消共享准备。IDataAccessContext 的 Dispose 只清理本地状态，不接管数据会话。
 
+DataAggregateContextBase.GetValue<T> 对 BigInteger、Int128 和 UInt128 聚合值按目标数值类型检查溢出，避免先收窄到 Int64。
+
 DataAccessBase 在同一个异步作用域中执行命令的前置委托、事件、过滤器、提供程序与后置处理。ExecuteAsync<T> 首次推进时等待整个操作阶段结束并释放上下文，再在枚举方环境中打开和读取结果。前置委托写入的 AsyncLocal 可传到后置处理，不能泄漏到延迟结果的首行。Select 的准备阶段由 PrepareSelectAsync 单独承载。进入提供程序前短路或抛错时，ReleaseAsync 通过 GetFeature<IAsyncDisposable>() 等待操作级清理，不得借此处置共享服务。前置处理和清理均失败时按此顺序聚合。
 
 ExecuteAsync<T> 按调用方的取消令牌推进结果枚举器。前置回调短路或后置回调替换的结果也由此处释放。MoveNextAsync 或 Current 失败后仍等待 DisposeAsync，两个不同的故障按读取、释放顺序聚合，保留原始异常层级。
@@ -66,6 +68,20 @@ GetDataDictionariesAsync<T> 为插入、复写和更新上下文提供可等待�
 DataUpdateContextBase 保持单条更新契约；业务后置过滤器若额外接受批量输入，按实际 Data 形态选择字典工厂，不能以 IsMultiple 推断批量。字典本身应视为单条。
 
 DataDictionary.GetDictionariesAsync<T> 转换内存集合，GetDictionariesAsync<T, TSource> 转换异步数据源；公共工厂只负责字典转换与逐条等待 handle，服务授权、模式准备、OnModel 和验证保持在调用方。无回调入口接受末尾可选令牌；带回调入口的 handle 必填，允许显式 null。保留惰性枚举、空元素跳过和源枚举器的释放语义，不缓冲或重复消费输入。
+
+## 数据对象描述
+
+`src/Data/Exploring` 的 Tablature、Procedure 与 Field 独立保存逻辑描述。通过 ExplorerExtension 从 ModelDescriptor、IDataEntity 和 IDataCommand 转换，禁止持有模型或映射的反向引用。ToProcedure 复制命令的 Mutability。IDataProber 的简写重载传入未知变化性，完整重载按变化性、脚本、参数和取消令牌的顺序接收声明。Script(driver, script, procedure) 只取变化性与参数，缺少变化性时在登记前抛出 ArgumentException。Key 引用 Fields 成员，Result 为空引用表示未知，空集合表示确定没有表格结果。按名称访问的成员使用 ReadOnlyNamedCollection，名称不可变。浏览接口与探查接口位于 src/Data，驱动逻辑在 Zongsoft.Data。
+
+检查 ToTablature 时，按继承层次覆盖同名成员后再解析关联，主键引用最终字段。模型跳跃关联仅使用属性类型或可解析的直接导航，不能从 Mapping 反查。实体和模型的零长度、零精度表示未指定，精度非零时保留零标度。命令参数的可空精度、标度和 Nullable 按声明复制。ProbeAsync(mutability, script, cancellation) 的令牌必填。
+
+IDataEntity.SetKey 按声明顺序整体替换主键，名称忽略大小写并按首次出现去重。无参调用清除主键。DataEntityBase 直接保存主键成员数组，实体属性 IsPrimaryKey 按引用判断是否属于该数组。删除成员后重登同名属性须重新声明。属性所属实体绑定映射后，即使目标实体属于同一映射也禁止转移。Mapping.Merge 先记录两端的键名，再按原有成员在前、新成员在后的顺序绑定到最终属性。核对属性新增、删除、整体清空及映射合并后 Key 的实例与顺序，用数据服务的更新回填和条件转换验证位置绑定。
+
+ModelAttribute.Key 在模型属性装配完成后按逻辑名称绑定到实际单值属性，并设置 Nullable=false 和 Sortable=true。ModelDescriptor.Key 在构造函数中初始化。直接赋值只改变有序成员，IsPrimaryKey 按引用判断。调整主键时核对 Key、HasKey 与主键身份变化的双向通知。集合删除、替换及清空先验证并计算新键，Changing 全部返回后统一更新索引、归属和主键，再触发 Changed。前置通知失败保留旧状态，后置通知失败保留完整新状态。改名同步名称索引，原位替换同名单值属性保留主键位置，移除后重登须重新声明。KeyJsonConverter 只读写名称数组，IJsonOnDeserialized 在 Properties 填充后重绑，拒绝缺失、重复或导航成员。单值属性的 JSON 数值默认值优先读取 Int32、Int64，其余通过 Common.DecimalUtility.TryParseExact 判断能否精确表示为 Decimal，失败时读取 Double。验证长整数、高精度小数及极小浮点数往返。服务描述器优先取有效实体主键，只有模式时从成员所属实体解析，键不完整则清空，不能污染类型缓存。ToEntity 与 ToTablature 使用模型主键顺序。回归见 ModelDescriptorTest、ModelDescriptorServiceTest 和 ExploringTest。
+
+Procedure.Result 由 ReadOnlyNamedCollection 校验名称唯一性，null 表示结果未知。Procedure.Parameter 的 DefaultValue 初始化器用 Type.Missing 表示未声明默认值，显式 null 表示数据库空值。
+
+命令集合通过 IsAnonymous 区分 Script 登记的命令。参数声明与命令缓存一致性检查包含 Precision、Scale、Nullable、Alias 及默认值。命令参数 Value 为空引用时没有默认值，DBNull.Value 表示显式空默认值。Procedure.Parameter 的 DefaultValue 初始化器区分这两种情况。测试见 test/unit/Data/ExploringTest.cs。
 
 ## 数据验证与异步结果转换
 
@@ -169,6 +185,12 @@ ITerminal.Abort 同步触发 Aborting 并返回最终 Cancel，异常向调用�
 `Superviser<T>` 的缓存逐出通知异步执行；`Count == 0` 或 `Unsupervised` 事件已经触发，都不能证明回调已经结束。观察者在写入缓存前计数，在逐出回调的 `finally` 中清理并递减；只有 `Dispose(bool)` 完成且全部观察者回调结束后，才能以原子交换取得缓存并释放。释放完成路径与最后一个回调都要尝试收尾，以覆盖空监视器和回调先结束的情况。不要在 `DISPOSING` 阶段释放缓存，也不要按缓存条目数提前注销逐出处理器，否则可能遗漏取消监视通知。
 
 `MemoryCacheScanner` 只定时调用缓存的内部 `Scan()`：用私有缺失键触发底层缓存按 `ScanFrequency` 执行后台过期检查，不插入条目、不刷新业务条目的滑动有效期，也不调用 `Compact(0)` 创建压缩候选列表。底层过期扫描间隔在缓存构造时设置；`Scan()` 仅触发检查并忽略缓存已被并发释放时的 `ObjectDisposedException`，不负责同步 `Options` 的后续修改。定时器是扫描器的私有同步锁，仅串行化 `Start/Stop/Dispose`；回调通过 `Volatile.Read` 取得缓存后在锁外触发检查。`Dispose()` 清除引用并停止定时器，不等待已经开始的底层检查或逐出通知，不释放缓存；释放后 `Stop/Dispose` 幂等，`Start` 抛 `ObjectDisposedException`。监视器无需与扫描器交换完成回调。回归测试见 [SuperviserDisposalTest](test/unit/Components/SuperviserDisposalTest.cs) 和 [MemoryCacheScannerTest](test/unit/Caching/MemoryCacheScannerTest.cs)，覆盖空闲过期、滑动有效期、停止/重启、并发控制、阻塞和重入释放，以及原始逐出回调竞态。
+
+## 命名集合
+
+`src/Collections/NamedCollection.cs` 和 `src/Collections/ReadOnlyNamedCollection.cs` 共用 `OrderedDictionary<string, T>` 的构造逻辑。名称由 `nameSelector` 在收录或替换时提取，必须非空、非空白且唯一，默认比较器为 `StringComparer.OrdinalIgnoreCase`。元素留在集合期间应保持名称稳定。只读集合独立保存成员和顺序，保留元素引用。
+
+公开的 `Contains`、`IndexOf` 和 `Remove` 按名称操作。可写集合通过显式接口实现按元素比较的同名操作，尤其要区分 `T` 为 `string` 的情况。相关测试位于 `test/unit/Collections/NamedCollectionTest.cs`。
 
 ## 字典变量视图
 

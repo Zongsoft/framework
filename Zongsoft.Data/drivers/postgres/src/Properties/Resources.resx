@@ -234,12 +234,6 @@ This is useful in clustered configurations to force load balancing between a run
   <data name="PostgreSql.Settings.Passfile.Description" xml:space="preserve">
     <value>Path to a PostgreSQL password file (PGPASSFILE), from which the password would be taken.</value>
   </data>
-  <data name="PostgreSql.Settings.Multiplexing" xml:space="preserve">
-    <value>Multiplexing</value>
-  </data>
-  <data name="PostgreSql.Settings.Multiplexing.Description" xml:space="preserve">
-    <value>Enables multiplexing, which allows more efficient use of connections.</value>
-  </data>
 	<data name="ExpressionVisitor.StatementUnsupported.Message" xml:space="preserve">
 		<value>Not supported &apos;{0}&apos; statement.</value>
 	</data>

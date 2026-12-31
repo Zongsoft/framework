@@ -15,6 +15,12 @@
 [**Z**ongsoft.**D**ata.**M**s**S**ql](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/mssql) is a low-level data engine driver in the [_**Z**ongsoft_](https://github.com/Zongsoft/framework) open-source framework. It provides access to [_**M**icrosoft **SQL** **S**erver_](https://www.microsoft.com/sql-server) and is transparent to upper-layer applications; deploy this plugin library to the application plugin directory to enable it.
 
 
+## Script probing
+
+`accessor.Explorer.Probers["MsSql"].ProbeAsync(script, cancellation)`
+
+SQL Server describes the parameters and first result set. Supply declarations to `ProbeAsync` if repeated use or ambiguous types prevent parameter inference. The driver looks up stored procedures by their mapped aliases. Once parameters are known, dynamic SQL, temporary tables or recursion can still leave `Result` null. Syntax and permission errors raise exceptions.
+
 ## When to Use This Driver
 
 Choose this package when a Zongsoft data model is stored in Microsoft SQL Server. The public application contract remains `IDataAccess`/`IDataService<T>`; this package translates expressions and mutations into the database dialect and creates connections through Microsoft.Data.SqlClient.
@@ -30,6 +36,8 @@ dotnet add package Zongsoft.Data.MsSql
 Deploy `Zongsoft.Data.MsSql.plugin` with the assembly. The manifest registers the connection-settings driver during environment initialization and the data driver under the workbench. A NuGet reference without the plugin manifest does not activate the driver in a plugin host.
 
 ## Connection Configuration
+
+The development driver uses Microsoft.Data.SqlClient 8.0.0. By default, waiting for a pooled connection and logging in share one connection timeout. Under load, time spent waiting for the pool reduces the time available for login.
 
 ```xml
 <options>

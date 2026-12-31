@@ -86,6 +86,9 @@ public abstract partial class DataAccessBase : IDataAccess, IAsyncDisposable
 	/// <summary>获取此访问器使用的映射。</summary>
 	public Mapping Mapping { get; }
 
+	/// <summary>获取当前映射的数据对象描述和脚本探查器。</summary>
+	public abstract IDataExplorer Explorer { get; }
+
 	/// <summary>获取数据模式解析器。</summary>
 	public ISchemaParser Schema => _schema ?? LazyInitializer.EnsureInitialized(ref _schema, this.CreateSchema);
 

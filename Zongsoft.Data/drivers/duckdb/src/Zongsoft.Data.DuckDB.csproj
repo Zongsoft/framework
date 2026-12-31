@@ -14,7 +14,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="DuckDB.NET.Data.Full" VersionOverride="1.5.5" />
+		<PackageReference Include="DuckDB.NET.Data.Full" VersionOverride="2.0.1" />
 	</ItemGroup>
 
 	<ItemGroup>
