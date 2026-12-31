@@ -202,9 +202,23 @@ ITerminal.Abort 同步触发 Aborting 并返回最终 Cancel，异常向调用�
 
 [采集器](samples/superviser/MySupervisable.cs) 的 `Open()` 支持先运行后注册。终端的 `open` 和 `resume` 统一调用 `Resume()`，在采样锁内检查当前订阅再启动定时器，防止批量操作拿到旧快照后提前恢复采样。心跳只报告活动，不更新采样时间。按[范例说明](samples/superviser/README.zh-Hans.md)检查暂停时的心跳、失活重连和等待期间取消。[单元测试](test/unit/Components/SuperviserTest.cs) 使用独立的测试对象覆盖注册、并发报告、过期、事件及释放。
 
+## 内存缓存
+
+[MemoryCache](src/Caching/MemoryCache.cs) 复用微软缓存的存储、过期检查和逐出回调。`CreateEntry` 在私有锁内提交条目，与显式删除、清空、事件订阅和释放状态切换互斥。工厂、异步等待和公开事件处理器在锁外执行。`SetEntry` 在提交前检查包含待写入项的数量，允许 `Limited` 处理器清空缓存。工厂或通知期间缓存已释放时跳过提交。
+
+`Remove(key, out value)` 在锁外读取值，在锁内复核引用后按键删除。相同引用或两个空值视为相同，后台过期和压缩独立执行。键的比较和令牌操作可能在锁内运行，必须快速完成，不得重入修改缓存。
+
+每个带依赖的条目使用独立的 `Dependency` 转发 `IChangeToken`。微软缓存直接挂接主动令牌，被动令牌仅检查 `HasChanged`。底层注销和逐出回调共用幂等释放逻辑。凭证字段以依赖实例自身表示已释放，逐出先于注册返回时，由注册方注销迟到的凭证。注销异常通过 `Trace` 报告，不妨碍其他条目清理。
+
+`Dispose()` 在锁内摘除底层缓存并清空事件，锁外先调用 `Clear()` 触发注销，再释放底层缓存。已取得委托快照的通知可以继续执行。共享实例忽略释放。回归测试见 [MemoryCacheTest](test/unit/Caching/MemoryCacheTest.cs)。
+
 ## 缓存扫描器
 
-`MemoryCacheScanner` 只定时调用缓存的内部 `Scan()`：用私有缺失键触发底层缓存按 `ScanFrequency` 执行后台过期检查，不插入条目、不刷新业务条目的滑动有效期，也不调用 `Compact(0)` 创建压缩候选列表。底层过期扫描间隔在缓存构造时设置；`Scan()` 仅触发检查并忽略缓存已被并发释放时的 `ObjectDisposedException`，不负责同步 `Options` 的后续修改。扫描器在私有锁内处理 `Start/Stop/Dispose`。回调在锁内核对定时器并取得缓存，在锁外触发检查。`Dispose()` 清除引用并停止定时器，不等待已经开始的底层检查或逐出通知，不释放缓存；释放后 `Stop/Dispose` 幂等，`Start` 抛 `ObjectDisposedException`。回归测试见 [MemoryCacheScannerTest](test/unit/Caching/MemoryCacheScannerTest.cs)，覆盖空闲过期、滑动有效期、停止/重启、并发控制、阻塞和重入释放，以及原始逐出回调竞态。
+`MemoryCacheScanner` 只定时调用缓存的内部 `Scan()`：用私有缺失键触发底层缓存按 `ScanFrequency` 执行后台过期检查，不插入条目、不刷新业务条目的滑动有效期，也不调用 `Compact(0)` 创建压缩候选列表。底层过期扫描间隔在缓存构造时设置；`Scan()` 仅触发检查并忽略缓存已被并发释放时的 `ObjectDisposedException`，不负责同步 `Options` 的后续修改。
+
+`MemoryCacheScanner` 构造及重启都通过 `CreateTimer` 创建定时器。创建时抑制执行上下文流动，保留调用方已有的抑制状态，不让定时器持有请求上下文。构造时校验周期但不启动；设置周期失败时释放新定时器并保留原始异常。
+
+`Start/Stop/Dispose` 与定时器回调共用扫描器的私有锁。运行期间重复 `Start()` 复用当前定时器并立即重新排期，`Stop()` 释放本轮定时器，重启时创建新定时器。回调在锁内按定时器实例核对所属轮次并取得缓存，随后在锁外触发检查。停止后，尚未取得缓存的旧回调失效，已经取得缓存的回调仍可继续。`Dispose()` 清除引用并停止定时器，不等待已经开始的底层检查或逐出通知，不释放缓存；释放后 `Stop/Dispose` 幂等，`Start` 抛 `ObjectDisposedException`。回归测试见 [MemoryCacheScannerTest](test/unit/Caching/MemoryCacheScannerTest.cs)，覆盖空闲过期、滑动有效期、上下文隔离、定时器复用和释放、迟到回调、并发控制、阻塞和重入释放，以及原始逐出回调竞态。测试需区分定时器访问扫描键与底层异步过期检查，分别验证阻塞期间的终结行为。
 
 ## 命名集合
 

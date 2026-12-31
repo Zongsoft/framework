@@ -17,6 +17,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Collections.Generic;
 
 using Microsoft.Extensions.Primitives;
 using Microsoft.Extensions.Caching.Memory;
@@ -30,13 +31,26 @@ public class MemoryCache : IDisposable
 	#endregion
 
 	#region 事件声明
-	public event EventHandler<CacheLimitedEventArgs> Limited;
-	public event EventHandler<CacheEvictedEventArgs> Evicted;
+	private EventHandler<CacheLimitedEventArgs> _limited;
+	private EventHandler<CacheEvictedEventArgs> _evicted;
+
+	public event EventHandler<CacheLimitedEventArgs> Limited
+	{
+		add => this.AddHandler(ref _limited, value);
+		remove => this.RemoveHandler(ref _limited, value);
+	}
+
+	public event EventHandler<CacheEvictedEventArgs> Evicted
+	{
+		add => this.AddHandler(ref _evicted, value);
+		remove => this.RemoveHandler(ref _evicted, value);
+	}
 	#endregion
 
 	#region 成员字段
 	private static readonly object _ScanKey_ = new();
 
+	private readonly Lock _sync;
 	private readonly MemoryCacheOptions _options;
 	private Microsoft.Extensions.Caching.Memory.MemoryCache _cache;
 	#endregion
@@ -46,6 +60,7 @@ public class MemoryCache : IDisposable
 	public MemoryCache(TimeSpan frequency, int limit = 0) : this(new(frequency, limit)) { }
 	public MemoryCache(MemoryCacheOptions options)
 	{
+		_sync = new();
 		_options = options ?? new MemoryCacheOptions();
 		_cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()
 		{
@@ -55,16 +70,20 @@ public class MemoryCache : IDisposable
 	#endregion
 
 	#region 公共属性
-	public int Count => _cache?.Count ?? 0;
+	public int Count => Volatile.Read(ref _cache)?.Count ?? 0;
 	public MemoryCacheOptions Options => _options;
 
 	#if NET9_0_OR_GREATER
-	public System.Collections.Generic.IEnumerable<object> Keys => _cache?.Keys ?? [];
+	public IEnumerable<object> Keys => Volatile.Read(ref _cache)?.Keys ?? [];
 	#endif
 	#endregion
 
+	#region 私有属性
+	private Microsoft.Extensions.Caching.Memory.MemoryCache Cache => Volatile.Read(ref _cache) ?? throw new ObjectDisposedException(this.GetType().FullName);
+	#endregion
+
 	#region 存在方法
-	public bool Contains(object key) => key is not null && _cache.TryGetValue(key, out _);
+	public bool Contains(object key) => key is not null && this.Cache.TryGetValue(key, out _);
 	#endregion
 
 	#region 扫描方法
@@ -72,7 +91,7 @@ public class MemoryCache : IDisposable
 	{
 		try
 		{
-			//查询私有的缺失键以触发后台过期检查，不访问业务条目或延长其滑动有效期。
+			//查询私有的缺失键以触发后台过期检查，不访问业务条目或延长其滑动有效期
 			Volatile.Read(ref _cache)?.TryGetValue(_ScanKey_, out _);
 		}
 		catch(ObjectDisposedException) when(Volatile.Read(ref _cache) == null)
@@ -86,42 +105,52 @@ public class MemoryCache : IDisposable
 	/// <summary>清理缓存。</summary>
 	/// <param name="percentage">指定的清理百分比，介于<c>0</c>至<c>1</c>之间的浮点数。</param>
 	/// <remarks>因为缓存不会实时清理内存，因此会存在某些过期或依赖项失效的缓存项仍然贮存在缓存中，可调用该方法触发清理动作。</remarks>
-	public void Compact(double percentage = 0) => _cache.Compact(percentage);
+	public void Compact(double percentage = 0) => this.Cache.Compact(percentage);
 	#endregion
 
 	#region 删除方法
-	#if NET7_0_OR_GREATER
-	public void Clear() => _cache.Clear();
-	#else
-	public void Clear() => _cache.Compact(1.0);
-	#endif
+	public void Clear()
+	{
+		lock(_sync)
+			this.Cache.Clear();
+	}
 
-	public void Remove(object key) => _cache.Remove(key);
+	public void Remove(object key)
+	{
+		lock(_sync)
+			this.Cache.Remove(key);
+	}
+
+	/// <summary>移除指定键的缓存项并返回其值。</summary>
+	/// <param name="key">指定的缓存键。</param>
+	/// <param name="value">返回移除的缓存值，未移除时为 <c>null</c>。</param>
+	/// <returns>移除成功返回 <c>true</c>，否则返回 <c>false</c>。</returns>
+	/// <remarks>删除前按引用复核缓存值，同一引用或两个空值视为相同。该操作与后台过期、压缩之间不保证原子性。</remarks>
 	public bool Remove(object key, out object value)
 	{
-		if(key is not null && _cache.TryGetValue(key, out value))
-		{
-			lock(_cache)
-			{
-				if(_cache.TryGetValue(key, out value))
-				{
-					_cache.Remove(key);
-					return true;
-				}
-			}
-		}
-
 		value = null;
-		return false;
+		if(key == null || !this.Cache.TryGetValue(key, out var previous))
+			return false;
+
+		lock(_sync)
+		{
+			var cache = this.Cache;
+			if(!cache.TryGetValue(key, out var current) || !ReferenceEquals(previous, current))
+				return false;
+
+			cache.Remove(key);
+			value = current;
+			return true;
+		}
 	}
 	#endregion
 
 	#region 获取方法
-	public object GetValue(object key) => _cache.Get(key);
-	public TValue GetValue<TValue>(object key) => _cache.Get<TValue>(key);
+	public object GetValue(object key) => this.Cache.Get(key);
+	public TValue GetValue<TValue>(object key) => this.Cache.Get<TValue>(key);
 
-	public bool TryGetValue(object key, out object value) => _cache.TryGetValue(key, out value);
-	public bool TryGetValue<TValue>(object key, out TValue value) => _cache.TryGetValue(key, out value);
+	public bool TryGetValue(object key, out object value) => this.Cache.TryGetValue(key, out value);
+	public bool TryGetValue<TValue>(object key, out TValue value) => this.Cache.TryGetValue(key, out value);
 	#endregion
 
 	#region 获取设置
@@ -131,15 +160,8 @@ public class MemoryCache : IDisposable
 	/// <param name="factory">当指定键的缓存项不存在时，构建缓存值的方法。</param>
 	/// <returns>返回指定键的缓存值。</returns>
 	/// <remarks>提示：当指定键对应的缓存项不存在，由于本方法<paramref name="factory"/>参数返回的结果并未包含过期时间，因此如果需要指定对应的过期时间或废除依赖，请调用同名方法的其他重载。</remarks>
-	public TValue GetOrCreate<TValue>(object key, Func<TValue> factory)
-	{
-		var result = _cache.GetOrCreate(key, entry => factory == null ? default : factory.Invoke());
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+	public TValue GetOrCreate<TValue>(object key, Func<TValue> factory) =>
+		this.GetOrCreate<TValue>(key, _ => (factory == null ? default : factory(), CachePriority.Normal, null, default, null));
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -158,28 +180,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值。</returns>
-	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, Expiration Expiration)> factory)
+	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, Expiration Expiration)> factory) => this.GetOrCreate<TValue>(key, k =>
 	{
-		var result = _cache.GetOrCreate(key, entry =>
-		{
-			(var value, var expiration) = factory(entry.Key);
-
-			if(expiration.IsSliding(out var sliding))
-				entry.SlidingExpiration = sliding;
-			if(expiration.IsAbsolute(out var absolute))
-				entry.AbsoluteExpiration = absolute;
-
-			if(expiration.HasValue)
-				entry.RegisterPostEvictionCallback(this.OnEvicted);
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var expiration) = factory(k);
+		return (value, CachePriority.Normal, null, expiration, null);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -202,29 +207,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值。</returns>
-	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, CachePriority Priority, Expiration Expiration)> factory)
+	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, CachePriority Priority, Expiration Expiration)> factory) => this.GetOrCreate<TValue>(key, k =>
 	{
-		var result = _cache.GetOrCreate(key, entry =>
-		{
-			(var value, var priority, var expiration) = factory(entry.Key);
-			entry.Priority = GetPriority(priority);
-
-			if(expiration.IsSliding(out var sliding))
-				entry.SlidingExpiration = sliding;
-			if(expiration.IsAbsolute(out var absolute))
-				entry.AbsoluteExpiration = absolute;
-
-			if(expiration.HasValue)
-				entry.RegisterPostEvictionCallback(this.OnEvicted);
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var priority, var expiration) = factory(k);
+		return (value, priority, null, expiration, null);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -247,28 +234,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值。</returns>
-	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, Expiration Expiration, object State)> factory)
+	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, Expiration Expiration, object State)> factory) => this.GetOrCreate<TValue>(key, k =>
 	{
-		var result = _cache.GetOrCreate(key, entry =>
-		{
-			(var value, var expiration, var state) = factory(entry.Key);
-
-			if(expiration.IsSliding(out var sliding))
-				entry.SlidingExpiration = sliding;
-			if(expiration.IsAbsolute(out var absolute))
-				entry.AbsoluteExpiration = absolute;
-
-			if(expiration.HasValue)
-				entry.RegisterPostEvictionCallback(this.OnEvicted, state);
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var expiration, var state) = factory(k);
+		return (value, CachePriority.Normal, null, expiration, state);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -295,29 +265,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值。</returns>
-	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, CachePriority Priority, Expiration Expiration, object State)> factory)
+	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, CachePriority Priority, Expiration Expiration, object State)> factory) => this.GetOrCreate<TValue>(key, k =>
 	{
-		var result = _cache.GetOrCreate(key, entry =>
-		{
-			(var value, var priority, var expiration, var state) = factory(entry.Key);
-			entry.Priority = GetPriority(priority);
-
-			if(expiration.IsSliding(out var sliding))
-				entry.SlidingExpiration = sliding;
-			if(expiration.IsAbsolute(out var absolute))
-				entry.AbsoluteExpiration = absolute;
-
-			if(expiration.HasValue)
-				entry.RegisterPostEvictionCallback(this.OnEvicted, state);
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var priority, var expiration, var state) = factory(k);
+		return (value, priority, null, expiration, state);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -336,26 +288,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值。</returns>
-	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, IChangeToken Dependency)> factory)
+	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, IChangeToken Dependency)> factory) => this.GetOrCreate<TValue>(key, k =>
 	{
-		var result = _cache.GetOrCreate(key, entry =>
-		{
-			(var value, var dependency) = factory(entry.Key);
-
-			if(dependency != null)
-			{
-				entry.AddExpirationToken(dependency);
-				entry.RegisterPostEvictionCallback(this.OnEvicted);
-			}
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var dependency) = factory(k);
+		return (value, CachePriority.Normal, dependency, default, null);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -378,27 +315,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值。</returns>
-	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, CachePriority Priority, IChangeToken Dependency)> factory)
+	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, CachePriority Priority, IChangeToken Dependency)> factory) => this.GetOrCreate<TValue>(key, k =>
 	{
-		var result = _cache.GetOrCreate(key, entry =>
-		{
-			(var value, var priority, var dependency) = factory(entry.Key);
-			entry.Priority = GetPriority(priority);
-
-			if(dependency != null)
-			{
-				entry.AddExpirationToken(dependency);
-				entry.RegisterPostEvictionCallback(this.OnEvicted);
-			}
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var priority, var dependency) = factory(k);
+		return (value, priority, dependency, default, null);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -421,26 +342,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值。</returns>
-	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, IChangeToken Dependency, object State)> factory)
+	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, IChangeToken Dependency, object State)> factory) => this.GetOrCreate<TValue>(key, k =>
 	{
-		var result = _cache.GetOrCreate(key, entry =>
-		{
-			(var value, var dependency, var state) = factory(entry.Key);
-
-			if(dependency != null)
-			{
-				entry.AddExpirationToken(dependency);
-				entry.RegisterPostEvictionCallback(this.OnEvicted, state);
-			}
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var dependency, var state) = factory(k);
+		return (value, CachePriority.Normal, dependency, default, state);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -467,27 +373,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值。</returns>
-	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, CachePriority Priority, IChangeToken Dependency, object State)> factory)
+	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, CachePriority Priority, IChangeToken Dependency, object State)> factory) => this.GetOrCreate<TValue>(key, k =>
 	{
-		var result = _cache.GetOrCreate(key, entry =>
-		{
-			(var value, var priority, var dependency, var state) = factory(entry.Key);
-			entry.Priority = GetPriority(priority);
-
-			if(dependency != null)
-			{
-				entry.AddExpirationToken(dependency);
-				entry.RegisterPostEvictionCallback(this.OnEvicted, state);
-			}
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var priority, var dependency, var state) = factory(k);
+		return (value, priority, dependency, default, state);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -510,30 +400,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值。</returns>
-	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, IChangeToken Dependency, Expiration Expiration)> factory)
+	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, IChangeToken Dependency, Expiration Expiration)> factory) => this.GetOrCreate<TValue>(key, k =>
 	{
-		var result = _cache.GetOrCreate(key, entry =>
-		{
-			(var value, var dependency, var expiration) = factory(entry.Key);
-
-			if(dependency != null)
-				entry.AddExpirationToken(dependency);
-			if(expiration.IsSliding(out var sliding))
-				entry.SlidingExpiration = sliding;
-			if(expiration.IsAbsolute(out var absolute))
-				entry.AbsoluteExpiration = absolute;
-
-			if(dependency != null || expiration.HasValue)
-				entry.RegisterPostEvictionCallback(this.OnEvicted);
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var dependency, var expiration) = factory(k);
+		return (value, CachePriority.Normal, dependency, expiration, null);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -560,31 +431,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值。</returns>
-	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, CachePriority Priority, IChangeToken Dependency, Expiration Expiration)> factory)
+	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, CachePriority Priority, IChangeToken Dependency, Expiration Expiration)> factory) => this.GetOrCreate<TValue>(key, k =>
 	{
-		var result = _cache.GetOrCreate(key, entry =>
-		{
-			(var value, var priority, var dependency, var expiration) = factory(entry.Key);
-			entry.Priority = GetPriority(priority);
-
-			if(dependency != null)
-				entry.AddExpirationToken(dependency);
-			if(expiration.IsSliding(out var sliding))
-				entry.SlidingExpiration = sliding;
-			if(expiration.IsAbsolute(out var absolute))
-				entry.AbsoluteExpiration = absolute;
-
-			if(dependency != null || expiration.HasValue)
-				entry.RegisterPostEvictionCallback(this.OnEvicted);
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var priority, var dependency, var expiration) = factory(k);
+		return (value, priority, dependency, expiration, null);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -611,30 +462,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值。</returns>
-	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, IChangeToken Dependency, Expiration Expiration, object State)> factory)
+	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, IChangeToken Dependency, Expiration Expiration, object State)> factory) => this.GetOrCreate<TValue>(key, k =>
 	{
-		var result = _cache.GetOrCreate(key, entry =>
-		{
-			(var value, var dependency, var expiration, var state) = factory(entry.Key);
-
-			if(dependency != null)
-				entry.AddExpirationToken(dependency);
-			if(expiration.IsSliding(out var sliding))
-				entry.SlidingExpiration = sliding;
-			if(expiration.IsAbsolute(out var absolute))
-				entry.AbsoluteExpiration = absolute;
-
-			if(dependency != null || expiration.HasValue)
-				entry.RegisterPostEvictionCallback(this.OnEvicted, state);
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var dependency, var expiration, var state) = factory(k);
+		return (value, CachePriority.Normal, dependency, expiration, state);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -667,28 +499,15 @@ public class MemoryCache : IDisposable
 	/// <returns>返回指定键的缓存值。</returns>
 	public TValue GetOrCreate<TValue>(object key, Func<object, (TValue Value, CachePriority Priority, IChangeToken Dependency, Expiration Expiration, object State)> factory)
 	{
-		var result = _cache.GetOrCreate(key, entry =>
+		if(!this.Cache.TryGetValue(key, out var result))
 		{
-			(var value, var priority, var dependency, var expiration, var state) = factory(entry.Key);
-			entry.Priority = GetPriority(priority);
+			(var value, var priority, var dependency, var expiration, var state) = factory(key);
+			result = value;
+			this.CreateEntry(key, result, priority, dependency, expiration, state);
+		}
 
-			if(dependency != null)
-				entry.AddExpirationToken(dependency);
-			if(expiration.IsSliding(out var sliding))
-				entry.SlidingExpiration = sliding;
-			if(expiration.IsAbsolute(out var absolute))
-				entry.AbsoluteExpiration = absolute;
-
-			if(dependency != null || expiration.HasValue)
-				entry.RegisterPostEvictionCallback(this.OnEvicted, state);
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
+		this.CheckLimit();
+		return (TValue)result;
 	}
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法将其返回的结果作为缓存项值进行缓存。</summary>
@@ -697,15 +516,7 @@ public class MemoryCache : IDisposable
 	/// <param name="factory">当指定键的缓存项不存在时，构建缓存值的异步方法。</param>
 	/// <returns>返回指定键的缓存值的异步任务。</returns>
 	/// <remarks>提示：当指定键对应的缓存项不存在，由于本方法<paramref name="factory"/>参数返回的结果并未包含过期时间，因此如果需要指定对应的过期时间或废除依赖，请调用同名方法的其他重载。</remarks>
-	public async ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<Task<TValue>> factory)
-	{
-		var result = await _cache.GetOrCreateAsync(key, entry => factory == null ? default : factory.Invoke());
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+	public ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<Task<TValue>> factory) => this.GetOrCreateAsync<TValue>(key, _ => (factory == null ? default : factory(), CachePriority.Normal, null, default, null));
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -724,28 +535,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值的异步任务。</returns>
-	public async ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, Expiration Expiration)> factory)
+	public ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, Expiration Expiration)> factory) => this.GetOrCreateAsync<TValue>(key, k =>
 	{
-		var result = await _cache.GetOrCreateAsync(key, entry =>
-		{
-			(var value, var expiration) = factory(entry.Key);
-
-			if(expiration.IsSliding(out var sliding))
-				entry.SlidingExpiration = sliding;
-			if(expiration.IsAbsolute(out var absolute))
-				entry.AbsoluteExpiration = absolute;
-
-			if(expiration.HasValue)
-				entry.RegisterPostEvictionCallback(this.OnEvicted);
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var expiration) = factory(k);
+		return (value, CachePriority.Normal, null, expiration, null);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -768,29 +562,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值的异步任务。</returns>
-	public async ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, CachePriority Priority, Expiration Expiration)> factory)
+	public ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, CachePriority Priority, Expiration Expiration)> factory) => this.GetOrCreateAsync<TValue>(key, k =>
 	{
-		var result = await _cache.GetOrCreateAsync(key, entry =>
-		{
-			(var value, var priority, var expiration) = factory(entry.Key);
-			entry.Priority = GetPriority(priority);
-
-			if(expiration.IsSliding(out var sliding))
-				entry.SlidingExpiration = sliding;
-			if(expiration.IsAbsolute(out var absolute))
-				entry.AbsoluteExpiration = absolute;
-
-			if(expiration.HasValue)
-				entry.RegisterPostEvictionCallback(this.OnEvicted);
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var priority, var expiration) = factory(k);
+		return (value, priority, null, expiration, null);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -813,28 +589,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值的异步任务。</returns>
-	public async ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, Expiration Expiration, object State)> factory)
+	public ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, Expiration Expiration, object State)> factory) => this.GetOrCreateAsync<TValue>(key, k =>
 	{
-		var result = await _cache.GetOrCreateAsync(key, entry =>
-		{
-			(var value, var expiration, var state) = factory(entry.Key);
-
-			if(expiration.IsSliding(out var sliding))
-				entry.SlidingExpiration = sliding;
-			if(expiration.IsAbsolute(out var absolute))
-				entry.AbsoluteExpiration = absolute;
-
-			if(expiration.HasValue)
-				entry.RegisterPostEvictionCallback(this.OnEvicted, state);
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var expiration, var state) = factory(k);
+		return (value, CachePriority.Normal, null, expiration, state);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -861,29 +620,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值的异步任务。</returns>
-	public async ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, CachePriority Priority, Expiration Expiration, object State)> factory)
+	public ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, CachePriority Priority, Expiration Expiration, object State)> factory) => this.GetOrCreateAsync<TValue>(key, k =>
 	{
-		var result = await _cache.GetOrCreateAsync(key, entry =>
-		{
-			(var value, var priority, var expiration, var state) = factory(entry.Key);
-			entry.Priority = GetPriority(priority);
-
-			if(expiration.IsSliding(out var sliding))
-				entry.SlidingExpiration = sliding;
-			if(expiration.IsAbsolute(out var absolute))
-				entry.AbsoluteExpiration = absolute;
-
-			if(expiration.HasValue)
-				entry.RegisterPostEvictionCallback(this.OnEvicted, state);
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var priority, var expiration, var state) = factory(k);
+		return (value, priority, null, expiration, state);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -902,26 +643,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值的异步任务。</returns>
-	public async ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, IChangeToken Dependency)> factory)
+	public ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, IChangeToken Dependency)> factory) => this.GetOrCreateAsync<TValue>(key, k =>
 	{
-		var result = await _cache.GetOrCreateAsync(key, entry =>
-		{
-			(var value, var dependency) = factory(entry.Key);
-
-			if(dependency != null)
-			{
-				entry.AddExpirationToken(dependency);
-				entry.RegisterPostEvictionCallback(this.OnEvicted);
-			}
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var dependency) = factory(k);
+		return (value, CachePriority.Normal, dependency, default, null);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -944,27 +670,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值的异步任务。</returns>
-	public async ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, CachePriority Priority, IChangeToken Dependency)> factory)
+	public ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, CachePriority Priority, IChangeToken Dependency)> factory) => this.GetOrCreateAsync<TValue>(key, k =>
 	{
-		var result = await _cache.GetOrCreateAsync(key, entry =>
-		{
-			(var value, var priority, var dependency) = factory(entry.Key);
-			entry.Priority = GetPriority(priority);
-
-			if(dependency != null)
-			{
-				entry.AddExpirationToken(dependency);
-				entry.RegisterPostEvictionCallback(this.OnEvicted);
-			}
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var priority, var dependency) = factory(k);
+		return (value, priority, dependency, default, null);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -987,26 +697,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值的异步任务。</returns>
-	public async ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, IChangeToken Dependency, object State)> factory)
+	public ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, IChangeToken Dependency, object State)> factory) => this.GetOrCreateAsync<TValue>(key, k =>
 	{
-		var result = await _cache.GetOrCreateAsync(key, entry =>
-		{
-			(var value, var dependency, var state) = factory(entry.Key);
-
-			if(dependency != null)
-			{
-				entry.AddExpirationToken(dependency);
-				entry.RegisterPostEvictionCallback(this.OnEvicted, state);
-			}
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var dependency, var state) = factory(k);
+		return (value, CachePriority.Normal, dependency, default, state);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -1033,27 +728,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值的异步任务。</returns>
-	public async ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, CachePriority Priority, IChangeToken Dependency, object State)> factory)
+	public ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, CachePriority Priority, IChangeToken Dependency, object State)> factory) => this.GetOrCreateAsync<TValue>(key, k =>
 	{
-		var result = await _cache.GetOrCreateAsync(key, entry =>
-		{
-			(var value, var priority, var dependency, var state) = factory(entry.Key);
-			entry.Priority = GetPriority(priority);
-
-			if(dependency != null)
-			{
-				entry.AddExpirationToken(dependency);
-				entry.RegisterPostEvictionCallback(this.OnEvicted, state);
-			}
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var priority, var dependency, var state) = factory(k);
+		return (value, priority, dependency, default, state);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -1076,30 +755,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值的异步任务。</returns>
-	public async ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, IChangeToken Dependency, Expiration Expiration)> factory)
+	public ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, IChangeToken Dependency, Expiration Expiration)> factory) => this.GetOrCreateAsync<TValue>(key, k =>
 	{
-		var result = await _cache.GetOrCreateAsync(key, entry =>
-		{
-			(var value, var dependency, var expiration) = factory(entry.Key);
-
-			if(dependency != null)
-				entry.AddExpirationToken(dependency);
-			if(expiration.IsSliding(out var sliding))
-				entry.SlidingExpiration = sliding;
-			if(expiration.IsAbsolute(out var absolute))
-				entry.AbsoluteExpiration = absolute;
-
-			if(dependency != null || expiration.HasValue)
-				entry.RegisterPostEvictionCallback(this.OnEvicted);
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var dependency, var expiration) = factory(k);
+		return (value, CachePriority.Normal, dependency, expiration, null);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -1126,31 +786,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值的异步任务。</returns>
-	public async ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, CachePriority Priority, IChangeToken Dependency, Expiration Expiration)> factory)
+	public ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, CachePriority Priority, IChangeToken Dependency, Expiration Expiration)> factory) => this.GetOrCreateAsync<TValue>(key, k =>
 	{
-		var result = await _cache.GetOrCreateAsync(key, entry =>
-		{
-			(var value, var priority, var dependency, var expiration) = factory(entry.Key);
-			entry.Priority = GetPriority(priority);
-
-			if(dependency != null)
-				entry.AddExpirationToken(dependency);
-			if(expiration.IsSliding(out var sliding))
-				entry.SlidingExpiration = sliding;
-			if(expiration.IsAbsolute(out var absolute))
-				entry.AbsoluteExpiration = absolute;
-
-			if(dependency != null || expiration.HasValue)
-				entry.RegisterPostEvictionCallback(this.OnEvicted);
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var priority, var dependency, var expiration) = factory(k);
+		return (value, priority, dependency, expiration, null);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -1177,30 +817,11 @@ public class MemoryCache : IDisposable
 	///		</list>
 	/// </param>
 	/// <returns>返回指定键的缓存值的异步任务。</returns>
-	public async ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, IChangeToken Dependency, Expiration Expiration, object State)> factory)
+	public ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, IChangeToken Dependency, Expiration Expiration, object State)> factory) => this.GetOrCreateAsync<TValue>(key, k =>
 	{
-		var result = await _cache.GetOrCreateAsync(key, entry =>
-		{
-			(var value, var dependency, var expiration, var state) = factory(entry.Key);
-
-			if(dependency != null)
-				entry.AddExpirationToken(dependency);
-			if(expiration.IsSliding(out var sliding))
-				entry.SlidingExpiration = sliding;
-			if(expiration.IsAbsolute(out var absolute))
-				entry.AbsoluteExpiration = absolute;
-
-			if(dependency != null || expiration.HasValue)
-				entry.RegisterPostEvictionCallback(this.OnEvicted, state);
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
-	}
+		(var value, var dependency, var expiration, var state) = factory(k);
+		return (value, CachePriority.Normal, dependency, expiration, state);
+	});
 
 	/// <summary>获取指定键对应的缓存项，如果指定键的缓存项不存在则调用<paramref name="factory"/>参数的构建方法并根据其结果设置新建缓存项的值及相关设置。</summary>
 	/// <typeparam name="TValue">泛型参数，表示缓存值的类型。</typeparam>
@@ -1233,113 +854,116 @@ public class MemoryCache : IDisposable
 	/// <returns>返回指定键的缓存值的异步任务。</returns>
 	public async ValueTask<TValue> GetOrCreateAsync<TValue>(object key, Func<object, (Task<TValue> Value, CachePriority Priority, IChangeToken Dependency, Expiration Expiration, object State)> factory)
 	{
-		var result = await _cache.GetOrCreateAsync(key, entry =>
+		if(!this.Cache.TryGetValue(key, out var result))
 		{
-			(var value, var priority, var dependency, var expiration, var state) = factory(entry.Key);
-			entry.Priority = GetPriority(priority);
+			(var value, var priority, var dependency, var expiration, var state) = factory(key);
+			result = await value.ConfigureAwait(false);
+			this.CreateEntry(key, result, priority, dependency, expiration, state);
+		}
 
-			if(dependency != null)
-				entry.AddExpirationToken(dependency);
-			if(expiration.IsSliding(out var sliding))
-				entry.SlidingExpiration = sliding;
-			if(expiration.IsAbsolute(out var absolute))
-				entry.AbsoluteExpiration = absolute;
-
-			if(dependency != null || expiration.HasValue)
-				entry.RegisterPostEvictionCallback(this.OnEvicted, state);
-
-			return value;
-		});
-
-		if(_options.HasLimit(out var limit) && _cache.Count > limit)
-			this.OnLimited(_cache.Count - limit);
-
-		return result;
+		this.CheckLimit();
+		return (TValue)result;
 	}
 	#endregion
 
 	#region 设置方法
 	public void SetValue<TValue>(object key, TValue value, object state = null) => this.SetValue(key, value, CachePriority.Normal, state);
-	public void SetValue<TValue>(object key, TValue value, CachePriority priority, object state = null)
-	{
-		using var entry = _cache.CreateEntry(key);
-		entry.Value = value;
-		entry.Priority = GetPriority(priority);
-
-		if(state != null)
-			entry.RegisterPostEvictionCallback(this.OnEvicted, state);
-
-		if(_options.HasLimit(out var limit) && _cache.Count >= limit)
-			this.OnLimited(_cache.Count - limit + 1, _cache.Count + 1);
-	}
+	public void SetValue<TValue>(object key, TValue value, CachePriority priority, object state = null) => this.SetEntry(key, value, priority, null, null, state);
 
 	public void SetValue<TValue>(object key, TValue value, Expiration expiration, object state = null) => this.SetValue(key, value, CachePriority.Normal, expiration, state);
-	public void SetValue<TValue>(object key, TValue value, CachePriority priority, Expiration expiration, object state = null)
-	{
-		using var entry = _cache.CreateEntry(key);
-		entry.Value = value;
-		entry.Priority = GetPriority(priority);
-
-		if(expiration.IsSliding(out var sliding))
-			entry.SlidingExpiration = sliding;
-		if(expiration.IsAbsolute(out var absolute))
-			entry.AbsoluteExpiration = absolute;
-
-		if(expiration.HasValue)
-			entry.RegisterPostEvictionCallback(this.OnEvicted, state);
-
-		if(_options.HasLimit(out var limit) && _cache.Count >= limit)
-			this.OnLimited(_cache.Count - limit + 1, _cache.Count + 1);
-	}
+	public void SetValue<TValue>(object key, TValue value, CachePriority priority, Expiration expiration, object state = null) => this.SetEntry(key, value, priority, null, expiration, state);
 
 	public void SetValue<TValue>(object key, TValue value, IChangeToken dependency, object state = null) => this.SetValue(key, value, CachePriority.Normal, dependency, state);
-	public void SetValue<TValue>(object key, TValue value, CachePriority priority, IChangeToken dependency, object state = null)
-	{
-		using var entry = _cache.CreateEntry(key);
-		entry.Value = value;
-		entry.Priority = GetPriority(priority);
-
-		if(dependency != null)
-		{
-			entry.AddExpirationToken(dependency);
-			entry.RegisterPostEvictionCallback(this.OnEvicted, state);
-		}
-
-		if(_options.HasLimit(out var limit) && _cache.Count >= limit)
-			this.OnLimited(_cache.Count - limit + 1, _cache.Count + 1);
-	}
+	public void SetValue<TValue>(object key, TValue value, CachePriority priority, IChangeToken dependency, object state = null) => this.SetValue(key, value, priority, dependency, default, state);
 
 	public void SetValue<TValue>(object key, TValue value, IChangeToken dependency, Expiration expiration, object state = null) => this.SetValue(key, value, CachePriority.Normal, dependency, expiration, state);
-	public void SetValue<TValue>(object key, TValue value, CachePriority priority, IChangeToken dependency, Expiration expiration, object state = null)
-	{
-		using var entry = _cache.CreateEntry(key);
-		entry.Value = value;
-		entry.Priority = GetPriority(priority);
-
-		if(dependency != null)
-			entry.AddExpirationToken(dependency);
-		if(expiration.IsSliding(out var sliding))
-			entry.SlidingExpiration = sliding;
-		if(expiration.IsAbsolute(out var absolute))
-			entry.AbsoluteExpiration = absolute;
-
-		if(dependency != null || expiration.HasValue)
-			entry.RegisterPostEvictionCallback(this.OnEvicted, state);
-
-		if(_options.HasLimit(out var limit) && _cache.Count >= limit)
-			this.OnLimited(_cache.Count - limit + 1, _cache.Count + 1);
-	}
+	public void SetValue<TValue>(object key, TValue value, CachePriority priority, IChangeToken dependency, Expiration expiration, object state = null) => this.SetEntry(key, value, priority, dependency, expiration, state);
 	#endregion
 
 	#region 事件触发
-	private void OnLimited(int limit, int count = 0) => this.OnLimited(new CacheLimitedEventArgs(limit, count > 0 ? count : _cache.Count));
-	protected virtual void OnLimited(CacheLimitedEventArgs args) => this.Limited?.Invoke(this, args);
+	private void AddHandler<TArgs>(ref EventHandler<TArgs> handlers, EventHandler<TArgs> handler)
+	{
+		lock(_sync)
+		{
+			ObjectDisposedException.ThrowIf(_cache == null, this);
+			handlers += handler;
+		}
+	}
 
-	private void OnEvicted(object key, object value, EvictionReason reason, object state) => this.OnEvicted(new CacheEvictedEventArgs(key, value, GetReason(reason), state));
-	protected virtual void OnEvicted(CacheEvictedEventArgs args) => this.Evicted?.Invoke(this, args);
+	private void RemoveHandler<TArgs>(ref EventHandler<TArgs> handlers, EventHandler<TArgs> handler)
+	{
+		lock(_sync)
+			handlers -= handler;
+	}
+
+	protected virtual void OnLimited(CacheLimitedEventArgs args) => Volatile.Read(ref _limited)?.Invoke(this, args);
+	protected virtual void OnEvicted(CacheEvictedEventArgs args) => Volatile.Read(ref _evicted)?.Invoke(this, args);
+	private void OnEvicted(object key, object value, EvictionReason reason, object state)
+	{
+		if(Volatile.Read(ref _cache) != null)
+			this.OnEvicted(new CacheEvictedEventArgs(key, value, GetReason(reason), state));
+	}
 	#endregion
 
 	#region 私有方法
+	private void SetEntry(object key, object value, CachePriority priority, IChangeToken dependency, Expiration? expiration, object state)
+	{
+		ObjectDisposedException.ThrowIf(Volatile.Read(ref _cache) == null, this);
+		ArgumentNullException.ThrowIfNull(key);
+
+		//超限事件允许清空缓存，通知完成后再提交本项
+		try
+		{
+			this.CheckLimit(1);
+		}
+		finally
+		{
+			this.CreateEntry(key, value, priority, dependency, expiration, state);
+		}
+	}
+
+	private void CreateEntry(object key, object value, CachePriority priority, IChangeToken dependency, Expiration? expiration, object state)
+	{
+		lock(_sync)
+		{
+			//工厂或超限事件可能已释放缓存
+			if(_cache == null)
+				return;
+
+			using var entry = _cache.CreateEntry(key);
+			entry.Priority = GetPriority(priority);
+
+			if(expiration is { } expiry)
+			{
+				if(expiry.IsSliding(out var sliding))
+					entry.SlidingExpiration = sliding;
+				if(expiry.IsAbsolute(out var absolute))
+					entry.AbsoluteExpiration = absolute;
+			}
+
+			if(dependency != null)
+			{
+				var change = new Dependency(this, dependency);
+				entry.AddExpirationToken(change);
+				entry.RegisterPostEvictionCallback(change.OnEvicted, state);
+			}
+			else if(expiration == null ? state != null : expiration.Value.HasValue)
+				entry.RegisterPostEvictionCallback(this.OnEvicted, state);
+
+			entry.Value = value;
+		}
+	}
+
+	private void CheckLimit(int pending = 0)
+	{
+		if(!_options.HasLimit(out var limit) || Volatile.Read(ref _cache) is not { } cache)
+			return;
+
+		var count = cache.Count + pending;
+		if(count > limit)
+			this.OnLimited(new CacheLimitedEventArgs(count - limit, count));
+	}
+
 	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
 	private static CacheItemPriority GetPriority(CachePriority priority) => priority switch
 	{
@@ -1375,29 +999,72 @@ public class MemoryCache : IDisposable
 
 	protected virtual void Dispose(bool disposing)
 	{
-		var cache = Interlocked.Exchange(ref _cache, null);
+		Microsoft.Extensions.Caching.Memory.MemoryCache cache;
 
-		if(cache != null)
+		lock(_sync)
 		{
-			var limited = this.Limited;
-			if(limited != null)
-			{
-				//移除“Limited”事件的所有处理函数
-				var handlers = limited.GetInvocationList();
-				for(int i = 0; i < handlers.Length; i++)
-					limited -= (EventHandler<CacheLimitedEventArgs>)handlers[i];
-			}
+			cache = _cache;
+			if(cache == null)
+				return;
 
-			var evicted = this.Evicted;
-			if(evicted != null)
-			{
-				//移除“Evicted”事件的所有处理函数
-				var handlers = evicted.GetInvocationList() ?? [];
-				for(int i = 0; i < handlers.Length; i++)
-					evicted -= (EventHandler<CacheEvictedEventArgs>)handlers[i];
-			}
+			_limited = null;
+			_evicted = null;
+			Volatile.Write(ref _cache, null);
+		}
 
-			cache.Dispose();
+		//底层缓存仅在移除条目时注销变更回调
+		using(cache)
+			cache.Clear();
+	}
+	#endregion
+
+	#region 嵌套子类
+	private sealed class Dependency(MemoryCache owner, IChangeToken token) : IChangeToken, IDisposable
+	{
+		//空值表示尚未登记，当前实例表示已释放
+		private IDisposable _registration;
+
+		public bool HasChanged => token.HasChanged;
+		public bool ActiveChangeCallbacks => token.ActiveChangeCallbacks;
+
+		public IDisposable RegisterChangeCallback(Action<object> callback, object state)
+		{
+			var registration = token.RegisterChangeCallback(callback, state);
+
+			//条目可能在底层缓存挂接令牌之前已被逐出
+			if(Interlocked.CompareExchange(ref _registration, registration, null) != null)
+				Release(registration);
+
+			return this;
+		}
+
+		public void Dispose()
+		{
+			var registration = Interlocked.Exchange(ref _registration, this);
+			if(!ReferenceEquals(registration, this))
+				Release(registration);
+		}
+
+		public void OnEvicted(object key, object value, EvictionReason reason, object state)
+		{
+			this.Dispose();
+			owner.OnEvicted(key, value, reason, state);
+		}
+
+		private static void Release(IDisposable registration)
+		{
+			try
+			{
+				registration?.Dispose();
+			}
+			catch(Exception error)
+			{
+				try
+				{
+					System.Diagnostics.Trace.TraceError(error.ToString());
+				}
+				catch { } //诊断监听器不能中断其他条目的清理
+			}
 		}
 	}
 	#endregion
@@ -1406,7 +1073,7 @@ public class MemoryCache : IDisposable
 	public readonly struct Expiration : IEquatable<Expiration>
 	{
 		#region 私有字段
-		private readonly TimeSpan       _sliding;
+		private readonly TimeSpan _sliding;
 		private readonly DateTimeOffset _absolute;
 		#endregion
 

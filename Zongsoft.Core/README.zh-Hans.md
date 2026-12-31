@@ -53,6 +53,14 @@ dotnet add package Zongsoft.Core
   > 应用上下文和应用模块、服务注册/发现辅助类型、依赖元数据、模块化服务、服务访问器和分布式锁抽象。
 - **缓存** _(`Zongsoft.Caching`)_
   > 内存缓存封装、淘汰/变更事件、缓存扫描器、分布式缓存契约，以及用于批量聚合写入的 `Spooler<T>`。
+  >
+  > `GetOrCreate` 和 `GetOrCreateAsync` 并发未命中同一键时，工厂可能执行多次。键的哈希和相等比较应稳定、快速，不得重入修改缓存。
+  >
+  > `Remove(key, out value)` 删除前按引用复核值。键已消失或引用不同则返回 `false`，输出 `null`。同一引用或两个 `null` 视为相同。删除与自动过期、压缩之间不保证原子性，返回成功不代表调用方独占该值的释放权。
+  >
+  > 自定义 `IChangeToken` 的状态读取、注册和注销应快速完成，不应抛出异常或重入修改缓存。允许同步发送变更通知。注册失败不保证回滚，注销异常写入诊断信息，其他条目继续清理。
+  >
+  > `MemoryCache.Dispose()` 解除 `Limited` 和 `Evicted` 订阅并清理条目的变更回调，不等待已开始的通知。释放后仍可退订，新增订阅会抛出 `ObjectDisposedException`。`MemoryCache.Shared` 忽略释放请求。
 - **通信与消息** _(`Zongsoft.Communication`、`Zongsoft.Messaging`)_
   > [网络地址与协议值](docs/networking.zh-Hans.md)、通道、监听器、发送器、接收器、请求/响应、传输器、分包器、通知器、消息队列、生产者/消费者、轮询器和队列选项抽象。
 - **诊断与遥测** _(`Zongsoft.Diagnostics`)_

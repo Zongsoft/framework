@@ -53,6 +53,14 @@ The package is intentionally broad: it is the common layer that higher-level _**
   > Application context and modules, service registration/discovery helpers, dependency metadata, modular services, service accessors, and distributed-lock abstractions.
 - **Caching** _(`Zongsoft.Caching`)_
   > In-memory cache wrappers, eviction/change events, cache scanner, distributed-cache contract, and the `Spooler<T>` batching helper.
+  >
+  > Concurrent misses for the same key can run a `GetOrCreate` or `GetOrCreateAsync` factory more than once. Key hashing and equality checks must be stable and fast and must not modify the cache.
+  >
+  > `Remove(key, out value)` rechecks the value by reference before removal. If the key is missing or the reference differs, it returns `false` and sets the output to `null`. The same reference or two `null` values match. Removal is not atomic with expiration or compaction. Success does not grant exclusive ownership of the returned value for disposal.
+  >
+  > Custom `IChangeToken` implementations should read state, register callbacks and unregister them promptly without throwing or reentering the cache to modify it. Synchronous change notifications are supported. Registration failures do not guarantee rollback. Unregistration errors are traced and cleanup continues for other entries.
+  >
+  > `MemoryCache.Dispose()` detaches `Limited` and `Evicted` handlers and cleans up change registrations without waiting for notifications already in progress. You can still unsubscribe after disposal. New subscriptions throw `ObjectDisposedException`. Calling `Dispose()` on `MemoryCache.Shared` has no effect.
 - **Communication and messaging** _(`Zongsoft.Communication`, `Zongsoft.Messaging`)_
   > [Network address and protocol values](docs/networking.md), channel, listener, sender, receiver, requester/responder, transmitter, packetizer, notifier, message queue, producer/consumer, poller, and queue option abstractions.
 - **Diagnostics and telemetry** _(`Zongsoft.Diagnostics`)_
