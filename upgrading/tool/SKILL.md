@@ -61,7 +61,7 @@ dotnet-upgrade publish [options] <package-file...>
 ```shell
 --name:Zongsoft.Daemon
 --version:1.1.0
---source:"D:\build\$(compilation)\$(framework)"
+--source:"./publish/$(framework)"
 ```
 
 包参数规则：

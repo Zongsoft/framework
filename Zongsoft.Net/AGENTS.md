@@ -1,6 +1,6 @@
 ## 概述
 
-本目录遵循 [../AGENTS.md](../AGENTS.md)与 [C# 开发规范](../../guidelines/zongsoft.csharp.guidelines.md)。`Zongsoft.Net` 提供异步 TCP 客户端、服务端、通道、分帧能力及基于 HTTP 的 Web 文件系统，支持 .NET 10、11，两个目标保持一致的公开契约和可观察行为。
+本目录遵循 [../AGENTS.md](../AGENTS.md) 与 [C# 开发规范](https://github.com/Zongsoft/guidelines/blob/main/zongsoft.csharp.guidelines.md)。`Zongsoft.Net` 提供异步 TCP 客户端、服务端、通道、分帧能力及基于 HTTP 的 Web 文件系统，支持 .NET 10、11，两个目标保持一致的公开契约和可观察行为。
 
 ## 工作边界
 
@@ -34,4 +34,4 @@
 | 遥测 | 全局日志零调用、订阅者抛错与重入、Activity 父子关系和采样关闭、同步监听器异常、连接成功／失败／取消、迟到订阅、最终累计值、背压与容量拒绝、监测采样 |
 | Web 文件系统 | 用内存 HTTP 处理器验证同步／异步请求、打开模式与访问权限、不支持的模式在创建资源前失败、错误状态、响应与流释放、重复释放、上传失败清理、未知响应长度、JSON 命名和查询参数编码，不访问外部文件服务 |
 
-涉及 Core 公共契约时遵循 [Core 工作约定](../Zongsoft.Core/AGENTS.md)和[通信生命周期与派发约束](../Zongsoft.Core/SKILL.md#通信生命周期与派发)，验证直接下游；不要在 Net 中复制一套生命周期状态机。文档修改检查链接、CRLF 和 `git diff --check`；分析器与格式检查按[代码规范检查](../README.zh-Hans.md#code-analysis)执行，自动修正仅限本次修改文件。
+涉及 Core 公共契约时遵循 [Core 工作约定](../Zongsoft.Core/AGENTS.md)和[通信生命周期与派发约束](../Zongsoft.Core/SKILL.md#通信生命周期与派发)，验证直接下游；不要在 Net 中复制一套生命周期状态机。文档修改检查链接、CRLF 和 `git -c core.whitespace=cr-at-eol diff --check -- <本次文件>`；分析器与格式检查按[代码规范检查](../README.zh-Hans.md#code-analysis)执行，自动修正仅限本次修改文件。

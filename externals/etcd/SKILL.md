@@ -56,4 +56,4 @@ description: 实现、审查、调试、测试或重构 Zongsoft.Externals.Etcd 
 
 ## Podman
 
-本地清单设计为临时环境：`D:\Zongsoft\hosting\zongsoft.pod-etcd.yaml` 暴露 2379，且没有持久卷。修改相关集成说明时检查 hosting 仓库的 `zongsoft.pod(start).cmd` 和 `zongsoft.pod(stop).cmd` 中 etcd 选项是否同步；未经明确要求不运行这些脚本。
+使用临时环境时先核对端口映射和存储方式。可参考 [Hosting 的 etcd 清单](https://github.com/Zongsoft/hosting/blob/main/zongsoft.pod-etcd.yaml)。仅在明确要求跨仓库同步时核对宿主启停脚本，未经授权不运行。

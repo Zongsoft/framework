@@ -27,7 +27,7 @@ description: 在 Zongsoft framework 仓库中进行修改、审查或排障前�
 - `Zongsoft.Core`、`Zongsoft.Data`、`Zongsoft.Web`、`Zongsoft.Plugins` 和 `Zongsoft.Plugins.Web` 的最低兼容版本由引用项目的 `PackageReference` 通过 `VersionOverride` 独立声明。只调整受影响的依赖，保留现有 Debug `HintPath` 和 Release 包引用。按目标框架核对实际 Release 包的 `.nuspec` 依赖下限，在隔离缓存中还原并验证下游项目。
 - `Zongsoft.CodeAnalysis` 为集中版本管理的 NuGet 分析器包，源码与规则在 guidelines 维护；接入与检查方式详见 [代码规范检查](README.zh-Hans.md#code-analysis)。
 - `Zongsoft.Diagnostics/proto` 是外部子模块，除非任务明确要求，否则不修改上游协议内容。
-- 双语 README、资源文件和插件清单属于用户可见契约；行为变化时检查同步需要。
+- 从变更的公开符号或配置键回查模块 `SKILL.md`、双语 README、示例、资源文件和插件清单。若使用者依赖已发布包，核对其实际版本再写示例。跨仓库同步范围见[协作规则](AGENTS.md#文档与协作)。
 
 ### 事务契约的联动检查
 
