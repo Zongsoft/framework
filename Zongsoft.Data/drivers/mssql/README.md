@@ -17,7 +17,7 @@
 
 ## Script probing
 
-`accessor.Explorer.Probers["MsSql"].ProbeAsync(script, cancellation)`
+`accessor.Explorer.Probers["MsSql"].ProbeAsync(script, parameters, cancellation)`
 
 SQL Server describes the parameters and first result set. Supply declarations to `ProbeAsync` if repeated use or ambiguous types prevent parameter inference. The driver looks up stored procedures by their mapped aliases. Once parameters are known, dynamic SQL, temporary tables or recursion can still leave `Result` null. Syntax and permission errors raise exceptions.
 

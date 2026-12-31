@@ -198,6 +198,9 @@
   <data name="MySql.Settings.ConvertZeroDateTime" xml:space="preserve">
     <value>转零日期时间</value>
   </data>
+	<data name="ExecutionStatement.MixedParameters.Message" xml:space="preserve">
+		<value>MySQL 命令不能混用命名参数和位置参数。</value>
+	</data>
 	<data name="ExpressionVisitor.StatementUnsupported.Message" xml:space="preserve">
 		<value>不支持“{0}”语句。</value>
 	</data>

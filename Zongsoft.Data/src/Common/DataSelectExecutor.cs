@@ -61,7 +61,7 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 
 	protected virtual async ValueTask<bool> OnExecuteAsync(DataUpdateContext context, SelectStatement statement, CancellationToken cancellation)
 	{
-		var command = context.Session.Build(context, statement);
+		var command = context.Session.BuildCommand(context, statement);
 		DbDataReader reader = null;
 
 		try
@@ -94,7 +94,7 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 	#region 私有方法
 	private static async ValueTask<bool> RetrieveSequenceAsync(IDataMutateContext context, Schema schema, SelectStatement statement, CancellationToken cancellation)
 	{
-		var command = context.Session.Build(context, statement);
+		var command = context.Session.BuildCommand(context, statement);
 		DbDataReader reader = null;
 
 		try
@@ -234,7 +234,7 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 		private async ValueTask<long> GetTotalAsync(CancellationToken cancellation)
 		{
 			var count = _statement.CreateCount();
-			var command = _context.Session.Build(_context, count);
+			var command = _context.Session.BuildCommand(_context, count);
 
 			long total;
 			DbDataReader reader = null;
@@ -264,7 +264,7 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 			if(separate)
 				_paging.Total = await this.GetTotalAsync(cancellation).ConfigureAwait(false);
 
-			var command = _context.Session.Build(_context, _statement);
+			var command = _context.Session.BuildCommand(_context, _statement);
 			DbDataReader reader = null;
 
 			try
@@ -279,28 +279,28 @@ public class DataSelectExecutor : IDataExecutor<SelectStatement>
 
 				reader = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
 
-				if(paged)
+				if(paged && !separate)
 				{
-					if(!separate)
-					{
-						using var scope = new DataSession.Reading(reader);
+					using var scope = new DataSession.Reading(reader);
 
-						if(await scope.ReadAsync(cancellation).ConfigureAwait(false))
-							_paging.Total = Convert.ToInt64(reader.GetValue(0));
+					if(await scope.ReadAsync(cancellation).ConfigureAwait(false))
+						_paging.Total = Convert.ToInt64(reader.GetValue(0));
 
-						if(!await scope.NextResultAsync(cancellation).ConfigureAwait(false))
-							throw new DataException(Properties.Resources.Paging_MissingResult_Message);
-					}
+					if(!await scope.NextResultAsync(cancellation).ConfigureAwait(false))
+						throw new DataException(Properties.Resources.Paging_MissingResult_Message);
+				}
 
-					//回调可以发起下一条命令并触发缓冲，但不能等待本次枚举终结
-					if(this.Paginated is { } handlers)
-					{
-						using var guard = DataSession.GuardReader(reader);
-						var args = new PagingEventArgs(_context.Name, _paging);
+				if(_skip == 0)
+					await DataSession.FetchAsync(command, reader).ConfigureAwait(false);
 
-						foreach(Func<object, PagingEventArgs, CancellationToken, ValueTask> handler in handlers.GetInvocationList())
-							await handler(this, args, cancellation).ConfigureAwait(false);
-					}
+				// 回调可以发起下一条命令并触发缓冲，但不能等待本次枚举终结。
+				if(paged && this.Paginated is { } handlers)
+				{
+					using var guard = DataSession.GuardReader(reader);
+					var args = new PagingEventArgs(_context.Name, _paging);
+
+					foreach(Func<object, PagingEventArgs, CancellationToken, ValueTask> handler in handlers.GetInvocationList())
+						await handler(this, args, cancellation).ConfigureAwait(false);
 				}
 
 				using var reading = new DataSession.Reading(reader);

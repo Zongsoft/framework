@@ -8,15 +8,76 @@ using System.Collections.Generic;
 using Zongsoft.Data.Common;
 using Zongsoft.Data.Common.Expressions;
 using Zongsoft.Data.Metadata;
-using Zongsoft.Data.Transactions;
-
 using Zongsoft.Data.Features;
+using Zongsoft.Data.Transactions;
 using Zongsoft.Diagnostics;
 
 namespace Zongsoft.Data.Tests;
 
 public partial class DataConnectorTest
 {
+	[Fact]
+	public async Task ReaderUsesSessionFieldConverterAsync()
+	{
+		var driver = new DataDriverMocker();
+		var source = new DataSourceMocker(driver);
+		source.Features.Set<Func<DbColumn, Exploring.Field>>(column => column.ToField(DataType.UInt32));
+
+		await using var session = new DataSession(source);
+		await using var command = session.Build(null, null);
+		var cancellation = TestContext.Current.CancellationToken;
+
+		// 打开读取器后不应再向数据源请求特性。
+		driver.Execute = _ =>
+		{
+			source.FeatureFailure = new InvalidOperationException();
+			return Task.CompletedTask;
+		};
+
+		await using(var reader = await command.ExecuteReaderAsync(cancellation))
+		{
+			var fields = await reader.GetFieldsAsync(cancellation);
+
+			Assert.Equal(DataType.UInt32, Assert.Single(fields).Type);
+		}
+
+		Assert.Equal(1, Assert.Single(driver.Commands).Reader.DisposeCount);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task SharedReader_ProtectsSchemaUntilCompletionAsync(bool table)
+	{
+		var pending = NewGate();
+		var driver = new DataDriverMocker { ReadSchema = _ => pending.Task };
+		await using var session = new DataSession(new DataSourceMocker(driver));
+		await using var command = session.Build(null, null);
+		var cancellation = TestContext.Current.CancellationToken;
+		await using var reader = await command.ExecuteReaderAsync(cancellation);
+
+		Task read = table ? reader.GetSchemaTableAsync(cancellation) : reader.GetFieldsAsync(cancellation).AsTask();
+
+		try
+		{
+			Assert.False(read.IsCompleted);
+			await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadAsync(cancellation).WaitAsync(_timeout));
+			await Assert.ThrowsAsync<InvalidOperationException>(() => reader.DisposeAsync().AsTask().WaitAsync(_timeout));
+
+			Assert.Equal(0, Assert.Single(driver.Commands).Reader.DisposeCount);
+		}
+		finally
+		{
+			pending.TrySetResult();
+			await read.WaitAsync(_timeout);
+		}
+
+		Assert.True(await reader.ReadAsync(cancellation));
+		await reader.DisposeAsync();
+
+		Assert.Equal(1, Assert.Single(driver.Commands).Reader.DisposeCount);
+	}
+
 	[Theory]
 	[InlineData(0)]
 	[InlineData(1)]
@@ -44,6 +105,12 @@ public partial class DataConnectorTest
 		{
 			await Assert.ThrowsAsync<InvalidOperationException>(() => reader.CloseAsync().WaitAsync(_timeout));
 			await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadAsync().WaitAsync(_timeout));
+			await Assert.ThrowsAsync<InvalidOperationException>(() => reader.GetColumnSchemaAsync().WaitAsync(_timeout));
+			await Assert.ThrowsAsync<InvalidOperationException>(() => reader.GetSchemaTableAsync().WaitAsync(_timeout));
+			await Assert.ThrowsAsync<InvalidOperationException>(() => reader.GetFieldsAsync().AsTask().WaitAsync(_timeout));
+			Assert.Throws<InvalidOperationException>(() => reader.GetColumnSchema());
+			Assert.Throws<InvalidOperationException>(() => reader.GetSchemaTable());
+
 			Assert.False(reader.IsClosed);
 			await Assert.ThrowsAsync<InvalidOperationException>(() => commit);
 			Assert.False(Assert.Single(driver.Connections).IsDisposed);
@@ -172,12 +239,24 @@ public partial class DataConnectorTest
 			await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.NextResultAsync());
 			await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.IsDBNullAsync(0));
 			await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.GetFieldValueAsync<bool>(0));
+			await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.GetColumnSchemaAsync());
+			await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.GetSchemaTableAsync());
+			await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.GetFieldsAsync().AsTask());
+			Assert.Throws<ObjectDisposedException>(() => reader.GetColumnSchema());
+			Assert.Throws<ObjectDisposedException>(() => reader.GetSchemaTable());
+
 			Assert.Same(release, reader.DisposeAsync().AsTask());
 		}
 		finally { resume.TrySetResult(); }
 
 		await release.WaitAsync(_timeout);
+
 		await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.ReadAsync());
+		await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.GetColumnSchemaAsync());
+		await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.GetSchemaTableAsync());
+		await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.GetFieldsAsync().AsTask());
+		Assert.Throws<ObjectDisposedException>(() => reader.GetColumnSchema());
+		Assert.Throws<ObjectDisposedException>(() => reader.GetSchemaTable());
 		Assert.Equal(0, Assert.Single(driver.Commands).Reader.ReadCount);
 	}
 

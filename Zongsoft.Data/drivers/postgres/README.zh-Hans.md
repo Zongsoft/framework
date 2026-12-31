@@ -17,9 +17,11 @@
 
 ## 脚本探查
 
-`accessor.Explorer.Probers["PostgreSql"].ProbeAsync(script, cancellation)`
+`accessor.Explorer.Probers["PostgreSql"].ProbeAsync(script, parameters, cancellation)`
 
-支持 `@name` 和 `:name`，可使用 `@store.id` 等带点名称。同一参数名忽略大小写，位置参数 `$1` 不支持探查。无法推断类型时可传入声明。脚本和存储过程均按 PostgreSQL 原生类型描述字段，保留数组信息。存储过程读取具名输出参数，重载不明确时结果未知。
+请为 `@name` 或 `:name` 等占位符完整声明参数。驱动使用声明向 PostgreSQL 请求结果字段。脚本、存储过程和实际查询均按原生类型描述字段，保留数组信息。存储过程读取具名输出参数，重载不明确时结果未知。
+
+探查与执行使用相同的参数类型。数组按元素类型声明，例如 `new Procedure.Parameter("ids", DataType.Get("Int32[]"))`，执行时传入 `int[]`。`DataType.String` 和 `DataType.Json` 分别绑定为 `text` 和 `json`。`byte[]` 对应单个 `bytea` 值。
 
 ## 适用场景
 

@@ -31,17 +31,19 @@ description: 开发、重构、测试或审查 Zongsoft.Data ORM 数据引擎及
 
 MetadataFileResolver 在当前实体的成员读取完成后校验每个 key/member，必须匹配本定义的单值属性。无效时抛 MetadataFileException，附文件、实体、序号和成员名。分文件定义分别校验后再合并，不能借助其它文件补齐。按 XML 顺序调用 IDataEntity.SetKey，编程式 SetKey 仍忽略无效成员。实体和模型单值属性的 IsPrimaryKey 均只读。模型通过 ModelAttribute.Key 或 ModelDescriptor.Key 声明有序主键。服务模型按实体映射的主键顺序投影，缺少任一成员时不提供主键。核对复合键时使用与属性声明顺序不同的键，验证位置绑定、替换和清除。DataExplorer 与 DataSourceSelector 共用默认驱动及脚本匹配规则，按全部配置源选定驱动后再查探查器，不能跳到其他驱动。Probers 在首次访问时捕获驱动能力，命令探查不创建执行会话、不消耗权重。匿名脚本不参与命名查询或枚举。
 
-各驱动通过 Features 注册 IProberFeature。Probers 按驱动名忽略大小写去重，命名文本命令选择 Scriptor 支持的驱动。原生元数据请求通过 DataConnectorManager 取得独立连接，按读取器、命令、连接顺序释放。驱动须保留调用方或命令声明的 Mutability，未声明时保持未知或通过元数据确定。MySQL 只对声明为 None 的单条只读查询使用独立只读事务。确认最外层分页完整后替换为 LIMIT 0，无分页则换行追加 LIMIT 0。使用普通读取器并回滚，不设置会话变量。内层分页含参数或分页语法不明时只返回参数。命名参数与裸问号不能混用，执行文本命令和探查脚本时均需校验。禁止调用存储过程或对未知变化性的脚本试执行。未知结果返回 null，明确无表格结果返回空集。可识别参数但不支持结果探查的驱动保留参数。严格绑定与普通绑定将 Length、Precision、Scale、Nullable 复制到 ParameterExpression，克隆时保留这些值。DataDriverBase 根据表达式初始化 DbParameter，精度和标度的零值以及 Nullable 的 false 均有效。映射加载器和 Zongsoft.Data.xsd 同步维护可空的精度、标度和可空性。
+每个已配置驱动对应一个探查器。驱动可通过 Features 注册 IProberFeature，缺少该特性时只保留参数声明和变化性，结果未知。原生元数据请求通过 DataConnectorManager 取得独立连接，按读取器、命令、连接顺序释放。禁止扫描或改写脚本、执行脚本取样或调用待描述的存储过程。未知结果返回 null，明确无表格结果返回空集。严格绑定与普通绑定将 Length、Precision、Scale、Nullable 复制到 ParameterExpression，克隆时保留这些值。DataDriverBase 根据表达式初始化 DbParameter，精度和标度的零值以及 Nullable 的 false 均有效。映射加载器和 Zongsoft.Data.xsd 同步维护可空的精度、标度和可空性。
 
 字段参数优先采用目标字段的声明，缺少字段标记时使用简单模式成员。实体的精度和标度均为零时不设置两者，精度非零时保留零标度。只把命令参数的正长度写入 Size，防止实体的默认长度截断输入。已声明类型优先于实参，只有未指定和普通 DataType.Object 可按新值反复推断。克隆保留声明、推断状态和 IsChanged。未赋值的字段由 StatementBinder 读取，显式空值视为已赋值。
 
-ProberFeature.ScriptScanner 只提供扫描流程及共用词法操作。占位符、特殊引号、注释、前缀、物理名称比较与原生类型由各驱动负责，通用层不识别具体数据库。ResolveParameters 校验原始占位符后按顺序匹配声明，逻辑名忽略大小写。显式声明优先，Object 可补探查类型，只有类型相容时才补齐缺省的 Length、Precision、Scale、Nullable。保留 0、false、显式 null 及未设置默认值的区别。命名命令必须使用原映射直接绑定，不得依赖探查补出的别名。验证普通与严格绑定时，从 ProbeAsync、Script 一直检查到实际命令的参数名、顺序和值。
+DataReaderExtension.GetFieldsAsync 按顺序转换当前结果集，不移动或关闭读取器。DataSession 在构造时从 Source.Features 获取 Func<DbColumn, Field>，创建读取器和借用读取器时传入该委托。显式转换方法优先，转换返回 null 时调用 ToField()。通过 GetColumnSchemaAsync 读取提供程序元数据，不支持时回退到列名、CLR 类型与可用的原生类型名。运行时字段不回写映射或 Procedure。
 
-- SQLite 用预编译返回的尾部检查多语句，只跳过空白和注释。对照 SQLiteExpressionVisitor 检查声明类型、长度、精度和标度。
-- DuckDB 用结果列的 DuckDBType.Invalid 判定模式未知，读取 DECIMAL 后释放逻辑类型句柄。
-- PostgreSQL 按 Npgsql 的命名规则处理带点名称、数组切片和美元引用。脚本与过程共享原生类型映射，保留数组信息。
+原生探查通过 ResolveParameters 校验驱动返回的占位符后按顺序匹配声明，逻辑名忽略大小写。显式声明优先，Object 可补探查类型，只有类型相容时才补齐缺省的 Length、Precision、Scale、Nullable。保留 0、false、显式 null 及未设置默认值的区别。命名命令必须使用原映射直接绑定，不得依赖探查补出的别名。验证普通与严格绑定时，从 ProbeAsync、Script 一直检查到实际命令的参数名、顺序和值。
+
+- SQLite 通过 sqlite3_set_authorizer 限制预编译并在 finally 解除回调。用 sqlite3_complete 核对单条语句后的注释，拒绝含额外分号的尾部。对照 SQLiteExpressionVisitor 检查声明类型、长度、精度和标度。SQLiteProberFeature 共用声明类型映射，运行时对无法区分宽度的 TINYINT 及被标记为 BLOB 的表达式返回 Object。
+- DuckDB 通过 DuckDBPreparedStatementType 区分查询与状态信息。明确无表格结果时返回空集合，写入的单列 BIGINT、未知语句类型和 DuckDBType.Invalid 返回未知，不能按 Count 或 Success 等列名判断。读取 DECIMAL 后释放逻辑类型句柄。
+- PostgreSQL 将完整声明交给 Npgsql，通过 SchemaOnly 获取字段。脚本、过程和会话读取器共享原生类型映射，保留数组信息。探查与执行统一通过 PostgreSqlSetter 设置参数，二次赋值保留原生数组类型，避免将数组转换成标量。
 - SQL Server 区分参数推断异常和首个结果集不确定的错误。按 system_type_id 解释长度，忽略 text、ntext、image 的指针长度。
-- TDengine 的只读文本命令按占位符顺序绑定查询参数。Influx 按原始大小写构造参数字典。ClickHouse 在应用声明前核对重复占位符的原生类型、可空性和类型参数。这三个驱动仅探查参数。
+- TDengine 的只读文本命令按占位符顺序绑定查询参数。Influx 按原始大小写构造参数字典。ClickHouse 由调用方声明类型和约束。MySQL 在构建文本命令时检查声明，拒绝混用命名参数和裸问号。四个驱动均不注册 IProberFeature，实际查询的字段在 OnFetchingAsync 读取。
 
 验证 DataExplorerTest、ExecutionParameterTest、ParameterExpressionTest、DataMutationResultTest 及驱动的 ProberTest、ParameterBindingTest。SQLite 与 DuckDB 使用本地预编译，测试探查和显式执行分开。SQL Server 和 PostgreSQL 真实服务测试遵循驱动测试规则。
 
@@ -146,6 +148,14 @@ sorting ::= "(" { ["~"|"-"|"+"]identifier } [,...n] ")"
 - 保持 `IStatementSlotEvaluator` 只负责评估单个 `StatementSlot`。`StatementSlotter` 是静态协调类，它通过 `context.Source.Driver.Slotter` 获取当前评估器并替换命令文本中的插槽。
 
 在 `DataDriverBase` 中通过 `CreateBinder()`、`CreateSlotter()`、`CreateVisitor()` 和 `CreateImporter()` 提供驱动实现。除非需求确实具有通用语义，否则优先重写这些工厂或对应实现类。
+
+## 命令拦截
+
+- `Zongsoft.Data.plugin` 将 `/Workbench/Data/Interceptors` 映射到 `DataEnvironment.Interceptors`。每次命令执行时，按全局、访问器的顺序合并快照，同一实例仅进入一次。后续增删不改变本次命令的回调顺序。无登记时跳过上下文创建、计时与列信息读取。
+- 内置执行器使用 `DataSession.BuildCommand` 并在成功和失败路径统一等待 `ReleaseReaderAsync`。绑定完成后进入 `OnExecutingAsync`。仅在该阶段允许通过 `OnReady` 登记回调。连接与事务就绪后按登记顺序同步调用这些回调，再执行提供程序命令。外部执行器通过 `DataSession.Build` 创建的命令在执行返回或读取器关闭时结束拦截。记录异步读行、切换结果集、读取字段及获取架构时的首个错误。切换成功时重置当前结果集的读尽状态，累计行数保持不变。
+- `DataSession.Interception.cs` 按成功进入的前缀逆序终结。前置失败停止进入，读取或回填失败走 `OnErrorAsync`。逆序通知等待全部处理器，保留原始故障与各通知故障。成功终结通知失败时不重复通知错误。错误回调使用不可取消的令牌。
+- 查询由执行器识别业务结果集。越过分页计数后、首行之前调用 `FetchAsync`。流式查询在释放读取器时通知读取结束。写命令只交付首个结果集，退出 Reading 后调用 `FetchedAsync`，再重新进入 Reading 排空剩余结果，回调中的查询可能已触发缓冲。存在拦截器时，缓冲前按结果集保存原生列架构。释放读取器和回填输出参数后通知命令终结。统计只围绕提供程序执行、读取、切换与关闭计时，缓冲回放不重复计时。不要为统计额外拉取一行。
+- 回归覆盖 `DataEngineTest.Interception.cs`、`DataConnectorLifecycleTest.cs` 与 SQLite 内存库的 `InterceptionTest.cs`，同时检查延迟枚举、取消、回填、并发、聚合异常和会话释放。
 
 ## 语句执行特性
 
@@ -279,7 +289,7 @@ DataSession 和 ConnectionLease 仅通过 DisposeAsync 释放。会话连接依�
 
 DataSession.Completion 返回 EnlistmentResult。已确认回滚为 Aborted，未获得数据库确认时为 Undetermined。提交前验证失败必须回滚，回滚也失败时保留两个异常。实际提交失败不能补发回滚。资源清理和映射故障分别记录，不得改变已确认状态。
 
-SessionReader 将共享读取和首次处置互斥。共享读取期间拒绝第二次读取和调用方的处置请求，不创建处置任务或归还租约。打开、排空和释放读取器时，在租约保护内调用驱动判定事务是否失效，退出保护后再归还租约。失败或取消也要退出读取保护。共享读取器向扩展点返回的任务也用于标记读取状态。已完成任务视为空闲，由发起读取的处理器观察，下次读取或关闭时替换。收回时原子地阻止新读取，在收回方的执行上下文中等待并观察尚未完成的原任务，再释放资源。只有收回与任务发布或内部读取范围重叠时才建立一次性交接信号。读取结果交给操作，重复处置只共享清理结果。处理器和遗留读取均成功时报告提前退出，处理器失败时保留原异常，遗留读取的失败或取消及清理故障按顺序追加。独立读取直接返回提供程序任务，调用方须串行读取和释放。
+SessionReader 将共享读取和首次处置互斥。同步架构查询使用 Reading 保护，异步架构查询与字段读取共用 ReadCoreAsync 的任务交接和故障处理。列数检查和基础架构回退均在读取保护内完成。共享读取期间拒绝第二次读取和调用方的处置请求，不创建处置任务或归还租约。打开、排空和释放读取器时，在租约保护内调用驱动判定事务是否失效，退出保护后再归还租约。失败或取消也要退出读取保护。共享读取器向扩展点返回的任务也用于标记读取状态。已完成任务视为空闲，由发起读取的处理器观察，下次读取或关闭时替换。收回时原子地阻止新读取，在收回方的执行上下文中等待并观察尚未完成的原任务，再释放资源。只有收回与任务发布或内部读取范围重叠时才建立一次性交接信号。读取结果交给操作，重复处置只共享清理结果。处理器和遗留读取均成功时报告提前退出，处理器失败时保留原异常，遗留读取的失败或取消及清理故障按顺序追加。没有拦截器时独立读取直接返回提供程序任务，调用方须串行读取和释放。
 
 DataSession.GuardReturning 保护引擎分派及直接调用 ReturningFeature.ExecuteAsync 的整个特性执行过程，包括普通写入、结果填充和特性清理。仅运行时类型恰为 ReturningFeature 时由特性自身进入保护。派生类可能重新实现接口，因此与其他自定义特性一样由引擎在分派前进入保护。禁止数据库事务仍允许 Session.Build 取得共享读取器。引擎传入的模拟回填委托按实际读取器开启 GuardReader，对共享 SessionReader 通过 FinishReadAsync 等待遗留读取。MySQL 返回值查询使用借用原生租约的 SessionReader，只关闭读取器，租约保留至临时表清理完成。未包装的原生读取器由填充回调自行等待读取完成。若提供程序尚未返回任务，借用方和收回方共用一次性交接机制。借用方只等待读取，不关闭读取器。特性负责释放自己创建的读取器和命令。DataSession.GuardReader 保护写入返回行的扩展点，退出时撤销本次登记。继承回调上下文不授予并发读取权限。框架内部通过 Reading 取得读取权限，直接调用提供程序读取，在作用域结束时清除活动标记并归还读取权限。Reading 仅用于独立异步方法，不能复制到并行操作或保存为字段。组合进入读取器、会话及根事务作用域只写一次执行上下文。退出时撤销登记并归还读取权限，异步方法返回时由运行时恢复调用方的执行上下文。流式枚举一次只读取和填充一行，保护不能跨越 yield return。池化迭代方法的 ValueTask 只消费一次。集合成员在同一范围内连续物化，逐行检查取消。
 

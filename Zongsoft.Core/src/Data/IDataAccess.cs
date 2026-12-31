@@ -64,6 +64,8 @@ public interface IDataAccess : IAsyncDisposable
 	ISchemaParser Schema { get; }
 	/// <summary>获取或设置数据序号程序。</summary>
 	IDataSequencer Sequencer { get; set; }
+	/// <summary>获取此访问器的数据库命令拦截器集合。</summary>
+	DataInterceptorCollection Interceptors { get; }
 	/// <summary>获取数据访问的过滤器集合。</summary>
 	ICollection<object> Filters { get; }
 	/// <summary>获取一个值，指示当前对象是否已被处置。</summary>

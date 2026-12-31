@@ -17,5 +17,6 @@
 		<object name="Filters" value="{static:Zongsoft.Data.DataEnvironment.Filters, Zongsoft.Data}" />
 		<object name="Validators" value="{static:Zongsoft.Data.DataEnvironment.Validators, Zongsoft.Data}" />
 		<object name="Populators" value="{static:Zongsoft.Data.DataEnvironment.Populators, Zongsoft.Data}" />
+		<object name="Interceptors" value="{static:Zongsoft.Data.DataEnvironment.Interceptors, Zongsoft.Data}" />
 	</extension>
 </plugin>

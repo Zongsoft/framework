@@ -34,7 +34,7 @@ internal sealed class DuckDBProberFeature : ProberFeature
 {
 	#region 公共方法
 	public override ValueTask<IReadOnlyList<Field>> ProbeAsync(IDataSource source, IDataCommand command, CancellationToken cancellation = default) =>
-		this.ProbeTextAsync(source, command, null, cancellation);
+		this.ProbeTextAsync(source, command, cancellation);
 
 	public override async ValueTask<Procedure> ProbeAsync(IDataSource source, DataCommandMutability? mutability, string script, IReadOnlyList<Procedure.Parameter> parameters, CancellationToken cancellation = default)
 	{
@@ -78,7 +78,34 @@ internal sealed class DuckDBProberFeature : ProberFeature
 				}
 
 				var resolved = ResolveParameters(parameters, detected, "$@", StringComparer.OrdinalIgnoreCase);
-				var fields = new Field[ColumnCount(statement)];
+				var columnCount = ColumnCount(statement);
+
+				// DuckDB 的预编译列也可能描述状态或影响行数，不能按列名推断是否返回数据。
+				switch(NativeMethods.PreparedStatements.DuckDBPreparedStatementType(statement))
+				{
+					case DuckDBStatementType.Select:
+					case DuckDBStatementType.Explain:
+						break;
+					case DuckDBStatementType.Insert:
+					case DuckDBStatementType.Update:
+					case DuckDBStatementType.Delete:
+					case DuckDBStatementType.MergeInto:
+						// 单列 BIGINT 也可能来自 RETURNING，留给实际查询确定。
+						if(columnCount == 1 && ColumnType(statement, 0) == DuckDBType.BigInt)
+							return new(resolved) { Mutability = mutability };
+						break;
+					case DuckDBStatementType.Create:
+					case DuckDBStatementType.Alter:
+					case DuckDBStatementType.Drop:
+					case DuckDBStatementType.Transaction:
+					case DuckDBStatementType.Set:
+					case DuckDBStatementType.VariableSet:
+						return new(resolved, []) { Mutability = mutability };
+					default:
+						return new(resolved) { Mutability = mutability };
+				}
+
+				var fields = new Field[columnCount];
 
 				for(int i = 0; i < fields.Length; i++)
 				{

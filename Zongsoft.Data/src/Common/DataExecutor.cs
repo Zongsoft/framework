@@ -146,7 +146,7 @@ public class DataExecutor : IDataExecutor
 
 		try
 		{
-			command = context.Session.Build(context, statement);
+			command = context.Session.BuildCommand(context, statement);
 			continued = await command.ExecuteNonQueryAsync(cancellation).ConfigureAwait(false) > 0;
 		}
 		catch(Exception exception)

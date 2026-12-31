@@ -15,6 +15,7 @@
  */
 
 using System;
+using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
@@ -32,29 +33,43 @@ namespace Zongsoft.Data.SQLite;
 internal sealed class SQLiteProberFeature : ProberFeature
 {
 	public override ValueTask<IReadOnlyList<Field>> ProbeAsync(IDataSource source, IDataCommand command, CancellationToken cancellation = default) =>
-		this.ProbeTextAsync(source, command, null, cancellation);
+		this.ProbeTextAsync(source, command, cancellation);
 
 	public override async ValueTask<Procedure> ProbeAsync(IDataSource source, DataCommandMutability? mutability, string script, IReadOnlyList<Procedure.Parameter> parameters, CancellationToken cancellation = default)
 	{
-		// PRAGMA 可在编译阶段改变连接状态，只准备普通查询和数据操作。
-		var start = SkipTrivia(script);
-		var length = 0;
-		while(length < start.Length && char.IsAsciiLetter(start[length]))
-			length++;
-
-		if(start[..length].ToString().ToUpperInvariant() is not ("SELECT" or "WITH" or "VALUES" or "INSERT" or "UPDATE" or "DELETE" or "REPLACE") || script.Contains('\0'))
+		if(script.Contains('\0'))
 			throw UnsupportedScript();
 
 		await using var connection = await DataConnectorManager.GetConnector(source).ConnectAsync(cancellation).ConfigureAwait(false);
 		var database = ((SqliteConnection)connection).Handle;
-		var status = raw.sqlite3_prepare_v2(database, script, out var statement, out var tail);
+
+		// 部分 PRAGMA 在编译时就会改变连接状态，由 SQLite 的授权回调限制预编译操作。
+		var status = raw.sqlite3_set_authorizer(database, Authorize, null);
+		if(status != raw.SQLITE_OK)
+			throw new SqliteException(raw.sqlite3_errmsg(database).utf8_to_string(), status);
+
+		sqlite3_stmt statement;
+		string tail;
+
+		try
+		{
+			status = raw.sqlite3_prepare_v2(database, script, out statement, out tail);
+		}
+		finally
+		{
+			raw.sqlite3_set_authorizer(database, (delegate_authorizer)null, null);
+		}
 
 		using(statement)
 		{
+			if(status == raw.SQLITE_AUTH)
+				throw UnsupportedScript();
 			if(status != raw.SQLITE_OK)
 				throw new SqliteException(raw.sqlite3_errmsg(database).utf8_to_string(), status);
 
-			if(!SkipTrivia(tail).IsEmpty)
+			// 没有第二个分号时，只有空白和注释能保持前一语句完整。换行结束行注释。
+			if(statement == null || statement.IsInvalid ||
+			   !string.IsNullOrWhiteSpace(tail) && (tail.Contains(';') || raw.sqlite3_complete(";" + tail + "\n") != 1))
 				throw UnsupportedScript();
 
 			var detected = new List<Procedure.Parameter>();
@@ -85,32 +100,15 @@ internal sealed class SQLiteProberFeature : ProberFeature
 		}
 	}
 
-	private static ReadOnlySpan<char> SkipTrivia(ReadOnlySpan<char> text)
+	private static int Authorize(object state, int action, utf8z first, utf8z second, utf8z database, utf8z trigger) => action switch
 	{
-		while(!(text = text.TrimStart()).IsEmpty)
-		{
-			if(text.StartsWith("--"))
-			{
-				var end = text.IndexOf('\n');
-				if(end < 0)
-					return [];
+		raw.SQLITE_SELECT or raw.SQLITE_READ or raw.SQLITE_FUNCTION or raw.SQLITE_RECURSIVE or
+		raw.SQLITE_INSERT or raw.SQLITE_UPDATE or raw.SQLITE_DELETE => raw.SQLITE_OK,
+		_ => raw.SQLITE_DENY,
+	};
 
-				text = text[(end + 1)..];
-			}
-			else if(text.StartsWith("/*"))
-			{
-				var end = text[2..].IndexOf("*/");
-				if(end < 0)
-					throw UnsupportedScript();
-
-				text = text[(end + 4)..];
-			}
-			else
-				break;
-		}
-
-		return text;
-	}
+	internal static Field GetField(DbColumn column) =>
+		column.ToField(GetDataType(column.DataTypeName?.ToUpperInvariant(), null, column));
 
 	private static Field GetField(string name, string declaration)
 	{
@@ -134,30 +132,7 @@ internal sealed class SQLiteProberFeature : ProberFeature
 			type = type[..start].TrimEnd();
 		}
 
-		var dataType = type switch
-		{
-			"INTEGER" or "BIGINT" or "INT8" => DataType.Int64,
-			"INT" or "MEDIUMINT" => DataType.Int32,
-			"SMALLINT" or "INT2" => DataType.Int16,
-			"TINYINT" => size == 1 ? DataType.Boolean : DataType.SByte,
-			"UNSIGNED TINYINT" => DataType.Byte,
-			"UNSIGNED SMALLINT" => DataType.UInt16,
-			"UNSIGNED INT" or "UNSIGNED INTEGER" => DataType.UInt32,
-			"UNSIGNED BIGINT" => DataType.UInt64,
-			"REAL" or "DOUBLE" or "DOUBLE PRECISION" => DataType.Double,
-			"FLOAT" => DataType.Single,
-			"TEXT" or "NVARCHAR" or "CLOB" => DataType.String,
-			"VARCHAR" => DataType.AnsiString,
-			"CHAR" => DataType.AnsiStringFixedLength,
-			"NCHAR" => DataType.StringFixedLength,
-			"BLOB" or "BINARY" or "VARBINARY" => DataType.Binary,
-			"NUMERIC" or "DECIMAL" => DataType.Decimal,
-			"BOOL" or "BOOLEAN" => DataType.Boolean,
-			"DATE" => DataType.Date,
-			"TIME" => DataType.Time,
-			"DATETIME" => DataType.DateTime,
-			_ => DataType.Object,
-		};
+		var dataType = GetDataType(type, size) ?? DataType.Object;
 
 		return dataType.DbType switch
 		{
@@ -168,4 +143,33 @@ internal sealed class SQLiteProberFeature : ProberFeature
 			_ => new(name, dataType),
 		};
 	}
+
+	private static DataType GetDataType(string type, int? size, DbColumn column = null) => type switch
+	{
+		"INTEGER" or "BIGINT" or "INT8" => DataType.Int64,
+		"INT" or "MEDIUMINT" => DataType.Int32,
+		"SMALLINT" or "INT2" => DataType.Int16,
+		// 读取器只提供基础类型名称时无法区分 TINYINT 和 TINYINT(1)。
+		"TINYINT" when column != null => DataType.Object,
+		"TINYINT" => size == 1 ? DataType.Boolean : DataType.SByte,
+		"UNSIGNED TINYINT" => DataType.Byte,
+		"UNSIGNED SMALLINT" => DataType.UInt16,
+		"UNSIGNED INT" or "UNSIGNED INTEGER" => DataType.UInt32,
+		"UNSIGNED BIGINT" => DataType.UInt64,
+		"REAL" or "DOUBLE" or "DOUBLE PRECISION" => DataType.Double,
+		"FLOAT" => DataType.Single,
+		"TEXT" or "NVARCHAR" or "CLOB" => DataType.String,
+		"VARCHAR" => DataType.AnsiString,
+		"CHAR" => DataType.AnsiStringFixedLength,
+		"NCHAR" => DataType.StringFixedLength,
+		// 无声明的表达式在零行或 NULL 时也会被提供程序标成 BLOB。
+		"BLOB" when column?.IsExpression == true => DataType.Object,
+		"BLOB" or "BINARY" or "VARBINARY" => DataType.Binary,
+		"NUMERIC" or "DECIMAL" => DataType.Decimal,
+		"BOOL" or "BOOLEAN" => DataType.Boolean,
+		"DATE" => DataType.Date,
+		"TIME" => DataType.Time,
+		"DATETIME" => DataType.DateTime,
+		_ => null,
+	};
 }

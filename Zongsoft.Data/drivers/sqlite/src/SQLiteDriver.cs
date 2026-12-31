@@ -16,8 +16,8 @@
 
 using System;
 using System.Data;
-using System.Threading;
 using System.Data.Common;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
@@ -25,8 +25,9 @@ using System.Collections.Concurrent;
 using Microsoft.Data.Sqlite;
 
 using Zongsoft.Data.Common;
-using Zongsoft.Data.Features;
 using Zongsoft.Data.Common.Expressions;
+using Zongsoft.Data.Features;
+using Zongsoft.Data.Exploring;
 
 namespace Zongsoft.Data.SQLite;
 
@@ -47,6 +48,7 @@ public partial class SQLiteDriver : DataDriverBase
 		this.Getter = new SQLiteGetter();
 		this.Setter = new SQLiteSetter();
 		this.Features.Set<IProberFeature>(new SQLiteProberFeature());
+		this.Features.Set<Func<DbColumn, Field>>(SQLiteProberFeature.GetField);
 		this.Features.Set<IReturningFeature>(new ReturningFeature(older: false));
 	}
 	#endregion

@@ -4,7 +4,6 @@ using System.Threading.Tasks;
 using System.Collections.Generic;
 
 using Zongsoft.Data.Common;
-using Zongsoft.Data.Features;
 using Zongsoft.Data.Exploring;
 using Zongsoft.Data.Metadata;
 
@@ -14,20 +13,6 @@ namespace Zongsoft.Data.Influx.Tests;
 [Collection(nameof(ProberTest))]
 public class ProberTest
 {
-	[Fact]
-	public async Task ParametersOnlyAsync()
-	{
-		var cancellation = TestContext.Current.CancellationToken;
-		var feature = InfluxDriver.Instance.Features.Get<IProberFeature>();
-		var source = new DataSource("Probe", "Unused", InfluxDriver.NAME);
-		var operation = await feature.ProbeAsync(source, null, "SELECT $store, $store, '$skip'", [], cancellation);
-		var parameter = Assert.Single(operation.Parameters);
-		Assert.Equal("store", parameter.Name);
-		Assert.Equal(DataType.Object, parameter.Type);
-		Assert.Null(operation.Result);
-		await Assert.ThrowsAsync<NotSupportedException>(async () => await feature.ProbeAsync(source, null, "SELECT $", [], cancellation));
-	}
-
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
@@ -43,10 +28,12 @@ public class ProberTest
 			await using var access = new DataAccess(settings.Name, new DataAccessOptions([settings], mapping: mapping));
 			var prober = Assert.Single(access.Explorer.Probers);
 			var script = "SELECT * FROM sales WHERE x=$store OR y=$store";
-			var hint = new Procedure.Parameter("Store", DataType.Int32);
+			var hint = new Procedure.Parameter("Store", DataType.Int32) { Alias = "store" };
 			var procedure = await prober.ProbeAsync(DataCommandMutability.None, script, [hint], cancellation);
 			var parameter = Assert.Single(procedure.Parameters);
 
+			Assert.Null(procedure.Result);
+			Assert.Same(hint, parameter);
 			Assert.Equal("Store", parameter.Name);
 			Assert.Equal("store", parameter.Alias);
 			Assert.False(parameter.HasDefaultValue);
@@ -65,11 +52,6 @@ public class ProberTest
 
 			Assert.Equal("store", Assert.Single(dictionary).Key);
 			Assert.Equal(42, Convert.ToInt32(dictionary["store"]));
-
-			var wrong = new Procedure.Parameter("Store", DataType.Int32) { Alias = ":store" };
-
-			await Assert.ThrowsAsync<ArgumentException>(async () => await prober.ProbeAsync(script, [wrong], cancellation));
-			await Assert.ThrowsAsync<ArgumentException>(async () => await prober.ProbeAsync("SELECT * FROM sales WHERE x=$a OR y=$A", cancellation));
 		}
 		finally
 		{

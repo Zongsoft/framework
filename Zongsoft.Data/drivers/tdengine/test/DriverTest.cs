@@ -1,16 +1,16 @@
 using System;
 using System.Data;
-using System.Threading;
-using System.Reflection;
 using System.Data.Common;
+using System.Threading;
 using System.Threading.Tasks;
+using System.Reflection;
 using System.Collections.Generic;
 
 using TDengine.Driver;
 
 using Zongsoft.Data.Common;
-using Zongsoft.Data.Metadata;
 using Zongsoft.Data.Common.Expressions;
+using Zongsoft.Data.Metadata;
 
 namespace Zongsoft.Data.TDengine.Tests;
 
@@ -112,7 +112,7 @@ public sealed class DriverTest() : Zongsoft.Data.Tests.ExpressionVisitorTestBase
 	[InlineData(true, false)]
 	[InlineData(false, true)]
 	[InlineData(false, false)]
-	public async Task ReadOnlyTextBindsInPlaceholderOrderAsync(bool strict, bool declared)
+	public async Task ReadOnlyTextBindsInPlaceholderOrderAsync(bool strict, bool alias)
 	{
 		DataEnvironment.Drivers.Add(TDengineDriver.Instance);
 
@@ -125,19 +125,18 @@ public sealed class DriverTest() : Zongsoft.Data.Tests.ExpressionVisitorTestBase
 			var prober = Assert.Single(access.Explorer.Probers);
 			var script = "SELECT * FROM meters WHERE a=? AND b=? --?";
 
+			var placeholder = alias ? "?" : null;
 			var procedure = await prober.ProbeAsync(DataCommandMutability.None, script,
-				declared ? [new("Store", DataType.Int32), new("Amount", DataType.Int32)] : null, cancellation);
-			var first = declared ? "Store" : "p1";
-			var second = declared ? "Amount" : "p2";
+				[new("Store", DataType.Int32) { Alias = placeholder }, new("Amount", DataType.Int32) { Alias = placeholder }], cancellation);
 
-			Assert.Equal(first, procedure.Parameters[0].Name);
-			Assert.Equal("?", procedure.Parameters[0].Alias);
-			Assert.Equal(second, procedure.Parameters[1].Name);
-			Assert.Equal("?", procedure.Parameters[1].Alias);
+			Assert.Empty((await prober.ProbeAsync(script, cancellation)).Parameters);
+			Assert.Null(procedure.Result);
+			Assert.Equal("Store", procedure.Parameters[0].Name);
+			Assert.Equal("Amount", procedure.Parameters[1].Name);
 
 			var command = mapping.Commands.Script(prober.Driver, script, procedure);
 			using var context = new DataExecuteContext(access, command.QualifiedName, true, typeof(int),
-				[new Parameter(second, 42), new Parameter(first, 88)], new DataExecuteOptions { Strict = strict });
+				[new Parameter("Amount", 42), new Parameter("Store", 88)], new DataExecuteOptions { Strict = strict });
 			await using var session = context.Session;
 			await using var iterator = new TDengineExecutionStatementBuilder().BuildAsync(context, cancellation).GetAsyncEnumerator(cancellation);
 
@@ -145,8 +144,8 @@ public sealed class DriverTest() : Zongsoft.Data.Tests.ExpressionVisitorTestBase
 
 			await using var native = TDengineDriver.Instance.CreateCommand(context, iterator.Current);
 
-			Assert.Equal("p1", native.Parameters[0].ParameterName);
-			Assert.Equal("p2", native.Parameters[1].ParameterName);
+			Assert.Equal(alias ? "p1" : "Store", native.Parameters[0].ParameterName);
+			Assert.Equal(alias ? "p2" : "Amount", native.Parameters[1].ParameterName);
 
 			await VerifyQueryAsync(native);
 		}

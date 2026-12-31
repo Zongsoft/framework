@@ -16,16 +16,61 @@
 
 using System;
 using System.Data;
+using System.Data.Common;
 using System.Collections;
 using System.Collections.Generic;
 
 using Npgsql;
 using NpgsqlTypes;
 
+using Zongsoft.Data.Exploring;
+
 namespace Zongsoft.Data.PostgreSql;
 
 internal static class PostgreSqlUtility
 {
+	#region 结果字段
+	internal static Field GetField(DbColumn column)
+	{
+		var name = (column as Npgsql.Schema.NpgsqlDbColumn)?.PostgresType?.InternalName ?? column.DataTypeName;
+		return column.ToField(GetFieldType(name, column.DataType));
+	}
+
+	internal static DataType GetFieldType(string name, Type fallback = null)
+	{
+		if(name != null && (name.StartsWith('_') || name.EndsWith("[]", StringComparison.Ordinal)))
+		{
+			var element = GetFieldType(name.StartsWith('_') ? name[1..] : name[..^2], fallback?.GetElementType());
+			return DataType.Get($"{element.Name}[]");
+		}
+
+		return GetScalarType(name) ?? DataType.Get(fallback) ?? DataType.Object;
+	}
+
+	private static DataType GetScalarType(string type) => type switch
+	{
+		"bool" => DataType.Boolean,
+		"int2" => DataType.Int16,
+		"int4" => DataType.Int32,
+		"int8" => DataType.Int64,
+		"float4" => DataType.Single,
+		"float8" => DataType.Double,
+		"numeric" => DataType.Decimal,
+		"text" or "varchar" or "bpchar" => DataType.String,
+		"date" => DataType.Date,
+		"time" => DataType.Time,
+		"timestamp" => DataType.DateTime,
+		"timestamptz" or "timestamp with time zone" => DataType.DateTimeOffset,
+		"bytea" => DataType.Binary,
+		"uuid" => DataType.Guid,
+		"json" or "jsonb" => DataType.Json,
+		"xml" => DataType.Xml,
+		"money" => DataType.Currency,
+		_ => null,
+	};
+	#endregion
+
+	#region 类型转换
 	internal static object GetTimestamp(object value, bool withTimeZone) => value switch
 	{
 		null or DBNull => DBNull.Value,
@@ -69,10 +114,7 @@ internal static class PostgreSqlUtility
 
 	public static NpgsqlDbType GetDataType(this DataType type)
 	{
-		if(type.DbType == DbType.Object)
-			return Enum.Parse<NpgsqlDbType>(type.Name, true);
-
-		var dbType = type.DbType.GetDataType();
+		var dbType = type.DbType == DbType.Object ? Enum.Parse<NpgsqlDbType>(type.Name, true) : type.DbType.GetDataType();
 		return type.IsArray ? NpgsqlDbType.Array | dbType : dbType;
 	}
 
@@ -217,4 +259,5 @@ internal static class PostgreSqlUtility
 			_ => null,
 		};
 	}
+	#endregion
 }

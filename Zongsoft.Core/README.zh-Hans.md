@@ -42,13 +42,15 @@ dotnet add package Zongsoft.Core
   > [普通设置（Settings）与连接设置（ConnectionSettings）](docs/settings.zh-Hans.md)、配置绑定和识别、[XML 配置提供程序与处理指令](docs/xml-configuration.zh-Hans.md)、[数据库配置](docs/settings.zh-Hans.md#数据库配置)、[Profile/INI 解析、指令扩展及变量视图](docs/profiles.zh-Hans.md)，以及与 `Microsoft.Extensions.Options` 的集成。
 - **数据抽象** _(`Zongsoft.Data`)_
   > 查询条件、条件集合、范围、分页、排序、操作数、模型描述、数据访问/数据服务契约、操作选项和事件、元数据模型、归档契约和事务基础类型。
+  > `DataType.Get(typeof(byte[]))` 返回 `DataType.Binary`，与 `DataType.Get("byte[]")` 一致。二进制值数组使用 `byte[][]`，单字节数值数组可显式声明为 `tinyint[]`。
+  >
   > 通过 [`IDataExplorer`](src/Data/IDataExplorer.cs) 浏览映射对象并查找指定驱动的 [`IDataProber`](src/Data/IDataProber.cs)。引入 `Zongsoft.Data.Exploring` 后，可对模型描述或实体调用 `ToTablature()`，对命令调用 `ToProcedure()`。 `Procedure.Mutability` 表示操作的读写特性。`null` 表示未知，`DataCommandMutability.None` 表示只读。
   >
   > 在属性登记完成后，用 `entity.SetKey("Store", "Id")` 按顺序定义整个主键，`entity.SetKey()` 清除主键。实体和模型单值属性的 `IsPrimaryKey` 都是只读的。实体绑定到映射后，其属性不能转移给其他实体。
   >
   > 在模型上用 `[Model(Key = [nameof(Store), nameof(Id)])]` 按逻辑属性名声明主键。特性会将键成员设为不可空、可排序。手工设置 `model.Key` 时请使用 `model.Properties` 中的单值属性实例，这只改变主键及其顺序。赋值 `null` 或空数组可清除主键。`ToEntity()`、`ToTablature()` 和 JSON 中的主键名称数组均保持这一顺序。
   >
-  > `ToTablature()` 按名称合并继承成员，忽略大小写，采用最近的声明。主键按声明顺序引用最终字段。转换模型的跳跃关联（如 `Store:Owner`）时，请提供目标属性类型或可解析的直接导航。无法确定目标时会抛出 `InvalidOperationException`。已知变化性且无需提供参数声明时，可以调用 `prober.ProbeAsync(mutability, script, cancellation)`。
+  > `ToTablature()` 按名称合并继承成员，忽略大小写，采用最近的声明。主键按声明顺序引用最终字段。转换模型的跳跃关联（如 `Store:Owner`）时，请提供目标属性类型或可解析的直接导航。无法确定目标时会抛出 `InvalidOperationException`。已知变化性且脚本没有参数时，可以调用 `prober.ProbeAsync(mutability, script, cancellation)`。
 - **服务** _(`Zongsoft.Services`)_
   > 应用上下文和应用模块、服务注册/发现辅助类型、依赖元数据、模块化服务、服务访问器和分布式锁抽象。
 - **缓存** _(`Zongsoft.Caching`)_
@@ -291,6 +293,12 @@ UpdateAsync 使用 TryGetValue 向模型回填确定的主键等值常量。IN�
 状态机使用 `await using`，通过 `await machine.RunAsync(state, description, cancellation)` 发起流转。每次运行完成后再开始下一次或释放状态机；释放会等待状态持久化与事务终结。
 
 `DataDictionary.GetDictionariesAsync<T>(items, cancellation)` 将内存集合转换为数据字典异步序列；异步输入使用 `GetDictionariesAsync<T, TSource>(items, cancellation)`。需要逐条准备数据时，在令牌前传入 `Func<IDataDictionary<T>, CancellationToken, ValueTask>` 回调。枚举时按输入顺序等待回调，跳过空元素，不预先读取整个集合。
+
+### 命令拦截器
+
+通过 `accessor.Interceptors.Add(interceptor)` 为一个访问器登记 [`IDataInterceptor`](src/Data/IDataInterceptor.cs)。只实现关心的回调即可。同一集合重复登记同一个实例时，`Add` 返回 `false`。调用 `Remove(interceptor)` 取消登记，集合不会释放该实例。
+
+多个请求可以共享一个访问器，拦截器可能被并发调用。用 `DataInterceptionContext.Context` 关联同一次操作的多条命令，用 `Parameters` 在单条命令的回调间传递状态。参见[登记与执行顺序](../Zongsoft.Data/README.zh-Hans.md#命令拦截器)。
 
 ## 数据验证与结果处理
 

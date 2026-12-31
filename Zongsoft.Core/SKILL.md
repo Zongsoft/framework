@@ -77,9 +77,15 @@ DataUpdateContextBase 保持单条更新契约；业务后置过滤器若额外�
 
 DataDictionary.GetDictionariesAsync<T> 转换内存集合，GetDictionariesAsync<T, TSource> 转换异步数据源；公共工厂只负责字典转换与逐条等待 handle，服务授权、模式准备、OnModel 和验证保持在调用方。无回调入口接受末尾可选令牌；带回调入口的 handle 必填，允许显式 null。保留惰性枚举、空元素跳过和源枚举器的释放语义，不缓冲或重复消费输入。
 
+## 命令拦截契约
+
+`IDataAccess.Interceptors` 是实例级登记入口。维护 `IDataInterceptor`、`DataInterceptionContext`、`DataInterceptionStatistics`、`DataInterceptionDuration` 与 `DataInterceptorCollection` 时保持 Core 独立于数据引擎。集合按引用去重，写入时替换快照。重复登记同一实例返回 `false`。移除和清空只取消登记，不释放实例。上下文的 `Context` 标识数据访问操作，`Parameters` 延迟创建，仅属于一次命令执行。全局挂载、时序和异步收尾见[数据引擎技能](../Zongsoft.Data/SKILL.md#命令拦截)。
+
 ## 数据对象描述
 
 `src/Data/Exploring` 的 Tablature、Procedure 与 Field 独立保存逻辑描述。通过 ExplorerExtension 从 ModelDescriptor、IDataEntity 和 IDataCommand 转换，禁止持有模型或映射的反向引用。ToProcedure 复制命令的 Mutability。IDataProber 的简写重载传入未知变化性，完整重载按变化性、脚本、参数和取消令牌的顺序接收声明。Script(driver, script, procedure) 只取变化性与参数，缺少变化性时在登记前抛出 ArgumentException。Key 引用 Fields 成员，Result 为空引用表示未知，空集合表示确定没有表格结果。按名称访问的成员使用 ReadOnlyNamedCollection，名称不可变。浏览接口与探查接口位于 src/Data，驱动逻辑在 Zongsoft.Data。
+
+DataType.Get(Type) 在解开数组元素之前将 byte[] 映射为 Binary，与字符串别名和 JSON 往返保持一致。byte[][] 仍为 Binary 数组。
 
 检查 ToTablature 时，按继承层次覆盖同名成员后再解析关联，主键引用最终字段。模型跳跃关联仅使用属性类型或可解析的直接导航，不能从 Mapping 反查。实体和模型的零长度、零精度表示未指定，精度非零时保留零标度。命令参数的可空精度、标度和 Nullable 按声明复制。ProbeAsync(mutability, script, cancellation) 的令牌必填。
 

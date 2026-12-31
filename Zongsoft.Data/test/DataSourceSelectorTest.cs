@@ -114,6 +114,36 @@ public class DataSourceSelectorTest
 	}
 
 	[Fact]
+	public async Task ProberWithoutFeaturePreservesDeclarationsAsync()
+	{
+		var providers = new Sources(new DataSourceMocker("Test", "Sample"), new DataSourceMocker("Test#1", "sample"));
+		await using var access = new DataAccess("Test", new DataAccessOptions(mapping: new Mapping()));
+		access.Provider.Multiplexer = providers;
+		var prober = Assert.Single(access.Explorer.Probers);
+		var cancellation = TestContext.Current.CancellationToken;
+		var store = new Procedure.Parameter("Store", DataType.Int32) { Alias = "id", DefaultValue = null };
+		var script = "SELECT @id AS Store";
+
+		var procedure = await prober.ProbeAsync(DataCommandMutability.None, script, [store], cancellation);
+
+		Assert.Equal("Sample", prober.Driver);
+		Assert.Null(procedure.Result);
+		Assert.Same(store, Assert.Single(procedure.Parameters));
+		Assert.Equal(DataCommandMutability.None, procedure.Mutability);
+
+		var unknown = await prober.ProbeAsync(script, cancellation);
+
+		Assert.Empty(unknown.Parameters);
+		Assert.Null(unknown.Result);
+		Assert.Null(unknown.Mutability);
+
+		await Assert.ThrowsAsync<ArgumentException>(async () => await prober.ProbeAsync(" ", cancellation));
+		await Assert.ThrowsAsync<ArgumentException>(async () => await prober.ProbeAsync(script, [store, new("store", DataType.Int32)], cancellation));
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await prober.ProbeAsync(script, new CancellationToken(true)));
+		Assert.Equal(0, providers.Selections);
+	}
+
+	[Fact]
 	public async Task ProbersCaptureFeatureAndForwardCancellation()
 	{
 		var primary = new DataSourceMocker("Test", "Sample");

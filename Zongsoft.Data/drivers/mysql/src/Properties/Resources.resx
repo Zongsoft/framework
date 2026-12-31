@@ -178,6 +178,9 @@
   <data name="MySql.Settings.ConvertZeroDateTime" xml:space="preserve">
     <value>Convert Zero DateTime</value>
   </data>
+	<data name="ExecutionStatement.MixedParameters.Message" xml:space="preserve">
+		<value>Named and positional parameters cannot be mixed in a MySQL command.</value>
+	</data>
 	<data name="ExpressionVisitor.StatementUnsupported.Message" xml:space="preserve">
 		<value>Not supported &apos;{0}&apos; statement.</value>
 	</data>

@@ -75,7 +75,7 @@ public class DeleteStatement : MutateStatement
 		private static async ValueTask CheckAsync(IDataAccessContext context, DeleteStatement deletion, TableIdentifier target, IDataEntityComplexProperty property, CancellationToken cancellation)
 		{
 			var check = CreateCheck(((IAliasable)context).Aliaser, deletion, target, property);
-			var command = context.Session.Build(context, check);
+			var command = context.Session.BuildCommand(context, check);
 
 			try
 			{
@@ -91,11 +91,11 @@ public class DeleteStatement : MutateStatement
 			}
 			catch(Exception exception)
 			{
-				await DataSession.ReleaseAfterFailureAsync(command, exception).ConfigureAwait(false);
+				await DataSession.ReleaseReaderAsync(null, command, exception).ConfigureAwait(false);
 				throw;
 			}
 
-			await command.DisposeAsync().ConfigureAwait(false);
+			await DataSession.ReleaseReaderAsync(null, command).ConfigureAwait(false);
 		}
 
 		private static SelectStatement CreateCheck(Aliaser aliaser, DeleteStatement deletion, TableIdentifier target, IDataEntityComplexProperty property)

@@ -17,17 +17,19 @@
 
 ## Script probing
 
-Use `ProbeAsync(script, cancellation)` to identify parameters locally. Declare `DataCommandMutability.None` only for a query you know is read-only. For a single `SELECT`, including a query starting with `WITH`, the driver sends a query with `LIMIT 0` in a separate read-only transaction. It reads the first result set’s column definitions and rolls back. Parameters remaining in the probe query bind as database nulls. Use explicit casts and aliases for computed columns.
+`accessor.Explorer.Probers["MySql"].ProbeAsync(script, parameters, cancellation)`
+
+Declare every parameter. `ProbeAsync` preserves declarations and mutability without connecting to the database or rewriting the script. `Result` remains `null` even for read-only queries. During actual execution, call `await context.Reader.GetFieldsAsync(cancellation)` in `IDataInterceptor.OnFetchingAsync` to get fields, including those of a zero-row result.
 
 ```csharp
 var prober = accessor.Explorer.Probers["MySql"];
-var procedure = await prober.ProbeAsync(DataCommandMutability.None, script, cancellation: cancellation);
+var script = "SELECT SUM(Amount) AS NetAmount FROM Sales WHERE StoreId = @id";
+var store = new Zongsoft.Data.Exploring.Procedure.Parameter("Store", DataType.Int32) { Alias = "id" };
+var procedure = await prober.ProbeAsync(DataCommandMutability.None, script, [store], cancellation);
 var command = accessor.Mapping.Commands.Script(prober.Driver, script, procedure);
 ```
 
-Use named parameters (`@name` or `?name`) or positional parameters (bare `?`) throughout each MySQL text command. Mixing them fails during probing and execution. Probing replaces only a final outer `LIMIT count`, `LIMIT offset,count` or `LIMIT count OFFSET offset`. It preserves all original parameters and constant limits in nested queries. If pagination is ambiguous or a nested limit uses parameters, the driver skips the query and returns a null `Result`.
-
-The same rules apply to named text commands with `mutability="none"`. Stored procedures, writable scripts and scripts of unknown mutability skip the query and return a null `Result`. A zero-row query still reaches the database and may have side effects. Use a read-only account and probe only trusted queries.
+Choose either named parameters (`@name` or `?name`) or positional parameters (bare `?`) for each text command. Declare positional parameters in order with `Alias = "?"`. Command construction rejects mixed declarations. The framework does not inspect SQL text. A mismatch between declarations and placeholders can bind values to the wrong positions.
 
 ## When to Use This Driver
 

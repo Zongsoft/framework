@@ -17,7 +17,6 @@ internal sealed class MySqlReplay
 
 	public CancellationToken Cancellation { get; }
 	public bool IsActive { get; private set; }
-	public bool IsReadOnly { get; private set; }
 	public int Commands { get; private set; }
 	public int Commits { get; private set; }
 	public int Rollbacks { get; private set; }
@@ -78,7 +77,6 @@ internal sealed class MySqlReplay
 			if(sql.StartsWith("START TRANSACTION", StringComparison.OrdinalIgnoreCase))
 			{
 				this.IsActive = true;
-				this.IsReadOnly = sql.Contains("READ ONLY", StringComparison.OrdinalIgnoreCase);
 			}
 			else if(sql.StartsWith("COMMIT", StringComparison.OrdinalIgnoreCase))
 			{

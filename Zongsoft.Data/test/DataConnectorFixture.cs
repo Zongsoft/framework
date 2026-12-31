@@ -6,10 +6,11 @@ using System.Threading.Tasks;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
 
 using Zongsoft.Data.Common;
-using Zongsoft.Data.Features;
 using Zongsoft.Data.Common.Expressions;
+using Zongsoft.Data.Features;
 
 namespace Zongsoft.Data.Tests;
 
@@ -42,6 +43,7 @@ public partial class DataConnectorTest
 		public Func<CancellationToken, Task<bool>> Read { get; set; }
 		public Func<CancellationToken, Task<bool>> NextResult { get; set; }
 		public Func<CancellationToken, Task<bool>> ReadField { get; set; }
+		public Func<CancellationToken, Task> ReadSchema { get; set; }
 		public Func<Task> ConnectionDispose { get; set; }
 		public Func<Task> TransactionDispose { get; set; }
 		public Func<Task> CommandDispose { get; set; }
@@ -292,6 +294,20 @@ public partial class DataConnectorTest
 		{
 			Interlocked.Increment(ref _nextResultCount);
 			return driver.NextResult != null && await driver.NextResult(cancellationToken);
+		}
+		public override async Task<ReadOnlyCollection<DbColumn>> GetColumnSchemaAsync(CancellationToken cancellationToken = default)
+		{
+			if(driver.ReadSchema != null)
+				await driver.ReadSchema(cancellationToken);
+
+			return await base.GetColumnSchemaAsync(cancellationToken);
+		}
+		public override async Task<DataTable> GetSchemaTableAsync(CancellationToken cancellationToken = default)
+		{
+			if(driver.ReadSchema != null)
+				await driver.ReadSchema(cancellationToken);
+
+			return null;
 		}
 		public override string GetName(int ordinal) => ordinal == 0 ? "Value" : throw new IndexOutOfRangeException();
 		public override int GetOrdinal(string name) => name == "Value" ? 0 : throw new IndexOutOfRangeException();

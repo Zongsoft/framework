@@ -17,17 +17,19 @@
 
 ## 脚本探查
 
-使用 `ProbeAsync(script, cancellation)` 可以在本地识别脚本参数。只对确认只读的脚本声明 `DataCommandMutability.None`。对单条 `SELECT` 查询（包括以 `WITH` 开始的查询），驱动在独立只读事务中发送带 `LIMIT 0` 的查询，读取首个结果集的列定义后回滚。保留在探查查询中的参数以数据库空值绑定，建议为计算列指定类型转换和列别名。
+`accessor.Explorer.Probers["MySql"].ProbeAsync(script, parameters, cancellation)`
+
+请完整声明参数。`ProbeAsync` 保留声明和读写特性，不连接数据库或改写脚本。无论是否声明只读，`Result` 均为 `null`。实际执行查询时，在 `IDataInterceptor.OnFetchingAsync` 中调用 `await context.Reader.GetFieldsAsync(cancellation)` 获取字段。零行结果也可提供字段。
 
 ```csharp
 var prober = accessor.Explorer.Probers["MySql"];
-var procedure = await prober.ProbeAsync(DataCommandMutability.None, script, cancellation: cancellation);
+var script = "SELECT SUM(Amount) AS NetAmount FROM Sales WHERE StoreId = @id";
+var store = new Zongsoft.Data.Exploring.Procedure.Parameter("Store", DataType.Int32) { Alias = "id" };
+var procedure = await prober.ProbeAsync(DataCommandMutability.None, script, [store], cancellation);
 var command = accessor.Mapping.Commands.Script(prober.Driver, script, procedure);
 ```
 
-探查和执行同一条 MySQL 文本命令时，命名参数（`@name` 或 `?name`）与位置参数（裸 `?`）不能混用。探查只改写最外层的 `LIMIT count`、`LIMIT offset,count` 或 `LIMIT count OFFSET offset`，保留原脚本的全部参数。内部查询的常量分页保持不变。分页语法无法确定或内部分页包含参数时，驱动不发送查询，`Result` 为 `null`。
-
-命名文本命令声明 `mutability="none"` 时适用相同规则。存储过程、变化性未知或可写的脚本不执行探查查询，`Result` 为 `null`。零行查询仍会访问数据库，不能保证没有副作用。请使用只读账号，仅探查可信脚本。
+同一条文本命令请选择命名参数（`@name` 或 `?name`）或位置参数（裸 `?`）。位置参数按顺序声明，并设置 `Alias = "?"`。构建命令时会拒绝混用两种声明。框架不检查脚本文本，若声明与占位符不一致，参数可能绑定到错误的位置。
 
 ## 适用场景
 

@@ -17,9 +17,9 @@
 
 ## 脚本探查
 
-`accessor.Explorer.Probers["ClickHouse"].ProbeAsync(script, cancellation)`
+`accessor.Explorer.Probers["ClickHouse"].ProbeAsync(script, parameters, cancellation)`
 
-识别 `{name:Type}` 值参数，读取 `Nullable(T)` 的可空性、`Decimal(p,s)` 的精度和标度以及 `FixedString(n)` 的长度。同名占位符必须使用一致的类型及类型参数。对于 `{code:FixedString(4)}`，如果调用方只声明 `DataType.String`，探查会补齐长度 `4`。用返回的 `Procedure` 登记脚本后，严格绑定会拒绝五字符输入。标识符参数不支持探查。仅提供参数声明，`Result` 为 `null`。
+对 `{name:Type}` 值参数，请自行声明类型和约束。例如，`{code:FixedString(4)}` 对应 `new Procedure.Parameter("code", DataType.String) { Length = 4 }`。严格绑定时，超过四个字符的输入会被拒绝。探查保留声明，`Result` 为 `null`。
 
 ## 适用场景
 

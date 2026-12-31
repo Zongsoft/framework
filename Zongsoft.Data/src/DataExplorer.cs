@@ -94,10 +94,8 @@ internal sealed class DataExplorer(DataAccess accessor) : IDataExplorer
 		var probers = sources
 			.OrderBy(static source => source.Name?.Contains(DataSource.SEPARATOR) == true)
 			.ThenByDescending(static source => source.Mode.HasFlag(DataAccessMode.Read))
-			.Select(static source => (Source: source, Feature: source.Features?.Get<IProberFeature>()))
-			.Where(static item => item.Feature != null)
-			.DistinctBy(static item => item.Source.Driver.Name, StringComparer.OrdinalIgnoreCase)
-			.Select(item => new DataProber(accessor, item.Source, item.Feature));
+			.DistinctBy(static source => source.Driver.Name, StringComparer.OrdinalIgnoreCase)
+			.Select(source => new DataProber(accessor, source, source.Features?.Get<IProberFeature>()));
 
 		return new(DataSourceSelector.GetDefaultDriver(sources), drivers, new(probers));
 	}
@@ -115,6 +113,9 @@ internal sealed class DataExplorer(DataAccess accessor) : IDataExplorer
 			ObjectDisposedException.ThrowIf(owner.IsDisposed, owner);
 			cancellation.ThrowIfCancellationRequested();
 
+			if(feature == null)
+				return new Procedure(parameters ?? []) { Mutability = mutability };
+
 			IReadOnlyList<Procedure.Parameter> declarations = parameters == null ? [] :
 				parameters as Collections.ReadOnlyNamedCollection<Procedure.Parameter> ?? new Collections.ReadOnlyNamedCollection<Procedure.Parameter>(parameters, static parameter => parameter.Name);
 			return await feature.ProbeAsync(source, mutability, script, declarations, cancellation).ConfigureAwait(false);
@@ -122,7 +123,7 @@ internal sealed class DataExplorer(DataAccess accessor) : IDataExplorer
 
 		public async ValueTask<Procedure> ProbeAsync(IDataCommand command, CancellationToken cancellation)
 		{
-			var fields = await feature.ProbeAsync(source, command, cancellation).ConfigureAwait(false);
+			var fields = feature == null ? null : await feature.ProbeAsync(source, command, cancellation).ConfigureAwait(false);
 			return command.ToProcedure(fields);
 		}
 	}

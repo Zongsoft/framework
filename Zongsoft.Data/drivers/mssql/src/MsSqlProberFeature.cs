@@ -91,7 +91,7 @@ internal sealed class MsSqlProberFeature : ProberFeature
 	public override async ValueTask<IReadOnlyList<Field>> ProbeAsync(IDataSource source, IDataCommand command, CancellationToken cancellation = default)
 	{
 		if(command.Type == DataCommandType.Text)
-			return await this.ProbeTextAsync(source, command, null, cancellation).ConfigureAwait(false);
+			return await this.ProbeTextAsync(source, command, cancellation).ConfigureAwait(false);
 
 		await using var connection = await DataConnectorManager.GetConnector(source).ConnectAsync(cancellation).ConfigureAwait(false);
 		await using var query = connection.CreateCommand();

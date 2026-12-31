@@ -402,7 +402,9 @@ partial class DataSession
 	{
 		// 只展开当前资源本次生成的故障组，保留提供程序或扩展传入的聚合异常。
 		List<Exception> failures = null;
-		var previous = (command as SessionCommand)?.ExecutionFailure?.Match(cause);
+		var sessionCommand = command as SessionCommand;
+		var interception = sessionCommand?.TakeInterception();
+		var previous = sessionCommand?.ExecutionFailure?.Match(cause);
 
 		if(cause is AggregateException group && (ReferenceEquals(group, (reader as SessionReader)?.InputFailure) ||
 			ReferenceEquals(group, previous?.Group)))
@@ -412,6 +414,12 @@ partial class DataSession
 
 		if(reader != null)
 		{
+			if(interception != null && cause == null)
+			{
+				try { await interception.FetchedAsync().ConfigureAwait(false); }
+				catch(Exception error) { AddFailure(ref failures, error); }
+			}
+
 			try
 			{
 				if(reader is SessionReader wrapped)
@@ -423,7 +431,7 @@ partial class DataSession
 						if(error != null)
 							AddFailure(ref failures, error);
 						else if(cause == null)
-							failures = [new InvalidOperationException(Properties.Resources.DataSession_ReaderBusy_Message)];
+							AddFailure(ref failures, new InvalidOperationException(Properties.Resources.DataSession_ReaderBusy_Message));
 					}
 
 					await closing.ConfigureAwait(false);
@@ -453,6 +461,25 @@ partial class DataSession
 			{
 				AddFailure(ref failures, exception);
 			}
+		}
+
+		if(interception != null)
+		{
+			if(reader != null && sessionCommand.IsWriting && failures == null)
+			{
+				try
+				{
+					var count = reader.RecordsAffected;
+
+					if(count >= 0)
+						interception.Affected = count;
+				}
+				catch(NotSupportedException) { }
+				catch(InvalidOperationException) { }
+				catch(Exception error) { AddFailure(ref failures, error); }
+			}
+
+			failures = await interception.CompleteAsync(failures).ConfigureAwait(false);
 		}
 
 		try
@@ -541,7 +568,7 @@ partial class DataSession
 		catch(Exception cleanup) when(!ReferenceEquals(cause, cleanup))
 		{
 			AggregateException failure;
-			var previous = execution?.ExecutionFailure?.Match(cause);
+			var previous = execution?.ExecutionFailure?.Match(cause) ?? (command as SessionCommand)?.ExecutionFailure?.Match(cause);
 
 			if(previous?.Group is { } group)
 			{

@@ -17,7 +17,7 @@
 
 ## 脚本探查
 
-`accessor.Explorer.Probers["MsSql"].ProbeAsync(script, cancellation)`
+`accessor.Explorer.Probers["MsSql"].ProbeAsync(script, parameters, cancellation)`
 
 通过 SQL Server 的系统描述接口获取参数和首个结果集。若参数重复使用或类型不明确导致推断失败，请向 `ProbeAsync` 传入参数声明。命名存储过程按映射别名查询对象元数据。参数已确定时，动态 SQL、临时表或递归等仍可能使 `Result` 为 `null`。语法和权限错误会抛出异常。
 

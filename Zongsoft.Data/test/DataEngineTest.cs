@@ -2,21 +2,21 @@ using System;
 using System.Data;
 using System.Linq;
 using System.Threading;
-using System.Collections;
 using System.Threading.Tasks;
+using System.Collections;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 
 using Microsoft.Extensions.DependencyInjection;
 
 using Zongsoft.Data.Common;
-using Zongsoft.Data.Metadata;
 using Zongsoft.Data.Common.Expressions;
+using Zongsoft.Data.Metadata;
 
 namespace Zongsoft.Data.Tests;
 
 [Collection(nameof(DataConnectorCollection))]
-public sealed class DataEngineTest
+public sealed partial class DataEngineTest
 {
 	private static TimeSpan Timeout => TimeSpan.FromSeconds(5);
 

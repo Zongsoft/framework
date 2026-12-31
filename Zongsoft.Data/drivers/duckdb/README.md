@@ -18,9 +18,11 @@ The host must provide `Zongsoft.Core` 8.10.0 or later and load `Zongsoft.Data` 8
 
 ## Script probing
 
-`accessor.Explorer.Probers["DuckDB"].ProbeAsync(script, cancellation)`
+`accessor.Explorer.Probers["DuckDB"].ProbeAsync(script, parameters, cancellation)`
 
 Probing reads parameters and result fields from one prepared statement, including decimal precision and scale when available. If DuckDB cannot resolve the result columns, the probe retains the parameters and `Mutability` and leaves `Result` null. An explicit cast can help, as in `SELECT CAST($amount AS DECIMAL(16,4)) AS Total`. If you declare only `DataType.Decimal` for `amount`, the probe fills in precision `16` and scale `4`.
+
+Statements such as `CREATE TABLE`, `ALTER TABLE` and `SET` have an empty `Result`. A single `BIGINT` from a mutation can represent either an affected row count or a `RETURNING` column. In that case `Result` is `null`. Call `context.Reader.GetFieldsAsync(cancellation)` in `OnFetchingAsync` to inspect the actual fields.
 
 ## Bulk Imports
 

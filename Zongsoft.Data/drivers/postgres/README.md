@@ -17,9 +17,11 @@
 
 ## Script probing
 
-`accessor.Explorer.Probers["PostgreSql"].ProbeAsync(script, cancellation)`
+`accessor.Explorer.Probers["PostgreSql"].ProbeAsync(script, parameters, cancellation)`
 
-Use `@name` or `:name`, including dotted names such as `@store.id`. Names are case-insensitive. Positional parameters such as `$1` are unsupported for probing. Supply declarations when types cannot be inferred. Script and procedure fields retain PostgreSQL type information, including arrays. Procedures use named output arguments. Ambiguous overloads leave the result unknown.
+Supply complete declarations for placeholders such as `@name` or `:name`. The driver uses them to request result metadata from PostgreSQL. Scripts, procedures and executed queries use native field types and preserve array information. Procedures expose named output parameters. Ambiguous overloads leave the result unknown.
+
+Probing and execution use the same parameter types. Declare arrays by element type, for example `new Procedure.Parameter("ids", DataType.Get("Int32[]"))`, and pass an `int[]` at execution. `DataType.String` and `DataType.Json` bind as `text` and `json` respectively. A `byte[]` represents one `bytea` value.
 
 ## When to Use This Driver
 

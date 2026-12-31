@@ -16,13 +16,13 @@
 
 using System;
 using System.Data;
-using System.Threading;
 using System.Data.Common;
+using System.Threading;
 using System.Threading.Tasks;
 
 using Zongsoft.Data.Common;
-using Zongsoft.Data.Features;
 using Zongsoft.Data.Common.Expressions;
+using Zongsoft.Data.Features;
 
 namespace Zongsoft.Data.Influx;
 
@@ -40,7 +40,6 @@ public class InfluxDriver : DataDriverBase
 	#region 私有构造
 	private InfluxDriver()
 	{
-		this.Features.Set<IProberFeature>(new InfluxProberFeature());
 		this.Features.Set<ITransactionFeature>(new TransactionFeature(suppressed: true));
 	}
 	#endregion

@@ -1,62 +1,121 @@
 using System;
-using System.Reflection;
-using System.Threading;
+using System.Data.Common;
 using System.Threading.Tasks;
-using System.Collections.Generic;
 
-using Zongsoft.Data.Exploring;
+using Npgsql;
+using NpgsqlTypes;
+
+using Zongsoft.Data.Common;
+using Zongsoft.Data.Metadata;
 using Zongsoft.Data.Features;
+using Zongsoft.Data.Exploring;
 
 namespace Zongsoft.Data.PostgreSql.Tests;
 
+[CollectionDefinition(nameof(ProberRegistrationTest), DisableParallelization = true)]
+[Collection(nameof(ProberRegistrationTest))]
 public class ProberRegistrationTest
 {
 	[Fact]
 	public void DriverRegistersProber() => Assert.NotNull(PostgreSqlDriver.Instance.Features.Get<IProberFeature>());
 
 	[Fact]
-	public void NamedParameters()
-	{
-		var feature = PostgreSqlDriver.Instance.Features.Get<IProberFeature>();
-		var method = feature.GetType().GetMethod("GetParameters", BindingFlags.NonPublic | BindingFlags.Static);
-		var scan = method.CreateDelegate<Func<string, IReadOnlyList<Procedure.Parameter>, CancellationToken, IReadOnlyList<Procedure.Parameter>>>();
-		var cancellation = TestContext.Current.CancellationToken;
-		var script = """
-			SELECT @store.id, :sales.amount, total$usd, payload @? '$.x', x <@ valueset,
-				x[1:3], x[@index], @x::int, :ID, @id, $s$ :ignore $s$, $$ @ignore $$,
-				payload @> '{}', payload @@ '$.x', @x /* a /* :ignore */ @ignore */
-			FROM t
-			""";
-		var store = new Procedure.Parameter("Store", DataType.Int32) { Alias = ":store.id" };
-		var parameters = scan(script, [store], cancellation);
-
-		Assert.Equal(5, parameters.Count);
-		Assert.Same(store, parameters[0]);
-		Assert.Equal("sales.amount", parameters[1].Name);
-		Assert.Equal("index", parameters[2].Name);
-		Assert.Equal("x", parameters[3].Name);
-		Assert.Equal("ID", parameters[4].Name);
-
-		Assert.Single(scan("SELECT @id, @ID", [], cancellation));
-		Assert.Empty(scan("SELECT x[1:3] FROM t", [], cancellation));
-		Assert.Throws<NotSupportedException>(() => scan("SELECT $1", [], cancellation));
-	}
-
-	[Fact]
 	public void NativeTypeTakesPrecedence()
 	{
-		var feature = PostgreSqlDriver.Instance.Features.Get<IProberFeature>();
-		var method = feature.GetType().GetMethod("GetType", BindingFlags.NonPublic | BindingFlags.Static, [typeof(string), typeof(Type)]);
-		var resolve = method.CreateDelegate<Func<string, Type, DataType>>();
+		var convert = PostgreSqlDriver.Instance.Features.Get<Func<DbColumn, Field>>();
 
-		Assert.Equal(DataType.Binary, resolve("bytea", typeof(byte[])));
-		Assert.Equal(DataType.Json, resolve("json", typeof(string)));
-		Assert.Equal(DataType.Json, resolve("jsonb", null));
-		Assert.Equal(DataType.DateTimeOffset, resolve("timestamptz", typeof(DateTime)));
-		Assert.Equal(DataType.Get("Json[]"), resolve("_jsonb", typeof(string[])));
-		Assert.Equal(DataType.Get("Int32[]"), resolve("_int4", null));
-		Assert.Equal(DataType.Int32, resolve("custom", typeof(int)));
-		Assert.Equal(DataType.Object, resolve("custom", null));
+		Assert.Equal(DataType.Binary, convert(new Column("bytea", typeof(byte[]))).Type);
+		Assert.Equal(DataType.Json, convert(new Column("json", typeof(string))).Type);
+		Assert.Equal(DataType.Json, convert(new Column("jsonb", null)).Type);
+		Assert.Equal(DataType.DateTimeOffset, convert(new Column("timestamptz", typeof(DateTime))).Type);
+		Assert.Equal(DataType.Get("Json[]"), convert(new Column("_jsonb", typeof(string[]))).Type);
+		Assert.Equal(DataType.Get("Int32[]"), convert(new Column("int4[]", null)).Type);
+		Assert.Equal(DataType.Int32, convert(new Column("custom", typeof(int))).Type);
+		Assert.Equal(DataType.Object, convert(new Column("custom", null)).Type);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ScriptParametersKeepNativeTypesAsync(bool strict)
+	{
+		var driver = PostgreSqlDriver.Instance;
+		DataEnvironment.Drivers.Add(driver);
+
+		try
+		{
+			var cancellation = TestContext.Current.CancellationToken;
+			var mapping = new Mapping();
+			var settings = Configuration.PostgreSqlConnectionSettingsDriver.Instance.GetSettings("Probe", "Database=Probe");
+			await using var access = new DataAccess("Probe", new DataAccessOptions([settings], mapping: mapping));
+			var operation = new Procedure([
+				new("Ids", DataType.Get("Int32[]")) { Alias = "ids" },
+				new("Names", DataType.Get("String[]")),
+				new("Label", DataType.String),
+				new("Payload", DataType.Json),
+				new("Periods", DataType.Get("Interval[]")),
+				new("Bytes", DataType.Binary),
+			])
+			{
+				Mutability = DataCommandMutability.None,
+			};
+			var command = mapping.Commands.Script(driver.Name, "SELECT @ids, @Names, @Label, @Payload, @Periods, @Bytes", operation);
+			int[] ids = [1, 2];
+			string[] names = ["A", "B"];
+			TimeSpan[] periods = [TimeSpan.FromDays(2)];
+			byte[] bytes = [1, 2, 3];
+			using var context = new DataExecuteContext(access, command.QualifiedName, true, typeof(object), [
+				new Parameter("Ids", ids), new Parameter("Names", names), new Parameter("Label", "West"),
+				new Parameter("Payload", "{}"), new Parameter("Periods", periods), new Parameter("Bytes", bytes),
+			], new DataExecuteOptions { Strict = strict });
+			await using var session = context.Session;
+			await using var statements = new PostgreSqlExecutionStatementBuilder().BuildAsync(context, cancellation).GetAsyncEnumerator(cancellation);
+
+			Assert.True(await statements.MoveNextAsync());
+
+			using var native = Assert.IsType<NpgsqlCommand>(driver.CreateCommand(context, statements.Current));
+			var parameters = native.Parameters;
+
+			Assert.Equal(NpgsqlDbType.Array | NpgsqlDbType.Integer, parameters["ids"].NpgsqlDbType);
+			Assert.Equal(ids, Assert.IsType<int[]>(parameters["ids"].Value));
+
+			Assert.Equal(NpgsqlDbType.Array | NpgsqlDbType.Text, parameters["Names"].NpgsqlDbType);
+			Assert.Equal(names, Assert.IsType<string[]>(parameters["Names"].Value));
+
+			Assert.Equal(NpgsqlDbType.Text, parameters["Label"].NpgsqlDbType);
+			Assert.Equal(NpgsqlDbType.Json, parameters["Payload"].NpgsqlDbType);
+
+			Assert.Equal(NpgsqlDbType.Array | NpgsqlDbType.Interval, parameters["Periods"].NpgsqlDbType);
+			Assert.Equal(periods, Assert.IsType<TimeSpan[]>(parameters["Periods"].Value));
+
+			Assert.Equal(NpgsqlDbType.Bytea, parameters["Bytes"].NpgsqlDbType);
+			Assert.Equal(bytes, Assert.IsType<byte[]>(parameters["Bytes"].Value));
+
+			foreach(var item in operation.Parameters)
+			{
+				var parameter = new NpgsqlParameter();
+				driver.Setter.SetValue(parameter, DBNull.Value, item.Type);
+
+				Assert.Equal(parameters[item.Alias ?? item.Name].NpgsqlDbType, parameter.NpgsqlDbType);
+				Assert.Same(DBNull.Value, parameter.Value);
+			}
+
+			driver.Setter.SetValue(parameters["ids"], null);
+
+			Assert.Equal(NpgsqlDbType.Array | NpgsqlDbType.Integer, parameters["ids"].NpgsqlDbType);
+			Assert.Same(DBNull.Value, parameters["ids"].Value);
+		}
+		finally { DataEnvironment.Drivers.Remove(driver); }
+	}
+
+	private sealed class Column : DbColumn
+	{
+		public Column(string name, Type type)
+		{
+			this.ColumnName = "Value";
+			this.DataTypeName = name;
+			this.DataType = type;
+		}
 	}
 }
 
@@ -79,7 +138,7 @@ public class ProberTest(DatabaseFixture database)
 		Assert.Equal((byte)16, operation.Result["Total"].Precision);
 		Assert.Equal((byte)2, operation.Result["Total"].Scale);
 
-		var unknown = await prober.ProbeAsync("SELECT CAST(@amount AS int) AS Amount", cancellation);
+		var unknown = await prober.ProbeAsync("SELECT CAST(@amount AS int) AS Amount", [new("amount", DataType.Int32)], cancellation);
 		Assert.Equal("amount", Assert.Single(unknown.Parameters).Name);
 		Assert.Equal(DataType.Int32, Assert.Single(unknown.Result).Type);
 
@@ -89,5 +148,11 @@ public class ProberTest(DatabaseFixture database)
 		Assert.Equal(DataType.Json, typed.Result["Payload"].Type);
 		Assert.Equal(DataType.DateTimeOffset, typed.Result["Stamp"].Type);
 		Assert.Equal(DataType.Get("Int32[]"), typed.Result["Ids"].Type);
+
+		var operationWithArrays = await prober.ProbeAsync(DataCommandMutability.None,
+			"SELECT @ids AS Ids, @payload AS Payload", [new("ids", DataType.Get("Int32[]")), new("payload", DataType.Json)], cancellation);
+
+		Assert.Equal(DataType.Get("Int32[]"), operationWithArrays.Result["Ids"].Type);
+		Assert.Equal(DataType.Json, operationWithArrays.Result["Payload"].Type);
 	}
 }

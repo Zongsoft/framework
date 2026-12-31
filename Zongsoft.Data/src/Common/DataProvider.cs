@@ -268,7 +268,7 @@ public class DataProvider : IDataProvider
 		//通知数据驱动器发生了一个异常
 		if(context is DataExecuteContext execution)
 			exception = await MapExecutionErrorAsync(execution, exception, cancellation);
-		else
+		else if(!DataSession.IsInterceptorError(context, exception))
 		{
 			try
 			{

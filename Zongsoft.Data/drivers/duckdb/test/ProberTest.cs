@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading.Tasks;
 
 using Zongsoft.Data.Exploring;
@@ -10,6 +11,63 @@ namespace Zongsoft.Data.DuckDB.Tests;
 [Collection(nameof(ProberTest))]
 public class ProberTest
 {
+	[Fact]
+	public async Task DistinguishStatusFromResultsAsync()
+	{
+		var cancellation = TestContext.Current.CancellationToken;
+		var path = Path.Combine(Path.GetTempPath(), $"DuckDB-{Guid.NewGuid():N}.db");
+		DataEnvironment.Drivers.Add(DuckDBDriver.Instance);
+
+		try
+		{
+			var settings = Configuration.DuckDBConnectionSettingsDriver.Instance.GetSettings("Probe", $"DataSource={path}");
+			var mapping = new Mapping();
+			await using var access = new DataAccess("Probe", new DataAccessOptions([settings], mapping: mapping));
+			var prober = access.Explorer.Probers[DuckDBDriver.NAME];
+			const string CREATE = "CREATE TABLE Sales(Id INTEGER)";
+
+			Assert.Empty((await prober.ProbeAsync(CREATE, cancellation)).Result);
+			Assert.Empty((await prober.ProbeAsync("SET threads = 1", cancellation)).Result);
+
+			var setup = mapping.Commands.Add("Setup", DataCommandMutability.Insert).Script(prober.Driver, CREATE);
+			await access.ExecuteAsync(setup.QualifiedName, cancellation);
+
+			var insert = await prober.ProbeAsync(DataCommandMutability.Insert, "INSERT INTO Sales VALUES($id)", cancellation);
+
+			Assert.Null(insert.Result);
+			Assert.Equal(DataCommandMutability.Insert, insert.Mutability);
+			Assert.Equal("id", Assert.Single(insert.Parameters).Name);
+			Assert.Null((await prober.ProbeAsync("UPDATE Sales SET Id = 2", cancellation)).Result);
+			Assert.Null((await prober.ProbeAsync("DELETE FROM Sales", cancellation)).Result);
+
+			const string RETURNING = "INSERT INTO Sales VALUES(3) RETURNING Id";
+			var write = await prober.ProbeAsync(DataCommandMutability.Insert, RETURNING, cancellation);
+
+			Assert.Equal(DataType.Int32, Assert.Single(write.Result).Type);
+			Assert.Null((await prober.ProbeAsync("INSERT INTO Sales VALUES(4) RETURNING Id::BIGINT AS Id", cancellation)).Result);
+
+			var query = await prober.ProbeAsync("SELECT COUNT(*) AS Count, TRUE AS Success FROM Sales", cancellation);
+
+			Assert.Equal(DataType.Int64, query.Result["Count"].Type);
+			Assert.Equal(DataType.Boolean, query.Result["Success"].Type);
+
+			var count = mapping.Commands.Add("Count", DataCommandMutability.None).Script(prober.Driver, "SELECT COUNT(*) FROM Sales");
+
+			Assert.Equal(0L, await access.ExecuteScalarAsync(count.QualifiedName, cancellation));
+
+			var command = mapping.Commands.Script(prober.Driver, RETURNING, write);
+
+			Assert.Equal(3, await access.ExecuteScalarAsync(command.QualifiedName, cancellation));
+			Assert.Equal(1L, await access.ExecuteScalarAsync(count.QualifiedName, cancellation));
+		}
+		finally
+		{
+			DataEnvironment.Drivers.Remove(DuckDBDriver.Instance);
+			File.Delete(path);
+			File.Delete(path + ".wal");
+		}
+	}
+
 	[Fact]
 	public async Task PrepareWithoutExecutingAsync()
 	{

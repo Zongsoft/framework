@@ -41,15 +41,27 @@ public static class DataEnvironment
 		Drivers = new();
 		Filters = new();
 		Populators = new();
+		Interceptors = new();
 		_validators = DataValidatorProvider.Instance;
 	}
 	#endregion
 
 	#region 公共属性
+	/// <summary>获取已注册的数据驱动集合。</summary>
 	public static DataDriverCollection Drivers { get; }
+
+	/// <summary>获取全局数据访问过滤器集合。</summary>
 	public static DataAccessFilterCollection Filters { get; }
+
+	/// <summary>获取全局命令拦截器集合。</summary>
+	/// <remarks>执行命令前，先调用全局拦截器，再调用数据访问器实例的拦截器。</remarks>
+	public static DataInterceptorCollection Interceptors { get; }
+
+	/// <summary>获取按目标类型选择数据填充器的管理器。</summary>
 	public static DataPopulatorProviderManager Populators { get; }
 
+	/// <summary>获取或设置全局数据验证器提供程序。</summary>
+	/// <exception cref="ArgumentNullException">设置的值为空。</exception>
 	public static IDataValidatorProvider Validators
 	{
 		get => _validators;

@@ -29,7 +29,7 @@ public class ParameterBindingTest
 		var metadata = new DataCommand(null, "Add", DataCommandMutability.Insert).Script(SQLiteDriver.NAME, "INSERT INTO Samples VALUES (@p1, @p2)");
 		var statement = new ExecutionStatement(metadata);
 		statement.Parameters.Add(Expression.Parameter(new FieldIdentifier("Label") { Token = new(new DataEntitySimplexProperty("Label", DataType.String, false)) }, text));
-		statement.Parameters.Add(Expression.Parameter(new FieldIdentifier("Content") { Token = new(new DataEntitySimplexProperty("Content", DataType.Binary, false)) }, bytes));
+		statement.Parameters.Add(Expression.Parameter(new FieldIdentifier("Content") { Token = new(new DataEntitySimplexProperty("Content", DataType.Get(typeof(byte[])), false)) }, bytes));
 
 		Assert.All(statement.Parameters, parameter => Assert.Equal(100, parameter.Length));
 
@@ -43,6 +43,11 @@ public class ParameterBindingTest
 		await using var read = connection.CreateCommand();
 		read.CommandText = "SELECT Label, Content FROM Samples";
 		await using var reader = await read.ExecuteReaderAsync(cancellation);
+
+		var fields = await reader.GetFieldsAsync(cancellation);
+
+		Assert.Equal(DataType.String, fields[0].Type);
+		Assert.Equal(DataType.Binary, fields[1].Type);
 
 		Assert.True(await reader.ReadAsync(cancellation));
 		Assert.Equal(text, reader.GetString(0));

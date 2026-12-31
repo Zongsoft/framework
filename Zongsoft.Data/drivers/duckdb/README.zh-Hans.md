@@ -18,9 +18,11 @@
 
 ## 脚本探查
 
-`accessor.Explorer.Probers["DuckDB"].ProbeAsync(script, cancellation)`
+`accessor.Explorer.Probers["DuckDB"].ProbeAsync(script, parameters, cancellation)`
 
 通过预编译读取单条语句的参数和结果字段，包括可确定的 `DECIMAL` 精度和标度。如果 DuckDB 无法确定结果列类型，探查保留参数和 `Mutability`，`Result` 为 `null`。可以在脚本中显式转换，例如 `SELECT CAST($amount AS DECIMAL(16,4)) AS Total`。如果调用方只为 `amount` 声明 `DataType.Decimal`，动态探查会补齐精度 `16` 和标度 `4`。
+
+建表、修改表结构及 `SET` 等语句的 `Result` 为空集合。增删改语句的单列 `BIGINT` 可能表示影响行数，也可能来自 `RETURNING`，此时 `Result` 为 `null`。可在实际查询的 `OnFetchingAsync` 中调用 `context.Reader.GetFieldsAsync(cancellation)` 获取字段。
 
 ## 批量导入
 

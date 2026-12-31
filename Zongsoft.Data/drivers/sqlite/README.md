@@ -17,9 +17,11 @@
 
 ## Script probing
 
-`accessor.Explorer.Probers["SQLite"].ProbeAsync(script, cancellation)`
+`accessor.Explorer.Probers["SQLite"].ProbeAsync(script, parameters, cancellation)`
 
-The driver prepares one query or data operation. Use `@name`, `:name` or `$name`. Positional placeholders and `PRAGMA` are unsupported. Names are case-sensitive. For `@store`, probing can supply an alias for a logical parameter named `Store`. Set `Alias` to `store` or `@store` explicitly in a named mapping. Declarations such as `NVARCHAR(30)` and `DECIMAL(18,4)` supply length or precision and scale. Expressions without a declared type use `DataType.Object`.
+The driver prepares one query or data operation. Use `@name`, `:name` or `$name`. Positional placeholders and `PRAGMA` are unsupported. Names are case-sensitive. For `@store`, probing can supply an alias for a logical parameter named `Store`. Set `Alias` to `store` or `@store` explicitly in a named mapping. Declarations such as `NVARCHAR(30)` and `DECIMAL(18,4)` supply length or precision and scale. Expressions without a declared type use `DataType.Object`. Trailing whitespace and comments are allowed. An extra semicolon in the tail prevents probing.
+
+During execution, `GetFieldsAsync` uses SQLite type names when available. Length, precision and scale are `null` if the reader omits them. A bare `TINYINT` cannot distinguish a Boolean from an integer. SQLite may also report `BLOB` for an expression with no declared type and no rows. Both cases use `DataType.Object`. A declared `BLOB` column retains `DataType.Binary`.
 
 ## When to Use This Driver
 

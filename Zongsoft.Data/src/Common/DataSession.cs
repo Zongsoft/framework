@@ -24,6 +24,7 @@ using System.Runtime.ExceptionServices;
 
 using Zongsoft.Common;
 using Zongsoft.Data.Features;
+using Zongsoft.Data.Exploring;
 using Zongsoft.Data.Transactions;
 
 namespace Zongsoft.Data.Common;
@@ -53,6 +54,7 @@ public partial class DataSession : IAsyncDisposable
 	private volatile DbConnection _connection;
 	private volatile DbTransaction _transaction;
 	private readonly Func<DbTransaction, DbException, bool> _isAborted;
+	private readonly Func<DbColumn, Field> _fieldConverter;
 	private ExceptionDispatchInfo _transactionFailure;
 	private string _savepoint;
 	private int _borrowers;
@@ -76,9 +78,12 @@ public partial class DataSession : IAsyncDisposable
 		_sourceName = source.Name;
 		_connector = DataConnectorManager.GetConnector(source);
 		_ambient = ambient?.Root;
-		_transactionSupported = source.Features.Get<ITransactionFeature>()?.Suppressed != true;
+
+		var features = source.Features;
+		_transactionSupported = features.Get<ITransactionFeature>()?.Suppressed != true;
+		_shareConnectionSupported = features.Get<IConnectionSharingFeature>()?.CanShare(source) == true;
+		_fieldConverter = features.Get<Func<DbColumn, Field>>();
 		_isAborted = source.Driver?.Features?.Get<Func<DbTransaction, DbException, bool>>();
-		_shareConnectionSupported = source.Features.Get<IConnectionSharingFeature>()?.CanShare(source) == true;
 
 		if(ambient != null && !ambient.Enlist(new Enlistment(this), out _participant))
 		{
@@ -170,10 +175,10 @@ public partial class DataSession : IAsyncDisposable
 	/// <param name="statement">指定要创建命令的语句。</param>
 	/// <returns>返回创建的数据命令对象。</returns>
 	public DbCommand Build(IDataAccessContextBase context, Expressions.IStatementBase statement) =>
-		this.Build(context, statement, false);
+		this.BuildCommand(context, statement, managed: false);
 
 	// 仅返回值特性收到的普通写入回调可以代表该操作复用原生租约。
-	internal DbCommand Build(IDataAccessContextBase context, Expressions.IStatementBase statement, bool returning)
+	internal DbCommand BuildCommand(IDataAccessContextBase context, Expressions.IStatementBase statement, bool returning = false, bool managed = true)
 	{
 		var write = statement is Expressions.IMutateStatement || context is IDataMutateContextBase ||
 			statement is Expressions.ExecutionStatement { Command.Mutability: not Metadata.DataCommandMutability.None };
@@ -181,8 +186,9 @@ public partial class DataSession : IAsyncDisposable
 		if(write && _ambient != null && !_transactionSupported)
 			throw new NotSupportedException();
 
-		return new SessionCommand(this, _source.Driver.CreateCommand(context, statement), write)
+		return new SessionCommand(this, _source.Driver.CreateCommand(context, statement), write, context)
 		{
+			Managed = managed,
 			Owner = returning && _isAborted != null ? context as IDataMutateContext : null,
 		};
 	}
@@ -281,7 +287,7 @@ public partial class DataSession : IAsyncDisposable
 	}
 
 	internal static DbDataReader BorrowReader(ConnectionLease lease, DbDataReader reader) =>
-		lease.IsOperationLease ? new SessionReader(reader, lease, borrowed: true) : reader;
+		lease.IsOperationLease ? new SessionReader(reader, lease, lease.Session._fieldConverter, borrowed: true) : reader;
 
 	// 返回值特性可以在写入、回填及清理期间持续持有会话租约。
 	internal IDisposable GuardReturning() => this.Enter();

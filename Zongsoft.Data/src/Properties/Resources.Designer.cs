@@ -394,6 +394,15 @@ namespace Zongsoft.Data.Properties {
         }
         
         /// <summary>
+        ///   查找类似 Register an OnReady callback only during OnExecutingAsync. 的本地化字符串。
+        /// </summary>
+        internal static string DataInterception_InvalidReadyRegistration_Message {
+            get {
+                return ResourceManager.GetString("DataInterception.InvalidReadyRegistration.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 The record of populate has failed. 的本地化字符串。
         /// </summary>
         internal static string DataPopulator_Failed_Message {

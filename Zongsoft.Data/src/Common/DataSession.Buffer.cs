@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Collections;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 
 namespace Zongsoft.Data.Common;
 
@@ -73,7 +74,7 @@ partial class DataSession
 
 	#region 缓冲读取器
 	// 每个结果集保留原列顺序和名称。当前行仍可供后续从属查询读取关联参数。
-	private sealed class BufferedReader : DbDataReader
+	private sealed class BufferedReader : DbDataReader, IDbColumnSchemaGenerator
 	{
 		private readonly List<ResultSet> _results = [];
 		private int _index;
@@ -84,27 +85,41 @@ partial class DataSession
 		private ResultSet Current => _results[_index];
 		private object[] Values => this.Current.Rows[_position];
 
-		public static async ValueTask<BufferedReader> CreateAsync(DbDataReader source, bool positioned, CancellationToken cancellation)
+		public static async ValueTask<BufferedReader> CreateAsync(DbDataReader source, bool positioned, SessionReader owner, CancellationToken cancellation)
 		{
 			var buffer = new BufferedReader { _position = positioned ? 0 : -1 };
 
-			do
+			while(true)
 			{
-				var result = new ResultSet(source);
+				// 关闭原生读取器之前，为后续拦截器保留当前结果集的列定义。
+				var columns = owner.Interception != null && source.FieldCount > 0 ?
+					await DataReaderExtension.GetSchemaAsync(source, cancellation).ConfigureAwait(false) : null;
+				var result = new ResultSet(source, columns);
 				buffer._results.Add(result);
 
 				if(positioned)
 					result.Append(source);
 
-				while(await source.ReadAsync(cancellation).ConfigureAwait(false))
+				while(true)
 				{
+					using(owner.Measure())
+					{
+						if(!await source.ReadAsync(cancellation).ConfigureAwait(false))
+							break;
+					}
+
 					cancellation.ThrowIfCancellationRequested();
 					result.Append(source);
 				}
 
 				positioned = false;
+
+				using(owner.Measure())
+				{
+					if(!await source.NextResultAsync(cancellation).ConfigureAwait(false))
+						break;
+				}
 			}
-			while(await source.NextResultAsync(cancellation).ConfigureAwait(false));
 
 			buffer._affected = source.RecordsAffected;
 			return buffer;
@@ -142,6 +157,7 @@ partial class DataSession
 		public override bool IsClosed => _closed;
 		public override int Depth => this.Current.Depth;
 		public override int FieldCount => this.Current.Names.Length;
+		public ReadOnlyCollection<DbColumn> GetColumnSchema() => this.Current.Columns ?? DataReaderExtension.GetBasicSchema(this);
 		public override int VisibleFieldCount => this.Current.VisibleCount;
 		public override int RecordsAffected => _affected;
 		public override bool HasRows => this.Current.Rows.Count > 0;
@@ -219,13 +235,15 @@ partial class DataSession
 		{
 			public readonly int Depth;
 			public readonly int VisibleCount;
+			public readonly ReadOnlyCollection<DbColumn> Columns;
 			public readonly string[] Names;
 			public readonly string[] DataTypes;
 			public readonly Type[] Types;
 			public readonly List<object[]> Rows = [];
 
-			public ResultSet(DbDataReader source)
+			public ResultSet(DbDataReader source, ReadOnlyCollection<DbColumn> columns)
 			{
+				this.Columns = columns;
 				this.Depth = source.Depth;
 				this.VisibleCount = source.VisibleFieldCount;
 				this.Names = new string[source.FieldCount];

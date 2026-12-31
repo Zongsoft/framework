@@ -76,6 +76,7 @@ public abstract partial class DataAccessBase : IDataAccess, IAsyncDisposable
 		this.Name = name?.Trim() ?? string.Empty;
 		this.Mapping = mapping ?? Mapping.Select(this.Name);
 		_filters = new DataAccessFilterCollection();
+		this.Interceptors = new();
 	}
 	#endregion
 
@@ -98,6 +99,9 @@ public abstract partial class DataAccessBase : IDataAccess, IAsyncDisposable
 		get => _sequencer ??= this.CreateSequencer();
 		set => _sequencer = value ?? throw new ArgumentNullException(nameof(value));
 	}
+
+	/// <summary>获取此访问器的数据库命令拦截器集合。</summary>
+	public DataInterceptorCollection Interceptors { get; }
 
 	/// <summary>获取数据访问过滤器集合。</summary>
 	public ICollection<object> Filters => _filters;

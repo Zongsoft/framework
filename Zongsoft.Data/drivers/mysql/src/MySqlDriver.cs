@@ -24,8 +24,9 @@ using System.Threading.Tasks;
 using MySqlConnector;
 
 using Zongsoft.Data.Common;
-using Zongsoft.Data.Features;
 using Zongsoft.Data.Common.Expressions;
+using Zongsoft.Data.Features;
+using Zongsoft.Data.Exploring;
 
 namespace Zongsoft.Data.MySql;
 
@@ -43,7 +44,7 @@ public class MySqlDriver : DataDriverBase
 	#region 私有构造
 	private MySqlDriver()
 	{
-		this.Features.Set<IProberFeature>(new MySqlProberFeature());
+		this.Features.Set<Func<DbColumn, Field>>(GetField);
 		this.Features.Set<IMultitableFeature>(new MultitableFeature(true, true));
 		this.Features.Set<IReturningFeature>(new Features.MySqlReturningFeature());
 		this.Features.Set<Func<DbTransaction, string, ValueTask>>(RenewSavepointAsync);
@@ -139,6 +140,15 @@ public class MySqlDriver : DataDriverBase
 	#endregion
 
 	#region 私有方法
+	private static Field GetField(DbColumn column) => column.DataTypeName?.ToUpperInvariant() switch
+	{
+		"DATE" => column.ToField(DataType.Date),
+		"TIME" => column.ToField(DataType.Time),
+		"DATETIME" or "TIMESTAMP" => column.ToField(DataType.DateTime),
+		"JSON" => column.ToField(DataType.Json),
+		_ => null,
+	};
+
 	// RELEASE 必须先成功才允许重建同名保存点。单独执行 SAVEPOINT 会在原事务已丢失时掩盖故障。
 	private static async ValueTask RenewSavepointAsync(DbTransaction transaction, string name)
 	{

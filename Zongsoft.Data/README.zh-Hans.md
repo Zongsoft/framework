@@ -405,7 +405,7 @@ var schema = new SchemaParser(mapping).Parse("Shop.Order", "*", typeof(object));
 
 通过 `IDataAccess.Explorer` 浏览访问器当前映射。表和视图返回 `Tablature`，命名命令和存储过程返回 `Procedure`。单项查询接受限定名称，未找到返回 `null`。两类对象允许同名。匿名脚本不参与命名查询或枚举。
 
-`GetTablaturesAsync()` 和 `GetProceduresAsync()` 只读取映射。命令列表包含参数声明，选中命令后再调用 `GetProcedureAsync(name)`，按驱动能力读取首个结果集的模式。MySQL 可对声明只读的文本命令发起零行查询。表的 `Key` 按映射提供的顺序引用 `Fields` 中的字段。
+`GetTablaturesAsync()` 和 `GetProceduresAsync()` 只读取映射。命令列表包含参数声明，选中命令后再调用 `GetProcedureAsync(name)`，按驱动能力读取首个结果集的模式。表的 `Key` 按映射提供的顺序引用 `Fields` 中的字段。
 
 复合主键按 `<key>` 中 `<member>` 的顺序绑定，成员名称忽略大小写。XML 中每个 `<member>` 都必须指向当前 `<entity>` 内声明的单值属性。成员名为空、指向导航属性或只在其他文件声明时，加载将失败。分文件定义同一实体时，每份文件只声明本地的主键成员。
 
@@ -425,18 +425,68 @@ var operation = await explorer.GetProcedureAsync("Sales.GetDailyNet", cancellati
 if(explorer.Probers.TryGetValue("SQLite", out var prober))
 {
 	var script = "SELECT @StoreId AS StoreId";
-	var probe = await prober.ProbeAsync(DataCommandMutability.None, script, cancellation: cancellation);
+	var store = new Zongsoft.Data.Exploring.Procedure.Parameter("StoreId", DataType.Int32);
+	var probe = await prober.ProbeAsync(DataCommandMutability.None, script, [store], cancellation);
 	var command = accessor.Mapping.Commands.Script(prober.Driver, script, probe);
 }
 ```
 
 `DataCommandMutability` 位于 `Zongsoft.Data.Metadata`。`None` 声明只读，`null` 表示未知。`Procedure.Mutability` 保留调用方或映射的声明。`Script(driver, script, procedure)` 在变化性未知时抛出 `ArgumentException`。确认读写特性后，也可调用 `Script(driver, mutability, script, procedure.Parameters)`。
 
-`Probers` 按驱动名查找，同一驱动只提供一个探查器。可以将已知的 `IEnumerable<Procedure.Parameter>` 声明传入 `ProbeAsync(script, parameters, cancellation)`。类型无法推断时使用 `DataType.Object`。参数的 `Alias` 用于绑定占位符，调用方按逻辑名称传值。命名命令须完整声明参数及驱动要求的别名。动态探查可为参数补充物理名称。动态探查优先保留显式声明。驱动可以为 `DataType.Object` 补充类型，并在类型相容时补齐未指定的长度、精度、标度和可空性。显式的 `0` 和 `false` 会保留。命名命令的参数以映射为准，探查只补充结果字段。参数声明支持 `precision`、`scale` 和 `nullable`。代码中省略默认值与显式设置 `Procedure.Parameter.DefaultValue = null` 有不同含义，后者转换成命令参数的 `DBNull.Value`。
+`Probers` 为每个已配置驱动提供一个探查器。请完整声明动态脚本的参数，按驱动要求设置名称、别名和顺序。探查只使用声明和驱动提供的元数据，不执行脚本。类型无法推断时使用 `DataType.Object`。参数的 `Alias` 用于绑定占位符，调用方按逻辑名称传值。命名命令须完整声明参数及驱动要求的别名。动态探查可为参数补充物理名称。动态探查优先保留显式声明。驱动可以为 `DataType.Object` 补充类型，并在类型相容时补齐未指定的长度、精度、标度和可空性。显式的 `0` 和 `false` 会保留。命名命令的参数以映射为准，探查只补充结果字段。参数声明支持 `precision`、`scale` 和 `nullable`。代码中省略默认值与显式设置 `Procedure.Parameter.DefaultValue = null` 有不同含义，后者转换成命令参数的 `DBNull.Value`。
 
 `Result` 为 `null` 表示未知，空集合表示确认没有表格结果。零行查询仍可返回字段。列名必须非空且忽略大小写后唯一，冲突时请在查询中指定别名。探查失败时应保留编辑中的脚本，避免将旧字段当成新脚本的结果。
 
-SQL Server、PostgreSQL、SQLite 和 DuckDB 可按驱动能力探查结果字段。[MySQL](drivers/mysql/README.zh-Hans.md#脚本探查) 支持声明只读的单条查询。ClickHouse、TDengine 和 InfluxDB 仅解析支持的参数占位符，结果模式未知。具体语法和限制见[各驱动说明](#驱动)。
+SQL Server、SQLite 和 DuckDB 可以提供参数和字段元数据。PostgreSQL 使用调用方的参数声明探查字段。[MySQL](drivers/mysql/README.zh-Hans.md#脚本探查)、ClickHouse、TDengine 和 InfluxDB 保留参数声明和变化性，`Result` 为 `null`。具体限制见[各驱动说明](#驱动)。
+
+## 命令拦截器
+
+用 `accessor.Interceptors.Add(new QueryInspector())` 观察某个访问器执行的命令。全局登记使用 `DataEnvironment.Interceptors.Add(...)` 或插件挂载点 `/Workbench/Data/Interceptors`。访问器可能由多个请求共享。移除时传入登记过的实例，已开始的命令继续使用原有顺序。
+
+数据引擎管理命令、读取器、连接和事务。请在回调内读取所需信息。需要在回调结束后使用时，请保留字段描述或已脱敏的日志内容。
+
+下面的拦截器检查交给驱动的命令文本、参数名和查询返回的列。实际输入值可从 `parameter.Value` 取得。命令文本和参数值可能含敏感信息，写入日志前请按需脱敏。
+
+```csharp
+using System.Data.Common;
+using System.Threading;
+using System.Threading.Tasks;
+
+using Zongsoft.Data;
+
+sealed class QueryInspector : IDataInterceptor
+{
+	public ValueTask OnExecutingAsync(DataInterceptionContext context, CancellationToken cancellation)
+	{
+		context.OnReady(ready =>
+		{
+			var command = ready.Command;
+			System.Diagnostics.Debug.WriteLine(command.CommandText);
+
+			foreach(DbParameter parameter in command.Parameters)
+				System.Diagnostics.Debug.WriteLine(parameter.ParameterName);
+		});
+
+		return default;
+	}
+
+	public async ValueTask OnFetchingAsync(DataInterceptionContext context, CancellationToken cancellation)
+	{
+		var fields = await context.Reader.GetFieldsAsync(cancellation);
+
+		foreach(var field in fields)
+			System.Diagnostics.Debug.WriteLine(field.Name);
+	}
+}
+```
+
+引入 `Zongsoft.Data` 后，可在 `OnFetchingAsync` 中调用 `reader.GetFieldsAsync(cancellation)` 获取当前结果集的字段。该扩展保留列顺序和重名列，不移动或关闭读取器，也不回写 `Procedure.Result`。请为无名列指定别名。会话读取器自动使用驱动的列转换方法。请等待架构查询结束后再读取数据、切换结果集或关闭读取器。也可调用 `reader.GetFieldsAsync(converter, cancellation)` 指定转换方法，使用 `column.ToField(type)` 指定类型或返回 `null` 采用通用转换。
+
+- `OnExecutingAsync` 在绑定后按登记顺序运行，全局先于访问器，同一实例只调用一次。需要调整命令时在此完成，并保持读写性质和结果结构。只能在 `OnExecutingAsync` 中通过 `OnReady` 登记同步回调。回调按登记顺序检查最终命令，请勿再修改它。
+- `OnFetchingAsync` 在业务结果集首行之前运行，零行查询也能检查列。读完或提前结束枚举时逆序调用 `OnFetchedAsync`。同一事务中的嵌套查询可能使当前结果集转入内存缓冲，后续拦截器仍可读取原有列信息。请勿移动或关闭读取器。标量、普通增删改和内部分页计数不触发业务结果集回调。
+- 读取器关闭、输出参数回填后逆序调用 `OnExecutedAsync`。延迟查询在枚举时执行，提前退出请释放枚举器。标量值从相应的 `Context` 获取。命令成功仍需等待所属事务提交。
+- 前置回调失败会中断后续执行。执行、读取或回填失败时，已成功进入的拦截器逆序收到 `OnErrorAsync`。逆序通知中的异常会保留，其余拦截器继续执行。多个故障合并抛出。成功终结通知抛错不会再次触发错误通知。
+- `Statistics` 提供受影响行数、已读行数、是否读到末尾和耗时。未知行数为空。通过 `DataSession.Build` 直接读取多个结果集时，`RecordsRead` 累计已读行数，`IsExhausted` 表示当前结果集是否读完。异步读行、切换结果集、读取字段或获取架构失败时，关闭读取器会触发 `OnErrorAsync`。`Duration.Elapsed` 为 `Execution` 与 `Fetching` 之和，不包含业务层处理每一行的等待时间。拦截范围限于会话创建的命令，驱动直接进行的原生批量导入等操作不在此范围内。
 
 ## 连接配置
 

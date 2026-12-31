@@ -23,8 +23,9 @@ using System.Threading.Tasks;
 using Npgsql;
 
 using Zongsoft.Data.Common;
-using Zongsoft.Data.Features;
 using Zongsoft.Data.Common.Expressions;
+using Zongsoft.Data.Features;
+using Zongsoft.Data.Exploring;
 
 namespace Zongsoft.Data.PostgreSql;
 
@@ -45,6 +46,7 @@ public partial class PostgreSqlDriver : DataDriverBase
 		this.Getter = new PostgreSqlGetter();
 		this.Setter = new PostgreSqlSetter();
 		this.Features.Set<IProberFeature>(new PostgreSqlProberFeature());
+		this.Features.Set<Func<DbColumn, Field>>(PostgreSqlUtility.GetField);
 		this.Features.Set<IReturningFeature>(ReturningFeature.Instance);
 		this.Features.Set<Zongsoft.Common.IValidator<DbTransaction>>(new TransactionValidator());
 	}

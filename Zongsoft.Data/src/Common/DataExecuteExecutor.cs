@@ -52,7 +52,7 @@ public class DataExecuteExecutor : IDataExecutor<ExecutionStatement>
 
 		try
 		{
-			command = context.Session.Build(context, statement);
+			command = context.Session.BuildCommand(context, statement);
 			if(statement.IsProcedure)
 				command.CommandType = CommandType.StoredProcedure;
 
@@ -152,7 +152,7 @@ public class DataExecuteExecutor : IDataExecutor<ExecutionStatement>
 
 			try
 			{
-				command = _context.Session.Build(_context, _statement);
+				command = _context.Session.BuildCommand(_context, _statement);
 				if(_statement.IsProcedure)
 					command.CommandType = CommandType.StoredProcedure;
 
@@ -160,6 +160,7 @@ public class DataExecuteExecutor : IDataExecutor<ExecutionStatement>
 				reader = await command.ExecuteReaderAsync(cancellation).ConfigureAwait(false);
 				executing = false;
 
+				await DataSession.FetchAsync(command, reader).ConfigureAwait(false);
 				using var scope = new DataSession.Reading(reader);
 				return new ResultIterator(this, command, reader, cancellation);
 			}
@@ -207,36 +208,45 @@ public class DataExecuteExecutor : IDataExecutor<ExecutionStatement>
 
 				try
 				{
-					using var scope = new DataSession.Reading(reader);
-
-					// 流式读取每次交付一行。可写命令在同一个保护范围内读完，逐行响应取消。
-					while(true)
+					// 填充首个结果集后先退出读取保护，回调中的查询可能触发缓冲。
+					using(var scope = new DataSession.Reading(reader))
 					{
-						_cancellation.ThrowIfCancellationRequested();
+						while(true)
+						{
+							_cancellation.ThrowIfCancellationRequested();
 
-						executing = true;
-						if(!await scope.ReadAsync(_cancellation).ConfigureAwait(false))
-							break;
+							executing = true;
+							if(!await scope.ReadAsync(_cancellation).ConfigureAwait(false))
+								break;
 
-						// 填充器可能访问其它连接，其异常不得交给当前驱动转换。
-						executing = false;
-						this.Current = _populator.Populate<T>(reader);
-						if(_results.Deferred)
-							return true;
+							// 填充器可能访问其它连接，其异常不得交给当前驱动转换。
+							executing = false;
+							this.Current = _populator.Populate<T>(reader);
+							if(_results.Deferred)
+								return true;
 
-						_results._items.Add(this.Current);
+							_results._items.Add(this.Current);
+						}
 					}
 
-					// 只交付首个结果集。后续语句的故障可能在切换结果集或读取某一行时才出现。
-					while(!_results.Deferred)
+					// 流式查询在释放读取器时统一通知。写命令还要排空后续结果。
+					if(!_results.Deferred)
 					{
-						_cancellation.ThrowIfCancellationRequested();
-						if(!await scope.NextResultAsync(_cancellation).ConfigureAwait(false))
-							break;
+						executing = false;
+						await DataSession.FetchedAsync(_command).ConfigureAwait(false);
 
+						using var scope = new DataSession.Reading(reader);
+						executing = true;
 						_cancellation.ThrowIfCancellationRequested();
-						while(await scope.ReadAsync(_cancellation).ConfigureAwait(false))
+
+						while(await scope.NextResultAsync(_cancellation).ConfigureAwait(false))
+						{
 							_cancellation.ThrowIfCancellationRequested();
+							while(await scope.ReadAsync(_cancellation).ConfigureAwait(false))
+								_cancellation.ThrowIfCancellationRequested();
+
+							_cancellation.ThrowIfCancellationRequested();
+						}
 					}
 				}
 				catch(Exception exception)

@@ -36,7 +36,7 @@ public class DataAggregateExecutor : IDataExecutor<AggregateStatement>
 	protected virtual async ValueTask<bool> OnExecuteAsync(DataAggregateContext context, AggregateStatement statement, CancellationToken cancellation)
 	{
 		//根据生成的脚本创建对应的数据命令
-		var command = context.Session.Build(context, statement);
+		var command = context.Session.BuildCommand(context, statement);
 
 		try
 		{
@@ -50,11 +50,11 @@ public class DataAggregateExecutor : IDataExecutor<AggregateStatement>
 		}
 		catch(Exception exception)
 		{
-			await DataSession.ReleaseAfterFailureAsync(command, exception).ConfigureAwait(false);
+			await DataSession.ReleaseReaderAsync(null, command, exception).ConfigureAwait(false);
 			throw;
 		}
 
-		await command.DisposeAsync().ConfigureAwait(false);
+		await DataSession.ReleaseReaderAsync(null, command).ConfigureAwait(false);
 		return true;
 	}
 	#endregion

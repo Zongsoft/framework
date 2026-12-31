@@ -45,6 +45,17 @@ public class ModelDescriptorTest
 	}
 
 	[Fact]
+	public void BinaryMemberSurvivesProjectionAndSerialization()
+	{
+		var model = Model.GetDescriptor<Messaging.Message>();
+		var restored = Serializer.Json.Deserialize<ModelDescriptor>(Serializer.Json.Serialize(model));
+
+		Assert.Equal(DataType.Binary, model.ToTablature().Fields["Data"].Type);
+		Assert.Equal(DataType.Binary, restored.ToTablature().Fields["Data"].Type);
+		Assert.Equal(DataType.Binary, restored.ToEntity().ToTablature().Fields["Data"].Type);
+	}
+
+	[Fact]
 	public void ClosedGenericModelSurvivesSerialization()
 	{
 		var model = Model.GetDescriptor<GenericRecord<byte[]>>();
@@ -52,6 +63,7 @@ public class ModelDescriptorTest
 
 		Assert.Same(typeof(GenericRecord<byte[]>), restored.Type);
 		Assert.Same(typeof(byte[]), restored.Properties["Value"].Type);
+		Assert.Equal(DataType.Binary, restored.ToTablature().Fields["Value"].Type);
 	}
 
 	[Theory]

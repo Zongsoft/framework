@@ -17,9 +17,9 @@
 
 ## Script probing
 
-`accessor.Explorer.Probers["Influx"].ProbeAsync(script, cancellation)`
+`accessor.Explorer.Probers["Influx"].ProbeAsync(script, parameters, cancellation)`
 
-Use `$name` value parameters primarily in `WHERE` predicates, as in `WHERE store_id = $store`. Names are case-sensitive. For a logical parameter named `Store`, probing supplies the alias `store`. Probing returns parameter declarations only and leaves `Result` null.
+Declare every `$name` parameter using the exact case. For `WHERE store_id = $store` with the logical name `Store`, set `Alias = "store"`. Probing preserves the declarations and leaves `Result` null.
 
 ## When to Use This Driver
 

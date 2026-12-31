@@ -22,15 +22,23 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Collections;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Runtime.ExceptionServices;
 
 using Zongsoft.Common;
+using Zongsoft.Data.Exploring;
 
 namespace Zongsoft.Data.Common;
 
 partial class DataSession
 {
 	#region 读取保护
+	internal static Func<DbColumn, Field> GetFieldConverter(DbDataReader reader) => (reader as SessionReader)?.FieldConverter;
+
+	// 会话读取器在读取保护内完成架构查询和回退，避免在保护范围外访问原生列信息。
+	internal static Task<ReadOnlyCollection<DbColumn>> GetColumnSchemaAsync(DbDataReader reader, CancellationToken cancellation) =>
+		reader is SessionReader ? reader.GetColumnSchemaAsync(cancellation) : DataReaderExtension.GetSchemaAsync(reader, cancellation);
+
 	// 扩展点可以使用读取器，但不能通过继承执行上下文取得跳过互斥检查的权限。
 	internal static IDisposable GuardReader(DbDataReader reader) => (reader as SessionReader)?.Guard();
 
@@ -60,6 +68,7 @@ partial class DataSession
 		private readonly IDisposable _scope;
 		private SessionReader _owner;
 		private readonly ConnectionLease _observer;
+		private readonly SessionReader _measured;
 
 		internal Reading(DbDataReader reader)
 		{
@@ -69,21 +78,25 @@ partial class DataSession
 				_owner = _scope == null ? null : wrapped;
 				_reader = wrapped.Inner;
 				_observer = wrapped.Observer;
+				_measured = wrapped.Interception == null ? null : wrapped;
 			}
 			else
 				_reader = reader;
 		}
 
 		public Task<bool> ReadAsync(CancellationToken cancellation) =>
-			_observer == null && _owner?.IsTracked != true ? _reader.ReadAsync(cancellation) : this.ReadAsync(false, cancellation);
+			_measured == null && _observer == null && _owner?.IsTracked != true ? _reader.ReadAsync(cancellation) : this.ReadAsync(false, cancellation);
 		public Task<bool> NextResultAsync(CancellationToken cancellation) =>
-			_observer == null && _owner?.IsTracked != true ? _reader.NextResultAsync(cancellation) : this.ReadAsync(true, cancellation);
+			_measured == null && _observer == null && _owner?.IsTracked != true ? _reader.NextResultAsync(cancellation) : this.ReadAsync(true, cancellation);
 
 		// 只认本连接的读取错误。填充器、分页回调等可能使用其他连接。
 		private async Task<bool> ReadAsync(bool next, CancellationToken cancellation)
 		{
 			try
 			{
+				if(_measured != null)
+					return await _measured.MoveAsync(next, cancellation).ConfigureAwait(false);
+
 				var result = await (next ? _reader.NextResultAsync(cancellation) : _reader.ReadAsync(cancellation)).ConfigureAwait(false);
 				_owner.SetPosition(!next && result);
 				return result;
@@ -109,7 +122,7 @@ partial class DataSession
 	}
 	#endregion
 
-	private sealed class SessionReader : DbDataReader
+	private sealed class SessionReader : DbDataReader, IDbColumnSchemaGenerator
 	{
 		#region 成员字段
 		// 空闲时为 null 或已完成的读取任务。READING 表示内部读取范围或尚未返回任务的提供程序调用。
@@ -127,8 +140,9 @@ partial class DataSession
 		#endregion
 
 		#region 构造函数
-		internal SessionReader(DbDataReader reader, ConnectionLease lease, bool borrowed = false)
+		internal SessionReader(DbDataReader reader, ConnectionLease lease, Func<DbColumn, Field> converter, bool borrowed = false)
 		{
+			this.FieldConverter = converter;
 			_borrowed = borrowed;
 			_reader = reader ?? throw new ArgumentNullException(nameof(reader));
 			_lease = lease ?? throw new ArgumentNullException(nameof(lease));
@@ -137,6 +151,10 @@ partial class DataSession
 
 		#region 内部方法
 		internal DbDataReader Inner => _reader;
+		internal Func<DbColumn, Field> FieldConverter { get; }
+		internal Interception Interception { get; init; }
+		internal bool Scalar { get; init; }
+		internal Interception.Measurement Measure() => _reader is BufferedReader ? default : this.Interception?.Measure(!this.Scalar) ?? default;
 		internal bool IsTracked => !_borrowed && _lease?.Session?.InTransaction == true;
 		internal void SetPosition(bool positioned) => _positioned = positioned;
 
@@ -154,7 +172,7 @@ partial class DataSession
 
 				try
 				{
-					_reader = await BufferedReader.CreateAsync(source, _positioned, cancellation).ConfigureAwait(false);
+					_reader = await BufferedReader.CreateAsync(source, _positioned, this, cancellation).ConfigureAwait(false);
 				}
 				catch(Exception error)
 				{
@@ -166,6 +184,7 @@ partial class DataSession
 
 				try
 				{
+					using var measurement = this.Interception?.Measure(!this.Scalar) ?? default;
 					await source.DisposeAsync().ConfigureAwait(false);
 				}
 				catch(Exception error)
@@ -182,9 +201,16 @@ partial class DataSession
 			finally { this.EndRead(); }
 		}
 
-		private async Task<bool> MoveAsync(bool next, CancellationToken cancellation)
+		internal async Task<bool> MoveAsync(bool next, CancellationToken cancellation)
 		{
-			var result = await (next ? _reader.NextResultAsync(cancellation) : _reader.ReadAsync(cancellation)).ConfigureAwait(false);
+			bool result;
+
+			using(this.Measure())
+				result = await (next ? _reader.NextResultAsync(cancellation) : _reader.ReadAsync(cancellation)).ConfigureAwait(false);
+
+			if(!this.Scalar)
+				this.Interception?.Record(next, result);
+
 			_positioned = !next && result;
 			return result;
 		}
@@ -192,7 +218,7 @@ partial class DataSession
 		internal AggregateException InputFailure { get; set; }
 		internal AggregateException CleanupFailure { get; private set; }
 		internal Exception DrainFailure { get; private set; }
-		private bool RequiresGuard => _lease is not { Session: null } || Volatile.Read(ref _state) == CLOSING;
+		private bool RequiresTracking => _lease is not { Session: null } || Volatile.Read(ref _state) == CLOSING || this.Interception != null;
 
 		internal IDisposable Guard() => _lease?.Session?.Enter(_activity);
 
@@ -297,6 +323,28 @@ partial class DataSession
 		#endregion
 
 		#region 重写方法
+		public override DataTable GetSchemaTable()
+		{
+			using var scope = new Reading(this);
+			return _reader.GetSchemaTable();
+		}
+
+		public override Task<DataTable> GetSchemaTableAsync(CancellationToken cancellation = default) =>
+			this.RequiresTracking ? this.ReadCoreAsync(0, static (reader, _, token) => reader.GetSchemaTableAsync(token), cancellation) :
+				_reader.GetSchemaTableAsync(cancellation);
+
+		public ReadOnlyCollection<DbColumn> GetColumnSchema()
+		{
+			using var scope = new Reading(this);
+
+			try { return _reader.GetColumnSchema(); }
+			catch(NotSupportedException) { return DataReaderExtension.GetBasicSchema(_reader); }
+		}
+
+		public override Task<ReadOnlyCollection<DbColumn>> GetColumnSchemaAsync(CancellationToken cancellation = default) =>
+			this.RequiresTracking ? this.ReadCoreAsync(0, static (reader, _, token) => DataReaderExtension.GetSchemaAsync(reader, token), cancellation) :
+				DataReaderExtension.GetSchemaAsync(_reader, cancellation);
+
 		public override bool GetBoolean(int ordinal) => _reader.GetBoolean(ordinal);
 		public override byte GetByte(int ordinal) => _reader.GetByte(ordinal);
 		public override long GetBytes(int ordinal, long offset, byte[] buffer, int bufferOffset, int length) => _reader.GetBytes(ordinal, offset, buffer, bufferOffset, length);
@@ -321,7 +369,7 @@ partial class DataSession
 		public override T GetFieldValue<T>(int ordinal) => _reader.GetFieldValue<T>(ordinal);
 
 		public override Task<T> GetFieldValueAsync<T>(int ordinal, CancellationToken cancellationToken) =>
-			this.RequiresGuard ? this.ReadCoreAsync(ordinal, static (reader, index, token) => reader.GetFieldValueAsync<T>(index, token), cancellationToken) :
+			this.RequiresTracking ? this.ReadCoreAsync(ordinal, static (reader, index, token) => reader.GetFieldValueAsync<T>(index, token), cancellationToken) :
 				_reader.GetFieldValueAsync<T>(ordinal, cancellationToken);
 
 		public override TextReader GetTextReader(int ordinal) => _reader.GetTextReader(ordinal);
@@ -330,15 +378,17 @@ partial class DataSession
 		public override bool NextResult() => throw new NotSupportedException();
 
 		public override Task<bool> NextResultAsync(CancellationToken cancellation) =>
-			this.RequiresGuard ? this.ReadCoreAsync(0, (reader, _, token) => this.MoveAsync(true, token), cancellation) : _reader.NextResultAsync(cancellation);
+			this.RequiresTracking ? this.ReadCoreAsync(0, (reader, _, token) => this.MoveAsync(true, token), cancellation) :
+			_reader.NextResultAsync(cancellation);
 
 		public override bool Read() => throw new NotSupportedException();
 
 		public override Task<bool> ReadAsync(CancellationToken cancellation) =>
-			this.RequiresGuard ? this.ReadCoreAsync(0, (reader, _, token) => this.MoveAsync(false, token), cancellation) : _reader.ReadAsync(cancellation);
+			this.RequiresTracking ? this.ReadCoreAsync(0, (reader, _, token) => this.MoveAsync(false, token), cancellation) :
+			_reader.ReadAsync(cancellation);
 
 		public override Task<bool> IsDBNullAsync(int ordinal, CancellationToken cancellation) =>
-			this.RequiresGuard ? this.ReadCoreAsync(ordinal, static (reader, index, token) => reader.IsDBNullAsync(index, token), cancellation) : _reader.IsDBNullAsync(ordinal, cancellation);
+			this.RequiresTracking ? this.ReadCoreAsync(ordinal, static (reader, index, token) => reader.IsDBNullAsync(index, token), cancellation) : _reader.IsDBNullAsync(ordinal, cancellation);
 
 		private Task<T> ReadCoreAsync<T>(int ordinal, Func<DbDataReader, int, CancellationToken, Task<T>> read, CancellationToken cancellation)
 		{
@@ -355,20 +405,27 @@ partial class DataSession
 
 			// 发布扩展点实际取得的任务。框架接管尚未完成的读取时直接等待同一个任务。
 			var task = InvokeAsync(this, session, ordinal, read, cancellation);
-			this.EndRead(task);
+			if(session != null)
+				this.EndRead(task);
+
 			return task;
 
 			static async Task<T> InvokeAsync(SessionReader owner, DataSession session, int ordinal, Func<DbDataReader, int, CancellationToken, Task<T>> read, CancellationToken cancellation)
 			{
-				using var scope = session.Enter(owner._activity);
+				using var scope = session?.Enter(owner._activity);
 
 				try
 				{
 					return await read(owner._reader, ordinal, cancellation).ConfigureAwait(false);
 				}
-				catch(DbException exception)
+				catch(Exception exception)
 				{
-					owner._lease.Observe(exception);
+					if(!owner.Scalar && owner.Interception is { Managed: false } interception)
+						interception.Fail(exception);
+
+					if(session != null)
+						owner._lease.Observe(exception);
+
 					throw;
 				}
 			}
@@ -443,6 +500,7 @@ partial class DataSession
 
 			using(_lease.Guard(releasing: true))
 			{
+				using var measurement = this.Measure();
 				// 有些提供程序在处置时会跳过剩余结果中的错误。即使首个结果转换失败，也必须观察事务中止。
 				if(_lease.ObservesTransaction && _reader is not BufferedReader)
 				{
@@ -488,6 +546,12 @@ partial class DataSession
 
 			lock(_activity)
 				_lease = null;
+
+			if(!this.Scalar && this.Interception is { Managed: false } interception)
+			{
+				using var scope = _activity.Enter();
+				failures = await interception.CompleteAsync(failures).ConfigureAwait(false);
+			}
 
 			GC.SuppressFinalize(this);
 

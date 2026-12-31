@@ -17,9 +17,9 @@
 
 ## Script probing
 
-`accessor.Explorer.Probers["TDengine"].ProbeAsync(script, cancellation)`
+`accessor.Explorer.Probers["TDengine"].ProbeAsync(script, parameters, cancellation)`
 
-Supply declarations in `?` placeholder order. Undeclared placeholders receive names such as `p1` and `p2`. For a verified read-only query, call `ProbeAsync(DataCommandMutability.None, script, cancellation: cancellation)` and register it with `Script(prober.Driver, script, procedure)`. Execution binds values in placeholder order. Probing returns parameter declarations only and leaves `Result` null.
+Declare one parameter per `?` in placeholder order. For a verified read-only query, call `ProbeAsync(DataCommandMutability.None, script, parameters, cancellation)` and register it with `Script(prober.Driver, script, procedure)`. Supply values by logical name. The driver binds them in declaration order. Probing preserves the declarations and leaves `Result` null.
 
 ## When to Use This Driver
 

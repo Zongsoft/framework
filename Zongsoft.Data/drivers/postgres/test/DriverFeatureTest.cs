@@ -49,6 +49,12 @@ public class DriverFeatureTest() : Zongsoft.Data.Tests.DriverFeatureTestBase(Pos
 		Assert.Equal(offset.UtcDateTime, parameter.Value);
 		Assert.Equal(DateTimeKind.Utc, Assert.IsType<DateTime>(parameter.Value).Kind);
 
+		driver.Setter.SetValue(parameter, offset.AddHours(1));
+
+		Assert.Equal(NpgsqlDbType.TimestampTz, parameter.NpgsqlDbType);
+		Assert.Equal(offset.UtcDateTime.AddHours(1), parameter.Value);
+		Assert.Equal(DateTimeKind.Utc, Assert.IsType<DateTime>(parameter.Value).Kind);
+
 		driver.Setter.SetValue(parameter, offset.UtcDateTime, DataType.DateTime2);
 
 		Assert.Equal(NpgsqlDbType.Timestamp, parameter.NpgsqlDbType);

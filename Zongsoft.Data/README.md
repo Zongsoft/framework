@@ -405,7 +405,7 @@ Strict binding compares names case-insensitively. It rejects unknown or duplicat
 
 Use `IDataAccess.Explorer` to browse the accessor's mapping. Tables and views return a `Tablature`. Named commands and stored procedures return a `Procedure`. Single-object lookups accept qualified names and return `null` for missing objects. Tables and commands may share a name. Anonymous scripts are excluded from named lookups and listings.
 
-`GetTablaturesAsync()` and `GetProceduresAsync()` read only the mapping. The command list includes parameter declarations. Call `GetProcedureAsync(name)` after selecting a command to request metadata for its first result set. MySQL may issue a zero-row query for a text command declared read-only. A table's `Key` references entries in `Fields` in the order supplied by the mapping.
+`GetTablaturesAsync()` and `GetProceduresAsync()` read only the mapping. The command list includes parameter declarations. Call `GetProcedureAsync(name)` after selecting a command to request metadata for its first result set. A table's `Key` references entries in `Fields` in the order supplied by the mapping.
 
 Composite keys bind in the order of `<member>` elements in `<key>`. Names are case-insensitive. Each XML `<member>` must name a scalar property declared in the same `<entity>`. Loading fails for blank names, navigation properties and properties declared only in another file. When splitting an entity across files, declare only local key members in each file.
 
@@ -425,18 +425,68 @@ var operation = await explorer.GetProcedureAsync("Sales.GetDailyNet", cancellati
 if(explorer.Probers.TryGetValue("SQLite", out var prober))
 {
 	var script = "SELECT @StoreId AS StoreId";
-	var probe = await prober.ProbeAsync(DataCommandMutability.None, script, cancellation: cancellation);
+	var store = new Zongsoft.Data.Exploring.Procedure.Parameter("StoreId", DataType.Int32);
+	var probe = await prober.ProbeAsync(DataCommandMutability.None, script, [store], cancellation);
 	var command = accessor.Mapping.Commands.Script(prober.Driver, script, probe);
 }
 ```
 
 Import `Zongsoft.Data.Metadata` for `DataCommandMutability`. `None` declares a read-only operation. `null` means unknown. `Procedure.Mutability` preserves the caller’s or mapping’s declaration. `Script(driver, script, procedure)` throws `ArgumentException` for unknown mutability. Once you know the operation’s effects, you can also call `Script(driver, mutability, script, procedure.Parameters)`.
 
-Look up a prober in `Probers` by driver name. Each supported driver appears once. Pass known `IEnumerable<Procedure.Parameter>` declarations to `ProbeAsync(script, parameters, cancellation)`. Unresolved types use `DataType.Object`. The binding uses `Alias` for the placeholder and the logical name for caller input. Declare all parameters in a command mapping, including any alias required by the driver. Probing a script can supply a missing physical name. Dynamic probing preserves explicit declarations. The driver can resolve `DataType.Object` and fill in missing length, precision, scale and nullability for compatible types. Explicit `0` and `false` values are preserved. For named commands, the mapping supplies all parameters and probing adds only result fields. Optional attributes include `precision`, `scale` and `nullable`. Setting `Procedure.Parameter.DefaultValue = null` explicitly supplies a database null default, represented by `DBNull.Value` on a command parameter. Omitting the initializer leaves the default unspecified.
+Each configured driver has one entry in `Probers`. Declare all script parameters with the names, aliases and order required by the driver. Probing uses declarations and native metadata without executing the script. Unresolved types use `DataType.Object`. The binding uses `Alias` for the placeholder and the logical name for caller input. Declare all parameters in a command mapping, including any alias required by the driver. Probing a script can supply a missing physical name. Dynamic probing preserves explicit declarations. The driver can resolve `DataType.Object` and fill in missing length, precision, scale and nullability for compatible types. Explicit `0` and `false` values are preserved. For named commands, the mapping supplies all parameters and probing adds only result fields. Optional attributes include `precision`, `scale` and `nullable`. Setting `Procedure.Parameter.DefaultValue = null` explicitly supplies a database null default, represented by `DBNull.Value` on a command parameter. Omitting the initializer leaves the default unspecified.
 
 A null `Result` means the schema is unknown. An empty collection confirms that there is no tabular result. A query returning zero rows can still have columns. Use aliases to make column names nonempty and unique under case-insensitive comparison. If probing fails, keep the draft script and avoid applying previous columns to it.
 
-SQL Server, PostgreSQL, SQLite and DuckDB support result metadata to varying degrees. [MySQL](drivers/mysql/README.md#script-probing) supports single queries declared read-only. ClickHouse, TDengine and InfluxDB identify supported parameter placeholders only and leave the result unknown. Refer to the [driver documentation](#drivers) for limitations.
+SQL Server, SQLite and DuckDB can provide parameter and result metadata. PostgreSQL uses your parameter declarations to describe fields. [MySQL](drivers/mysql/README.md#script-probing), ClickHouse, TDengine and InfluxDB preserve the declarations and mutability and return a null `Result`. See the [driver documentation](#drivers) for limitations.
+
+## Command interceptors
+
+Use `accessor.Interceptors.Add(new QueryInspector())` for a single accessor. Register globally with `DataEnvironment.Interceptors.Add(...)` or mount a plugin at `/Workbench/Data/Interceptors`. Requests can share the accessor. Pass the registered instance to `Remove`. In-flight commands keep their original interceptor list.
+
+The data engine owns the command, reader, connection and transaction. Read the information you need during the callback. For later use, keep the field descriptions or redacted log entries.
+
+This interceptor inspects the command text, parameter names and result columns. Read bound input values from `parameter.Value`. Redact sensitive text and values before logging.
+
+```csharp
+using System.Data.Common;
+using System.Threading;
+using System.Threading.Tasks;
+
+using Zongsoft.Data;
+
+sealed class QueryInspector : IDataInterceptor
+{
+	public ValueTask OnExecutingAsync(DataInterceptionContext context, CancellationToken cancellation)
+	{
+		context.OnReady(ready =>
+		{
+			var command = ready.Command;
+			System.Diagnostics.Debug.WriteLine(command.CommandText);
+
+			foreach(DbParameter parameter in command.Parameters)
+				System.Diagnostics.Debug.WriteLine(parameter.ParameterName);
+		});
+
+		return default;
+	}
+
+	public async ValueTask OnFetchingAsync(DataInterceptionContext context, CancellationToken cancellation)
+	{
+		var fields = await context.Reader.GetFieldsAsync(cancellation);
+
+		foreach(var field in fields)
+			System.Diagnostics.Debug.WriteLine(field.Name);
+	}
+}
+```
+
+Import `Zongsoft.Data` and call `reader.GetFieldsAsync(cancellation)` in `OnFetchingAsync` to describe the current result. The extension preserves column order and duplicate names, leaves the reader open and in position, and leaves `Procedure.Result` unchanged. Alias unnamed columns. Session readers use the driver’s column converter. Wait for schema retrieval to finish before reading rows, switching results or closing the reader. To supply your own, call `reader.GetFieldsAsync(converter, cancellation)`. Return `column.ToField(type)` to specify a type or `null` to use the default mapping.
+
+- `OnExecutingAsync` runs after binding in registration order, global first. Each instance runs once. Make command changes here, preserving write behavior and result shape. Register synchronous callbacks with `OnReady` only during `OnExecutingAsync`. These callbacks inspect the final command in registration order. Leave the command unchanged in these callbacks.
+- `OnFetchingAsync` runs before the first business row, even for empty results. `OnFetchedAsync` runs in reverse order at the end of the result or on early disposal. A nested query in the same transaction can buffer the current result. Subsequent interceptors can still inspect its original columns. Leave the reader open and in position. Scalars, ordinary writes and internal page counts skip these callbacks.
+- `OnExecutedAsync` runs in reverse order after reader cleanup and output binding. Deferred queries run during enumeration. Dispose the enumerator on early exit. Read scalar results from the operation's `Context`. A successful command may still be rolled back.
+- A failing entry callback stops further execution. On command, read or output failure, interceptors that completed entry receive `OnErrorAsync` in reverse order. Reverse callbacks continue after a failure. Multiple failures propagate together. A failing success notification does not trigger another round of error callbacks.
+- `Statistics` reports affected rows, rows read, whether the reader reached the end and timing. Unknown counts are null. When using `DataSession.Build` directly, `RecordsRead` counts rows across results and `IsExhausted` describes the current result. If an asynchronous row read, result change, field read or schema request fails, closing the reader invokes `OnErrorAsync`. `Duration.Elapsed` adds `Execution` and `Fetching`, excluding time the consumer spends processing rows. Interception covers commands built by the session. Native operations such as direct bulk imports fall outside this scope.
 
 ## Connection Settings
 

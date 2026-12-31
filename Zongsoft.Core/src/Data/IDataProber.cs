@@ -36,7 +36,7 @@ public interface IDataProber
 
 	/// <summary>使用已知的参数声明辅助探查脚本。</summary>
 	/// <param name="script">指定方言的脚本。</param>
-	/// <param name="parameters">已知的参数声明。</param>
+	/// <param name="parameters">调用方提供的完整参数声明。</param>
 	/// <param name="cancellation">取消令牌。</param>
 	/// <returns>匿名操作描述。</returns>
 	ValueTask<Exploring.Procedure> ProbeAsync(string script, IEnumerable<Exploring.Procedure.Parameter> parameters, CancellationToken cancellation = default) =>
@@ -51,9 +51,9 @@ public interface IDataProber
 		this.ProbeAsync(mutability, script, null, cancellation);
 
 	/// <summary>按指定的数据变化性探查脚本的参数与首个结果集。</summary>
-	/// <param name="mutability">调用方声明的数据变化性。空值表示未知，声明只读时驱动可通过受限查询获取字段。</param>
+	/// <param name="mutability">调用方声明的数据变化性。空值表示未知。探查不执行脚本。</param>
 	/// <param name="script">指定方言的脚本。</param>
-	/// <param name="parameters">已知的参数声明。</param>
+	/// <param name="parameters">调用方提供的完整参数声明。</param>
 	/// <param name="cancellation">取消令牌。</param>
 	/// <returns>匿名操作描述。</returns>
 	ValueTask<Exploring.Procedure> ProbeAsync(Metadata.DataCommandMutability? mutability, string script, IEnumerable<Exploring.Procedure.Parameter> parameters = null, CancellationToken cancellation = default);

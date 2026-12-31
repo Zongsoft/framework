@@ -61,6 +61,15 @@ namespace Zongsoft.Data.MySql.Properties {
         }
 
         /// <summary>
+        ///   查找类似 Named and positional parameters cannot be mixed in a MySQL command. 的本地化字符串。
+        /// </summary>
+        internal static string ExecutionStatement_MixedParameters_Message {
+            get {
+                return ResourceManager.GetString("ExecutionStatement.MixedParameters.Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 Invalid &apos;{0}&apos; aggregate method. 的本地化字符串。
         /// </summary>
         internal static string ExpressionVisitor_AggregateInvalid_Message {

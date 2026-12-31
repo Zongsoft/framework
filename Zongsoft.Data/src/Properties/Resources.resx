@@ -267,6 +267,9 @@
   <data name="Condition.TypeUnsupported.Message" xml:space="preserve">
     <value>The &apos;{0}&apos; type is an unsupported condition type.</value>
   </data>
+  <data name="DataInterception.InvalidReadyRegistration.Message" xml:space="preserve">
+    <value>Register an OnReady callback only during OnExecutingAsync.</value>
+  </data>
   <data name="DataSession.AmbientTransactionCompleted.Message" xml:space="preserve">
     <value>The ambient transaction has already been completed.</value>
   </data>

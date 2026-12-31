@@ -130,6 +130,10 @@ public class ProberTest
 
 			await Assert.ThrowsAsync<ArgumentException>(async () => await prober.ProbeAsync("SELECT @id AS LeftId, :id AS RightId", cancellation));
 			await Assert.ThrowsAsync<NotSupportedException>(async () => await prober.ProbeAsync("PRAGMA user_version = 5", cancellation));
+			await Assert.ThrowsAsync<NotSupportedException>(async () => await prober.ProbeAsync("/* empty */", cancellation));
+			await Assert.ThrowsAsync<NotSupportedException>(async () => await prober.ProbeAsync("SELECT 1; SELECT 2", cancellation));
+			await Assert.ThrowsAsync<NotSupportedException>(async () => await prober.ProbeAsync("SELECT 1; -- x\n SELECT 2;", cancellation));
+			await Assert.ThrowsAsync<NotSupportedException>(async () => await prober.ProbeAsync("CREATE TABLE Scratch(Id INTEGER)", cancellation));
 			var report = "/* report */ SELECT @store AS StoreId; -- end";
 			var store = new Procedure.Parameter("Store", DataType.Int32)
 			{

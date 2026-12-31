@@ -42,13 +42,15 @@ The package is intentionally broad: it is the common layer that higher-level _**
   > [Settings and connection settings](docs/settings.md), configuration binding and recognition, [XML configuration providers and processing instructions](docs/xml-configuration.md), [database configuration](docs/settings.md#database-configuration), [Profile/INI parsing, directive extensions and variable views](docs/profiles.md), and options integration with `Microsoft.Extensions.Options`.
 - **Data abstractions** _(`Zongsoft.Data`)_
   > Query criteria, conditions, ranges, paging, sorting, operands, model descriptors, data access/service contracts, operation options and events, metadata models, archiving contracts, and transaction primitives.
+  > `DataType.Get(typeof(byte[]))` returns `DataType.Binary`, matching `DataType.Get("byte[]")`. Use `byte[][]` for an array of binary values or declare `tinyint[]` explicitly for an array of numeric bytes.
+  >
   > Use [`IDataExplorer`](src/Data/IDataExplorer.cs) to browse mapped objects and find a driver-specific [`IDataProber`](src/Data/IDataProber.cs). Import `Zongsoft.Data.Exploring` to call `ToTablature()` on a model descriptor or entity and `ToProcedure()` on a command. `Procedure.Mutability` describes how the operation may modify data. A `null` value means unknown. `DataCommandMutability.None` means read-only.
   >
   > After registering the properties, call `entity.SetKey("Store", "Id")` to define the entire key in order. Call `entity.SetKey()` to clear it. Scalar properties of entities and models expose a read-only `IsPrimaryKey`. Once an entity belongs to a mapping, its properties cannot be transferred to another entity.
   >
   > Declare the key on a model with `[Model(Key = [nameof(Store), nameof(Id)])]`. Use logical property names. The attribute makes the key members non-nullable and sortable. Assigning scalar properties from `model.Properties` directly to `model.Key` sets only the key and its order. Assign `null` or an empty array to clear it. `ToEntity()`, `ToTablature()` and the JSON array of key names preserve that order.
   >
-  > `ToTablature()` matches inherited members by name, ignoring case. The nearest declaration wins, and the key references the effective fields in declaration order. For a model association such as `Store:Owner`, provide the target property type or a resolvable direct navigation. An unresolved target raises `InvalidOperationException`. Call `prober.ProbeAsync(mutability, script, cancellation)` when you know the mutability and need no parameter declarations.
+  > `ToTablature()` matches inherited members by name, ignoring case. The nearest declaration wins, and the key references the effective fields in declaration order. For a model association such as `Store:Owner`, provide the target property type or a resolvable direct navigation. An unresolved target raises `InvalidOperationException`. Call `prober.ProbeAsync(mutability, script, cancellation)` for a parameterless script with known mutability.
 - **Services** _(`Zongsoft.Services`)_
   > Application context and modules, service registration/discovery helpers, dependency metadata, modular services, service accessors, and distributed-lock abstractions.
 - **Caching** _(`Zongsoft.Caching`)_
@@ -291,6 +293,12 @@ The Getted event for a single-record query exposes an already obtained Result sn
 State machines use `await using` and `await machine.RunAsync(state, description, cancellation)`. Wait for each run before starting the next or disposing the machine; disposal waits for state persistence and transaction completion.
 
 `DataDictionary.GetDictionariesAsync<T>(items, cancellation)` converts an in-memory collection to an asynchronous sequence of data dictionaries. For asynchronous input, use `GetDictionariesAsync<T, TSource>(items, cancellation)`. To prepare each item, pass a `Func<IDataDictionary<T>, CancellationToken, ValueTask>` callback before the token. Enumeration awaits each callback in input order, skips null items, and does not buffer the entire collection.
+
+### Command interceptors
+
+Register an [`IDataInterceptor`](src/Data/IDataInterceptor.cs) with `accessor.Interceptors.Add(interceptor)`. Implement only the callbacks you need. Adding the same instance to the same collection again returns `false`. Call `Remove(interceptor)` to unregister the instance without disposing it.
+
+Requests sharing the accessor can invoke the interceptor concurrently. Use `DataInterceptionContext.Context` to correlate commands from the same operation and `Parameters` to share state between callbacks for one command. See [registration and callback order](../Zongsoft.Data/README.md#command-interceptors).
 
 ## Data Validation and Result Processing
 

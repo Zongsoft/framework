@@ -17,9 +17,9 @@
 
 ## Script probing
 
-`accessor.Explorer.Probers["ClickHouse"].ProbeAsync(script, cancellation)`
+`accessor.Explorer.Probers["ClickHouse"].ProbeAsync(script, parameters, cancellation)`
 
-Use `{name:Type}` value parameters. Probing reads nullability from `Nullable(T)`, precision and scale from `Decimal(p,s)` and length from `FixedString(n)`. Repeated placeholders must agree on the type and its arguments. For `{code:FixedString(4)}`, a declaration of `DataType.String` alone picks up length `4` from the probe. Registering the script with the returned `Procedure` enables strict binding to reject a five-character input. Identifier parameters are unsupported. Probing returns parameter declarations only and leaves `Result` null.
+Declare the type and constraints of each `{name:Type}` value parameter. For example, declare `{code:FixedString(4)}` as `new Procedure.Parameter("code", DataType.String) { Length = 4 }`. Strict binding rejects inputs longer than four characters. Probing preserves the declarations and leaves `Result` null.
 
 ## When to Use This Driver
 

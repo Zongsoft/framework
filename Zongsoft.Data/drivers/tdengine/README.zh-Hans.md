@@ -17,9 +17,9 @@
 
 ## 脚本探查
 
-`accessor.Explorer.Probers["TDengine"].ProbeAsync(script, cancellation)`
+`accessor.Explorer.Probers["TDengine"].ProbeAsync(script, parameters, cancellation)`
 
-按 `?` 出现的顺序匹配参数声明，未声明时依次命名为 `p1`、`p2` 等。对于确认只读的查询，调用 `ProbeAsync(DataCommandMutability.None, script, cancellation: cancellation)`，再用 `Script(prober.Driver, script, procedure)` 登记，执行时参数按占位符顺序传入。仅提供参数声明，`Result` 为 `null`。
+请按 `?` 占位符的顺序逐一声明参数。对于确认只读的查询，调用 `ProbeAsync(DataCommandMutability.None, script, parameters, cancellation)`，再用 `Script(prober.Driver, script, procedure)` 登记。执行时按逻辑名称传值，驱动按声明顺序绑定。探查保留声明，`Result` 为 `null`。
 
 ## 适用场景
 

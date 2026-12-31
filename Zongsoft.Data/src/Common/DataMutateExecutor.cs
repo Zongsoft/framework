@@ -203,7 +203,7 @@ public abstract class DataMutateExecutor<TStatement> : IDataExecutor<TStatement>
 		//调用写入操作开始方法
 		await this.OnMutatingAsync(context, statement, cancellation);
 
-		var command = context.Session.Build(context, statement, returning);
+		var command = context.Session.BuildCommand(context, statement, returning);
 		DbDataReader reader = null;
 
 		try

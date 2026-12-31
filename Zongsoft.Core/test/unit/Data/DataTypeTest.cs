@@ -176,6 +176,22 @@ public class DataTypeTest
 	}
 
 	[Fact]
+	public void ByteArrayIsBinary()
+	{
+		var binary = DataType.Get(typeof(byte[]));
+
+		Assert.Equal(DataType.Binary, binary);
+		Assert.Equal(DataType.Get("byte[]"), binary);
+		Assert.False(binary.IsArray);
+
+		Assert.Equal(DataType.Get("binary[]"), DataType.Get(typeof(byte[][])));
+		Assert.Equal(DataType.Byte, DataType.Get(typeof(byte)));
+		Assert.True(DataType.Get("tinyint[]").IsArray);
+		Assert.True(DataType.Get(typeof(byte?[])).IsArray);
+		Assert.True(DataType.Get(typeof(byte[,])).IsArray);
+	}
+
+	[Fact]
 	public void TestArray()
 	{
 		var type = DataType.Get(" double [ ] ");

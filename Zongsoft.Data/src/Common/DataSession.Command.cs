@@ -57,20 +57,27 @@ partial class DataSession
 		private TaskCompletionSource _disposal;
 		private readonly DataSession _session;
 		private readonly DbCommand _command;
+		private readonly IDataAccessContextBase _context;
+		private Interception _interception;
 		private bool _shared;
 		#endregion
 
 		#region 构造函数
-		internal SessionCommand(DataSession session, DbCommand command, bool write)
+		internal SessionCommand(DataSession session, DbCommand command, bool write, IDataAccessContextBase context)
 		{
 			_session = session ?? throw new ArgumentNullException(nameof(session));
 			_command = command ?? throw new ArgumentNullException(nameof(command));
+			_context = context;
 			this.IsWriting = write;
 		}
 		#endregion
 
 		#region 内部成员
 		internal bool IsWriting { get; }
+		internal bool Managed { get; init; }
+		internal Interception Interception => _interception;
+		internal Interception TakeInterception() => _interception == null ? null : Interlocked.Exchange(ref _interception, null);
+		private bool Intercepted => _context?.DataAccess != null && (DataEnvironment.Interceptors.Count != 0 || _context.DataAccess.Interceptors.Count != 0);
 		internal IDataMutateContext Owner { get; init; }
 
 		// 将标量读取和打开读取器的错误归属交给外层命令。
@@ -187,7 +194,11 @@ partial class DataSession
 		protected override DbParameter CreateDbParameter() => _command.CreateParameter();
 
 		public override object ExecuteScalar() => throw new NotSupportedException();
-		public override Task<object> ExecuteScalarAsync(CancellationToken cancellation) => _session._isAborted == null ? this.ExecuteAsync(_command.ExecuteScalarAsync, cancellation) : this.ExecuteScalarCoreAsync(cancellation);
+		public override Task<object> ExecuteScalarAsync(CancellationToken cancellation) =>
+			this.Intercepted ? this.InterceptAsync(this.ScalarAsync, cancellation) : this.ScalarAsync(cancellation);
+
+		private Task<object> ScalarAsync(CancellationToken cancellation) => _session._isAborted == null ?
+			this.ExecuteAsync(_command.ExecuteScalarAsync, cancellation) : this.ExecuteScalarCoreAsync(cancellation);
 
 		private async Task<object> ExecuteScalarCoreAsync(CancellationToken cancellation)
 		{
@@ -196,12 +207,14 @@ partial class DataSession
 			{
 				await using var external = lease;
 				using var guard = lease.Guard();
+				_interception?.Ready();
+				using var measurement = _interception?.Measure() ?? default;
 				return await _command.ExecuteScalarAsync(cancellation).ConfigureAwait(false);
 			}
 
 			// 标量转换失败时，提供程序的隐式处置可能吞掉后续语句的事务错误。
 			this.ExecutionFailure = null;
-			var reader = await this.OpenReaderAsync(ValueTask.FromResult(lease), CommandBehavior.Default, cancellation).ConfigureAwait(false);
+			var reader = await this.OpenReaderAsync(ValueTask.FromResult(lease), CommandBehavior.Default, cancellation, true).ConfigureAwait(false);
 			object value;
 
 			try
@@ -224,16 +237,59 @@ partial class DataSession
 		}
 
 		public override int ExecuteNonQuery() => throw new NotSupportedException();
-		public override Task<int> ExecuteNonQueryAsync(CancellationToken cancellation) => this.ExecuteAsync(_command.ExecuteNonQueryAsync, cancellation);
+		public override Task<int> ExecuteNonQueryAsync(CancellationToken cancellation) =>
+			this.Intercepted ? this.InterceptAsync(this.NonQueryAsync, cancellation, true) : this.NonQueryAsync(cancellation);
+
+		private Task<int> NonQueryAsync(CancellationToken cancellation) => this.ExecuteAsync(_command.ExecuteNonQueryAsync, cancellation);
 
 		protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => throw new NotSupportedException();
 		protected override Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellation)
 		{
 			this.ExecutionFailure = null;
-			return this.OpenReaderAsync(_session.PrepareCommandAsync(this, cancellation, reader: true), behavior, cancellation);
+			return this.Intercepted ? this.InterceptAsync(token => this.ReaderAsync(behavior, token), cancellation) : this.ReaderAsync(behavior, cancellation);
 		}
 
-		private async Task<DbDataReader> OpenReaderAsync(ValueTask<ConnectionLease> pending, CommandBehavior behavior, CancellationToken cancellation)
+		private Task<DbDataReader> ReaderAsync(CommandBehavior behavior, CancellationToken cancellation) =>
+			this.OpenReaderAsync(_session.PrepareCommandAsync(this, cancellation, reader: true), behavior, cancellation);
+
+		private async Task<T> InterceptAsync<T>(Func<CancellationToken, Task<T>> execute, CancellationToken cancellation, bool nonQuery = false)
+		{
+			this.ExecutionFailure = null;
+			var interception = _interception = new Interception(_context, _session.Source.Driver.Name, this, cancellation);
+			T result;
+
+			try
+			{
+				await interception.EnterAsync().ConfigureAwait(false);
+				result = await execute(cancellation).ConfigureAwait(false);
+
+				if(nonQuery && result is int count && count >= 0)
+					interception.Affected = count;
+			}
+			catch(Exception exception)
+			{
+				if(!this.Managed)
+				{
+					_interception = null;
+					await interception.FinishAsync(exception).ConfigureAwait(false);
+				}
+
+				throw;
+			}
+
+			// 内置执行器在完成回填后统一通知。外部执行器直接使用会话命令，读取器接管自己的终结通知。
+			if(!this.Managed)
+			{
+				_interception = null;
+
+				if(result is not SessionReader)
+					await interception.FinishAsync().ConfigureAwait(false);
+			}
+
+			return result;
+		}
+
+		private async Task<DbDataReader> OpenReaderAsync(ValueTask<ConnectionLease> pending, CommandBehavior behavior, CancellationToken cancellation, bool scalar = false)
 		{
 			var lease = await pending.ConfigureAwait(false);
 
@@ -241,11 +297,16 @@ partial class DataSession
 			{
 				//构建会话数据读取器，由读取器接管连接租约
 				using var scope = lease.Guard();
+				_interception?.Ready();
 
 				try
 				{
-					var reader = await _command.ExecuteReaderAsync(behavior & ~CommandBehavior.CloseConnection, cancellation).ConfigureAwait(false);
-					var result = new SessionReader(reader, lease);
+					DbDataReader reader;
+
+					using(_interception?.Measure() ?? default)
+						reader = await _command.ExecuteReaderAsync(behavior & ~CommandBehavior.CloseConnection, cancellation).ConfigureAwait(false);
+
+					var result = new SessionReader(reader, lease, _session._fieldConverter) { Interception = _interception, Scalar = scalar };
 
 					if(lease.Session?._ambient != null)
 					{
@@ -278,8 +339,11 @@ partial class DataSession
 			await using var lease = await _session.PrepareCommandAsync(this, cancellation).ConfigureAwait(false);
 			using var scope = lease.Guard();
 
+			_interception?.Ready();
+
 			try
 			{
+				using var measurement = _interception?.Measure() ?? default;
 				return await execute(cancellation).ConfigureAwait(false);
 			}
 			catch(DbException exception)

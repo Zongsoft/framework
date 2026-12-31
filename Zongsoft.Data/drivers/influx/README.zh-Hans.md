@@ -17,9 +17,9 @@
 
 ## 脚本探查
 
-`accessor.Explorer.Probers["Influx"].ProbeAsync(script, cancellation)`
+`accessor.Explorer.Probers["Influx"].ProbeAsync(script, parameters, cancellation)`
 
-识别 SQL 中的 `$name` 值参数，主要用于 `WHERE` 条件，例如 `WHERE store_id = $store`。参数名区分大小写。逻辑名为 `Store` 时，动态探查会补上别名 `store`。仅提供参数声明，`Result` 为 `null`。
+请完整声明 `$name` 参数，名称区分大小写。例如，在 `WHERE store_id = $store` 中，若逻辑名为 `Store`，请设置 `Alias = "store"`。探查保留声明，`Result` 为 `null`。
 
 ## 适用场景
 

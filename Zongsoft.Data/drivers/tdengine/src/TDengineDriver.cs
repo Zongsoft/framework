@@ -45,7 +45,6 @@ public partial class TDengineDriver : DataDriverBase
 	private TDengineDriver()
 	{
 		this.Setter = new TDengineSetter();
-		this.Features.Set<IProberFeature>(new TDengineProberFeature());
 		this.Features.Set<ITransactionFeature>(new TransactionFeature(suppressed: true));
 	}
 	#endregion

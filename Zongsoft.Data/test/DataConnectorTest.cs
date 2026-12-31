@@ -958,7 +958,8 @@ public partial class DataConnectorTest
 		public string ConnectionString => "Server=database.example.com;Port=3306;Database=sample;UserName=tester;Password=secret;";
 		public DataAccessMode Mode { get; set; } = DataAccessMode.All;
 		public IDataDriver Driver { get; }
-		public FeatureCollection Features { get; }
+		public Exception FeatureFailure { get; set; }
+		public FeatureCollection Features { get => this.FeatureFailure == null ? field : throw this.FeatureFailure; }
 		public IDictionary<string, object> Properties { get; }
 
 		public ValueTask<DataTable> GetSchemaAsync(string name, bool refresh = false, CancellationToken cancellation = default) => ValueTask.FromResult<DataTable>(null);

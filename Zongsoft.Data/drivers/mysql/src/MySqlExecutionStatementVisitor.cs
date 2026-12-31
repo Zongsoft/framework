@@ -16,7 +16,6 @@
 
 using System;
 
-using Zongsoft.Data.Common;
 using Zongsoft.Data.Common.Expressions;
 
 namespace Zongsoft.Data.MySql;
@@ -34,15 +33,20 @@ public class MySqlExecutionStatementVisitor : ExecutionStatementVisitor
 	#region 重写方法
 	protected override void OnVisit(ExpressionVisitorContext context, ExecutionStatement statement)
 	{
-		if(statement.Command.Type == Metadata.DataCommandType.Procedure)
+		if(statement.Command.Type == Metadata.DataCommandType.Text)
 		{
-			base.OnVisit(context, statement);
-			return;
+			bool? positional = null;
+			foreach(var parameter in statement.Command.Parameters)
+			{
+				var current = (string.IsNullOrEmpty(parameter.Alias) ? parameter.Name : parameter.Alias) == "?";
+				if(positional.HasValue && positional.Value != current)
+					throw new ArgumentException(Properties.Resources.ExecutionStatement_MixedParameters_Message, parameter.Name);
+
+				positional = current;
+			}
 		}
 
-		var script = statement.Command.Scriptor.GetScript(context.Dialect.Name);
-		MySqlProberFeature.ValidateParameters(script);
-		context.Output.AppendLine(script);
+		base.OnVisit(context, statement);
 	}
 	#endregion
 }

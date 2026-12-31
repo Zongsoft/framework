@@ -267,6 +267,9 @@
   <data name="Condition.TypeUnsupported.Message" xml:space="preserve">
     <value>不支持“{0}”条件类型。</value>
   </data>
+  <data name="DataInterception.InvalidReadyRegistration.Message" xml:space="preserve">
+    <value>只能在 OnExecutingAsync 中登记 OnReady 回调。</value>
+  </data>
   <data name="DataSession.AmbientTransactionCompleted.Message" xml:space="preserve">
     <value>环境事务已经完成。</value>
   </data>

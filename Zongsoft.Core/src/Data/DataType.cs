@@ -197,6 +197,9 @@ public sealed partial class DataType : IEquatable<DataType>
 		if(type == null)
 			return null;
 
+		if(type == typeof(byte[]))
+			return Binary;
+
 		var isArray = type.IsArray;
 		if(isArray)
 			type = type.GetElementType();

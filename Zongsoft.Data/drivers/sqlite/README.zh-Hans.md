@@ -17,9 +17,11 @@
 
 ## 脚本探查
 
-`accessor.Explorer.Probers["SQLite"].ProbeAsync(script, cancellation)`
+`accessor.Explorer.Probers["SQLite"].ProbeAsync(script, parameters, cancellation)`
 
-仅预编译单条查询或数据操作。支持 `@name`、`:name` 和 `$name`，不支持位置参数或 `PRAGMA`。参数名区分大小写。对于 `@store`，动态探查可为逻辑名 `Store` 补上别名。命名映射应显式指定 `Alias` 为 `store` 或 `@store`。声明为 `NVARCHAR(30)` 或 `DECIMAL(18,4)` 的列会提供长度或精度与标度。无声明类型的表达式使用 `DataType.Object`。
+仅预编译单条查询或数据操作。支持 `@name`、`:name` 和 `$name`，不支持位置参数或 `PRAGMA`。参数名区分大小写。对于 `@store`，动态探查可为逻辑名 `Store` 补上别名。命名映射应显式指定 `Alias` 为 `store` 或 `@store`。声明为 `NVARCHAR(30)` 或 `DECIMAL(18,4)` 的列会提供长度或精度与标度。无声明类型的表达式使用 `DataType.Object`。语句结束后允许空白和注释，尾部含额外分号时拒绝探查。
+
+实际查询的 `GetFieldsAsync` 优先使用 SQLite 提供的类型名。读取器省略的长度、精度和标度保留为 `null`。仅有 `TINYINT` 类型名时无法判断是否为布尔值。无声明类型的表达式即使没有数据也可能被标为 `BLOB`。这两种情况使用 `DataType.Object`，表中声明的 `BLOB` 列仍为 `DataType.Binary`。
 
 ## 适用场景
 
