@@ -52,7 +52,7 @@ public class DataSourceProvider : IDataSourceProvider
 		if(connectionSettings == null || connectionSettings.Count == 0)
 			return [];
 
-		return DataAccessProvider.GetSources(connectionSettings, name).Select(setting => new DataSource(setting));
+		return DataAccessorProvider.GetSources(connectionSettings, name).Select(setting => new DataSource(setting));
 	}
 	#endregion
 }

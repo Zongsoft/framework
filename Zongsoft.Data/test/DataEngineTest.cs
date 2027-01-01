@@ -2478,7 +2478,7 @@ public sealed partial class DataEngineTest
 			scope.Entity.Properties.Simplex(nameof(UpdateRow.ParentId), DataType.Int32, false);
 			scope.Entity.Properties.Simplex(nameof(UpdateRow.Id), DataType.Int32, false);
 			scope.Entity.SetKey(nameof(UpdateRow.ParentId), nameof(UpdateRow.Id));
-			this.DataAccess = scope.Access;
+			this.Accessor = scope.Access;
 		}
 
 		protected override ValueTask AuthorizeAsync(DataServiceMethod method, IDataOptions options, CancellationToken cancellation) => ValueTask.CompletedTask;
@@ -3246,14 +3246,14 @@ public sealed partial class DataEngineTest
 			this.Entity = new DataEntity(null, $"Engine{Guid.NewGuid():N}");
 			this.Entity.Properties.Simplex(nameof(Row.Value), DataType.Int32, false);
 			Mapping.Default.Entities.Add(this.Entity);
-			this.Access = new DataAccess("Engine");
+			this.Access = new DataAccessor("Engine");
 			this.Provider = (DataProvider)this.Access.Provider;
 			this.Provider.Multiplexer = new Multiplexer(new DataConnectorTest.DataSourceMocker(this.Driver));
 			this.Provider.Executor = new Executor(this.Driver);
 		}
 		public string Name => this.Entity.Name;
 		public DataEntity Entity { get; }
-		public DataAccess Access { get; }
+		public DataAccessor Access { get; }
 		public DataProvider Provider { get; }
 		public Driver Driver { get; }
 		public async ValueTask DisposeAsync()

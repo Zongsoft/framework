@@ -27,7 +27,7 @@ using Zongsoft.Data.Exploring;
 
 namespace Zongsoft.Data;
 
-internal sealed class DataExplorer(DataAccess accessor) : IDataExplorer
+internal sealed class DataExplorer(DataAccessor accessor) : IDataExplorer
 {
 	#region 成员字段
 	private Snapshot _snapshot;
@@ -103,7 +103,7 @@ internal sealed class DataExplorer(DataAccess accessor) : IDataExplorer
 
 	#region 嵌套子类
 	private sealed record Snapshot(string DefaultDriver, HashSet<string> Drivers, DataProberCollection Probers);
-	private sealed class DataProber(DataAccess owner, IDataSource source, IProberFeature feature) : IDataProber
+	private sealed class DataProber(DataAccessor owner, IDataSource source, IProberFeature feature) : IDataProber
 	{
 		public string Driver => source.Driver.Name;
 

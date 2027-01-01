@@ -11,7 +11,7 @@ using Zongsoft.Data.Common.Expressions;
 
 namespace Zongsoft.Data.Tests;
 
-public abstract class ReturningMutationTestBase(IDataAccess accessor, bool enabled, bool older, bool upsert)
+public abstract class ReturningMutationTestBase(IDataAccessor accessor, bool enabled, bool older, bool upsert)
 {
 	[Theory]
 	[InlineData(false)]
@@ -327,7 +327,7 @@ public abstract class ReturningMutationTestBase(IDataAccess accessor, bool enabl
 		var user = Model.Build<UserModel>(user => { user.UserId = 1604000; user.Name = "Original"; });
 		var criteria = Condition.Equal(nameof(UserModel.UserId), user.UserId);
 		var options = DataUpdateOptions.Return(ReturningKind.Newer, nameof(UserModel.Name)).Build();
-		var provider = Assert.IsType<DataAccess>(accessor).Provider;
+		var provider = Assert.IsType<DataAccessor>(accessor).Provider;
 		var executor = provider.Executor;
 		using var cancellation = new CancellationTokenSource();
 		var failure = new InvalidOperationException();
@@ -523,7 +523,7 @@ public abstract class ReturningMutationTestBase(IDataAccess accessor, bool enabl
 		var criteria = Condition.Equal(nameof(UserModel.UserId), user.UserId);
 		var update = DataUpdateOptions.Return(ReturningKind.Newer, nameof(UserModel.Enabled)).Build();
 		var delete = DataDeleteOptions.Return(nameof(UserModel.UserId), nameof(UserModel.Enabled)).Build();
-		var provider = Assert.IsType<DataAccess>(accessor).Provider;
+		var provider = Assert.IsType<DataAccessor>(accessor).Provider;
 		var executor = provider.Executor;
 		var executions = 0;
 
@@ -559,7 +559,7 @@ public abstract class ReturningMutationTestBase(IDataAccess accessor, bool enabl
 		var user = Model.Build<UserModel>(user => { user.UserId = 1611000; user.Name = "Original"; });
 		var criteria = Condition.Equal(nameof(UserModel.UserId), user.UserId);
 		var options = DataUpdateOptions.Return(ReturningKind.Newer, nameof(UserModel.Name)).Build();
-		var provider = Assert.IsType<DataAccess>(accessor).Provider;
+		var provider = Assert.IsType<DataAccessor>(accessor).Provider;
 		var executor = provider.Executor;
 		using var cancellation = new CancellationTokenSource();
 		var failure = new InvalidOperationException();

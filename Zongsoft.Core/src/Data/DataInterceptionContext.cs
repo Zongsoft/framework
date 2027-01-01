@@ -42,7 +42,7 @@ public abstract class DataInterceptionContext
 		this.Context = context;
 		this.Driver = driver;
 		this.Command = command;
-		this.Interceptors = DataInterceptorCollection.Combine(interceptors, context.DataAccess.Interceptors);
+		this.Interceptors = DataInterceptorCollection.Combine(interceptors, context.Accessor.Interceptors);
 	}
 	#endregion
 

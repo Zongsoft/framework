@@ -31,13 +31,13 @@ public class DatabaseFixture : IAsyncDisposable
 
 		DataEnvironment.Drivers.Add(MySqlDriver.Instance);
 
-		this.Accessor = DataAccessProvider.Instance.GetAccessor("Zongsoft.Data.MySql.Tests", new DataAccessOptions([this.ConnectionSettings], mapping: mapping));
+		this.Accessor = DataAccessorProvider.Instance.GetAccessor("Zongsoft.Data.MySql.Tests", new DataAccessOptions([this.ConnectionSettings], mapping: mapping));
 		this.Accessor.Sequencer.Sequence = new Zongsoft.Data.Tests.SequenceMocker(TimeSpan.FromMilliseconds(10));
 	}
 	#endregion
 
 	#region 公共属性
-	public DataAccess Accessor { get; }
+	public DataAccessor Accessor { get; }
 	public Configuration.MySqlConnectionSettings ConnectionSettings { get; }
 	#endregion
 

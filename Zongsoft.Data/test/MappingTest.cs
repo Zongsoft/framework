@@ -98,7 +98,7 @@ public class MappingTest
 		{
 			var services = new ServiceCollection();
 			services.AddSingleton<IApplicationContext>(provider => new Host(provider, folder.FullName));
-			services.Register(typeof(DataAccess).Assembly, null);
+			services.Register(typeof(DataAccessor).Assembly, null);
 			var loader = new StoreLoader();
 			services.AddSingleton<Mapping.Loader>(loader);
 			services.AddSingleton<Mapping.Loader>(loader);
@@ -111,7 +111,7 @@ public class MappingTest
 			var mappings = provider.GetRequiredService<IServiceProvider<Mapping>>();
 			Assert.Same(collection, mappings);
 			Assert.Same(collection, Mapping.Loaders);
-			Assert.Same(provider.GetRequiredService<IDataAccessProvider>(), DataAccessProvider.Instance);
+			Assert.Same(provider.GetRequiredService<IDataAccessorProvider>(), DataAccessorProvider.Instance);
 			Assert.Equal(2, collection.Count);
 			Assert.Equal(folder.FullName, Assert.Single(collection.OfType<MetadataFileLoader>()).Path);
 			Assert.Equal(0, loader.Calls);
@@ -129,7 +129,7 @@ public class MappingTest
 			var store = Assert.IsType<DataEntityComplexProperty>(orders.Entities["Shop.Order"].Properties["Store"]);
 			Assert.Same(orders.Entities["Shop.Store"], store.Foreign);
 			Assert.Same(store.Foreign.Properties["Id"], Assert.Single(store.Links).ForeignKey);
-			await using var access = new DataAccess("Retail.Orders");
+			await using var access = new DataAccessor("Retail.Orders");
 			Assert.Same(orders, access.Mapping);
 			Assert.Equal(1, loader.Calls);
 		}
@@ -172,8 +172,8 @@ public class MappingTest
 	{
 		var a = Create("first_id");
 		var b = Create("second_id");
-		await using var first = new DataAccess("Orders", new DataAccessOptions(mapping: a));
-		await using var second = new DataAccess("Orders", new DataAccessOptions(mapping: b));
+		await using var first = new DataAccessor("Orders", new DataAccessOptions(mapping: a));
+		await using var second = new DataAccessor("Orders", new DataAccessOptions(mapping: b));
 		Assert.Same(first.Schema, first.Schema);
 		var schema = Assert.IsType<Schema>(first.Schema.Parse("Shop.Order", "*", typeof(Row)));
 		Assert.Same(a.Entities["Shop.Order"], schema.Entity);
@@ -188,10 +188,10 @@ public class MappingTest
 
 		using var services = new ServiceCollection().BuildServiceProvider();
 		var intrinsic = Model.GetDescriptor<Row>();
-		var service = new OrderService(services) { DataAccess = first };
+		var service = new OrderService(services) { Accessor = first };
 		Assert.Equal("first_id", GetAlias(service.Descriptor.Model));
 		Assert.Same(schema.Entity, service.GetEntity());
-		service.DataAccess = second;
+		service.Accessor = second;
 		Assert.Equal("second_id", GetAlias(service.Descriptor.Model));
 		Assert.Same(intrinsic, Model.GetDescriptor<Row>());
 		Assert.NotEqual("second_id", GetAlias(intrinsic));

@@ -310,7 +310,7 @@ public class DataExecutorUtilityTest
 		var driver = new Driver();
 		var entity = new DataEntity(null, $"Features{Guid.NewGuid():N}");
 		Mapping.Default.Entities.Add(entity);
-		await using var access = new DataAccess("Features");
+		await using var access = new DataAccessor("Features");
 		access.Provider.Multiplexer = new Multiplexer(new DataConnectorTest.DataSourceMocker(driver));
 		access.Provider.Executor = new Executor((_, _, _) => { events.Add("execute"); return ValueTask.CompletedTask; });
 		driver.Build = Build;
@@ -355,7 +355,7 @@ public class DataExecutorUtilityTest
 		var executions = 0;
 		Exception reported = null;
 		var driver = new Driver { Build = Build };
-		await using var access = new DataAccess("Features");
+		await using var access = new DataAccessor("Features");
 		access.Provider.Multiplexer = new Multiplexer(new DataConnectorTest.DataSourceMocker(driver));
 		access.Provider.Executor = new Executor((_, _, _) =>
 		{
@@ -428,7 +428,7 @@ public class DataExecutorUtilityTest
 			Execute = stage == "execution" ? _ => throw cause : null,
 			CommandDispose = failCleanup ? () => throw cleanup : null,
 		};
-		await using var access = new DataAccess("Preparation");
+		await using var access = new DataAccessor("Preparation");
 		access.Provider.Multiplexer = new Multiplexer(new DataConnectorTest.DataSourceMocker(driver));
 		Mapping.Default.Commands.Add(command);
 
@@ -515,7 +515,7 @@ public class DataExecutorUtilityTest
 	{
 		public string Name => "Features";
 		public DataAccessMethod Method => DataAccessMethod.Select;
-		public IDataAccess DataAccess => null;
+		public IDataAccessor Accessor => null;
 		public ClaimsPrincipal Principal => null;
 		public IDataSource Source => null;
 		public IDataProvider Provider => null;

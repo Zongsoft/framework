@@ -52,7 +52,7 @@ public abstract partial class DataServiceBase<TModel> : IDataService<TModel>, IM
 
 	#region 成员字段
 	private string _name;
-	private IDataAccess _dataAccess;
+	private IDataAccessor _accessor;
 	private IDataSearcher<TModel> _searcher;
 	private IServiceProvider _serviceProvider;
 	private DataServiceDescriptor<TModel> _descriptor;
@@ -313,25 +313,25 @@ public abstract partial class DataServiceBase<TModel> : IDataService<TModel>, IM
 	public virtual bool CanUpsert => _mutability.HasValue ? _mutability.Value.Upsertable : this.CanInsert && this.CanUpdate;
 	public virtual bool CanDelete => _mutability.HasValue ? _mutability.Value.Deletable : this.Service != null && this.Service.IsMutable; //在未定义Mutability时，只要依赖的主服务可写则该子服务(即Service属性不为空)可删
 
-	public IDataAccess DataAccess
+	public IDataAccessor Accessor
 	{
 		get
 		{
-			if(_dataAccess == null)
+			if(_accessor == null)
 			{
 				if(this.Service != null)
-					return this.Service.DataAccess;
+					return this.Service.Accessor;
 
-				var provider = _serviceProvider?.Resolve<IDataAccessProvider>();
+				var provider = _serviceProvider?.Resolve<IDataAccessorProvider>();
 				if(provider != null)
-					_dataAccess = provider.GetAccessor(ApplicationModuleAttribute.Find(this.GetType())?.Name);
+					_accessor = provider.GetAccessor(ApplicationModuleAttribute.Find(this.GetType())?.Name);
 			}
 
-			return _dataAccess;
+			return _accessor;
 		}
 		set
 		{
-			_dataAccess = value ?? throw new ArgumentNullException();
+			_accessor = value ?? throw new ArgumentNullException();
 			_descriptor = null;
 			_defaultSortings = null;
 		}
@@ -495,7 +495,7 @@ public abstract partial class DataServiceBase<TModel> : IDataService<TModel>, IM
 		//如果没有定义 DataServiceAttribute 且是主服务，则默认主键倒序
 		if((sortings == null || sortings.Length == 0) && this.Service == null)
 		{
-			var keys = this.DataAccess.Mapping.Entities[this.Name].Key;
+			var keys = this.Accessor.Mapping.Entities[this.Name].Key;
 
 			if(keys != null && keys.Length > 0)
 			{
@@ -779,7 +779,7 @@ public abstract partial class DataServiceBase<TModel> : IDataService<TModel>, IM
 		singular = false;
 
 		//获取当前数据服务对应的主键
-		var primaryKey = this.DataAccess.Mapping.Entities[this.Name].Key;
+		var primaryKey = this.Accessor.Mapping.Entities[this.Name].Key;
 
 		//如果主键获取失败或主键未定义或主键项数量小于传入的数组元素个数则返回空
 		if(primaryKey == null || primaryKey.Length == 0 || primaryKey.Length < values.Length)
@@ -872,7 +872,7 @@ public abstract partial class DataServiceBase<TModel> : IDataService<TModel>, IM
 	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
 	private ISchema GetSchema(string expression, Type type = null, bool immutable = false)
 	{
-		var schema = this.DataAccess.Schema.Parse(this.Name, expression, type ?? typeof(TModel));
+		var schema = this.Accessor.Schema.Parse(this.Name, expression, type ?? typeof(TModel));
 
 		if(schema != null)
 			schema.IsReadOnly = immutable;
@@ -883,7 +883,7 @@ public abstract partial class DataServiceBase<TModel> : IDataService<TModel>, IM
 	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
 	private ICondition GetUpdateKey(IDataDictionary dictionary)
 	{
-		var keys = this.DataAccess.Mapping.Entities[this.Name].Key;
+		var keys = this.Accessor.Mapping.Entities[this.Name].Key;
 
 		if(keys == null || keys.Length == 0)
 			return null;

@@ -211,7 +211,7 @@ public class OperationReturningTest
 
 	private sealed class Fixture : IAsyncDisposable
 	{
-		private readonly DataAccess _access = new("OperationReturning");
+		private readonly DataAccessor _access = new("OperationReturning");
 		public Fixture(DataUpdateOptions options)
 		{
 			var entity = new DataEntity(null, $"OperationReturning{Guid.NewGuid():N}");

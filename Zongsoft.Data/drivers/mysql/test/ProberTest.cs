@@ -59,7 +59,7 @@ public class ProberTest
 		try
 		{
 			var settings = Configuration.MySqlConnectionSettingsDriver.Instance.GetSettings("Probe", "Database=Probe");
-			await using var access = new DataAccess(settings.Name, new DataAccessOptions([settings], mapping: mapping));
+			await using var access = new DataAccessor(settings.Name, new DataAccessOptions([settings], mapping: mapping));
 			using var context = new DataExecuteContext(access, command.QualifiedName, true, typeof(int),
 				[new Parameter("store", 10), new Parameter("take", 20)], new DataExecuteOptions { Strict = strict });
 			await using var session = context.Session;
@@ -102,7 +102,7 @@ public class ProberTest
 			await MySqlReplay.RunAsync(0, async (settings, cancellation) =>
 			{
 				var mapping = new Mapping();
-				await using var access = new DataAccess(settings.Name, new DataAccessOptions([settings], mapping: mapping));
+				await using var access = new DataAccessor(settings.Name, new DataAccessOptions([settings], mapping: mapping));
 				var prober = access.Explorer.Probers[MySqlDriver.NAME];
 				var script = positional ? "SELECT ? LIMIT ?, ?" : "SELECT @store LIMIT ?skip, @take";
 				var alias = positional ? "?" : null;
@@ -147,7 +147,7 @@ public class ProberTest
 			await MySqlReplay.RunAsync(0, async (settings, cancellation) =>
 			{
 				var mapping = new Mapping();
-				await using var access = new DataAccess(settings.Name, new DataAccessOptions([settings], mapping: mapping));
+				await using var access = new DataAccessor(settings.Name, new DataAccessOptions([settings], mapping: mapping));
 				access.Interceptors.Add(observer);
 				var script = "SELECT SUM(Amount) AS NetAmount, TradeDate FROM Sales WHERE StoreId = @id GROUP BY TradeDate LIMIT 500";
 				IDataCommand command;

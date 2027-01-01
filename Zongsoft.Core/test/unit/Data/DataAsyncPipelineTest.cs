@@ -19,7 +19,7 @@ public sealed class DataAsyncPipelineTest
 	public async Task ExecuteAsync_SynchronousCallbackSharesAmbientStateWithinOperation(bool scalar)
 	{
 		using var model = new ModelScope();
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		await using var root = new Transaction();
 		var marker = new AsyncLocal<int> { Value = 1 };
 		Transaction child = null;
@@ -74,7 +74,7 @@ public sealed class DataAsyncPipelineTest
 	public async Task ExecuteAsync_InterruptedPreparationAwaitsCleanupOnce(bool failBefore, bool failCleanup)
 	{
 		using var model = new ModelScope();
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		var marker = new AsyncLocal<int> { Value = 1 };
 		var before = new InvalidOperationException();
 		var cleanup = new InvalidOperationException();
@@ -126,7 +126,7 @@ public sealed class DataAsyncPipelineTest
 	public async Task SelectAsync_KeepsSynchronousCallbackStateInPreparation()
 	{
 		using var model = new ModelScope();
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		var marker = new AsyncLocal<int> { Value = 1 };
 		accessor.Selecting += (_, _, _) =>
 		{
@@ -160,7 +160,7 @@ public sealed class DataAsyncPipelineTest
 	{
 		using var model = new ModelScope();
 		using var cancellation = new CancellationTokenSource();
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		var stages = new Stages("before", "event-before-1", "event-before-2", "filter-before", "provider", "filter-after", "event-after-1", "event-after-2", "after");
 		accessor.Executing += (_, args, token) => StepAsync("event-before-1", args.Context, token);
 		accessor.Executing += (_, args, token) => StepAsync("event-before-2", args.Context, token);
@@ -222,7 +222,7 @@ public sealed class DataAsyncPipelineTest
 	public async Task ExecuteAsync_FailureOrShortCircuit_DisposesContext(bool scalar, int stop)
 	{
 		using var model = new ModelScope();
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		var calls = new List<string>();
 		var failure = new InvalidOperationException("Expected execution pipeline failure.");
 		accessor.Executing += (_, args, _) =>
@@ -286,7 +286,7 @@ public sealed class DataAsyncPipelineTest
 	public async Task ExecuteAsync_ResultRowsUseEnumeratorContext(bool suspend)
 	{
 		using var model = new ModelScope();
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		await using var root = new Transaction();
 		var marker = new AsyncLocal<int> { Value = 1 };
 		Transaction child = null;
@@ -369,7 +369,7 @@ public sealed class DataAsyncPipelineTest
 		using var model = new ModelScope();
 		using var method = new CancellationTokenSource();
 		using var enumeration = new CancellationTokenSource();
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		var cleanup = new InvalidOperationException();
 		var source = new Sequence<int>([17, 23])
 		{
@@ -419,7 +419,7 @@ public sealed class DataAsyncPipelineTest
 	public async Task ExecuteAsync_ResultEnumeration_DisposesSourceAndContext(bool asynchronous, bool shortCircuit, bool fails)
 	{
 		using var model = new ModelScope();
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		var failure = new InvalidOperationException("Expected iterator failure.");
 		var marker = new AsyncLocal<int> { Value = 1 };
@@ -516,7 +516,7 @@ public sealed class DataAsyncPipelineTest
 	public async Task ExecuteAsync_ResultReadAndDisposeFailuresPreserveBothExceptions(bool shortCircuit, bool failCurrent)
 	{
 		using var model = new ModelScope();
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		var read = new AggregateException(new InvalidOperationException());
 		var cleanup = new AggregateException(new InvalidOperationException());
 		var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -573,7 +573,7 @@ public sealed class DataAsyncPipelineTest
 	public async Task ExecuteAsync_ResultDisposeFailurePropagatesOnce(bool exitEarly)
 	{
 		using var model = new ModelScope();
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		var cleanup = new InvalidOperationException();
 		var source = new Sequence<int>([17]) { DisposeGate = Task.FromException(cleanup) };
 		accessor.Execute = (context, _) =>
@@ -648,11 +648,11 @@ public sealed class DataAsyncPipelineTest
 		public ValueTask OnFilteredAsync(TContext context, CancellationToken cancellation = default) => this.After(context, cancellation);
 	}
 
-	private sealed class ImportContext(IDataAccess access, string name, object data, IEnumerable<string> members, IDataImportOptions options) : DataImportContextBase(access, name, data, members, options)
+	private sealed class ImportContext(IDataAccessor access, string name, object data, IEnumerable<string> members, IDataImportOptions options) : DataImportContextBase(access, name, data, members, options)
 	{
 		public override T GetFeature<T>() => default;
 	}
-	internal sealed class TestDataAccess() : DataAccessBase("Pipeline")
+	internal sealed class TestDataAccessor() : DataAccessorBase("Pipeline")
 	{
 		public ExecuteContext Execution { get; private set; }
 		public Func<DataImportContextBase, CancellationToken, ValueTask> Import { get; set; } = (_, _) => throw new NotSupportedException();
@@ -682,7 +682,7 @@ public sealed class DataAsyncPipelineTest
 		protected override ValueTask OnUpdateAsync(DataUpdateContextBase context, CancellationToken cancellation) => throw new NotSupportedException();
 	}
 
-	internal sealed class ExecuteContext(IDataAccess accessor, string name, bool scalar, Type resultType, IEnumerable<Parameter> parameters, IDataExecuteOptions options) : DataExecuteContextBase(accessor, name, scalar, resultType, parameters, options)
+	internal sealed class ExecuteContext(IDataAccessor accessor, string name, bool scalar, Type resultType, IEnumerable<Parameter> parameters, IDataExecuteOptions options) : DataExecuteContextBase(accessor, name, scalar, resultType, parameters, options)
 	{
 		public int DisposalCount { get; private set; }
 		public IAsyncDisposable Resource { get; set; }
@@ -695,7 +695,7 @@ public sealed class DataAsyncPipelineTest
 		public ValueTask DisposeAsync() => release();
 	}
 
-	internal sealed class SelectContext(IDataAccess accessor, string name, Type modelType, Grouping grouping, ICondition criteria, ISchema schema, Paging paging, Sorting[] sortings, IDataSelectOptions options) : DataSelectContextBase(accessor, name, modelType, grouping, criteria, schema, paging, sortings, options)
+	internal sealed class SelectContext(IDataAccessor accessor, string name, Type modelType, Grouping grouping, ICondition criteria, ISchema schema, Paging paging, Sorting[] sortings, IDataSelectOptions options) : DataSelectContextBase(accessor, name, modelType, grouping, criteria, schema, paging, sortings, options)
 	{
 		public int DisposalCount { get; private set; }
 		public override TFeature GetFeature<TFeature>() => default;

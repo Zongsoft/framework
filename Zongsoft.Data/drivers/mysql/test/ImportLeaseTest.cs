@@ -40,7 +40,7 @@ public sealed class ImportLeaseTest : IDisposable
 	{
 		var result = await MySqlReplay.RunAsync(code, async (settings, cancellation) =>
 		{
-			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
+			await using IDataAccessor accessor = DataAccessorProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			var options = new DataImportOptions();
 			var command = Mapping.Default.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, $"UPDATE {_entity.Name} SET Balance=Balance+1");
@@ -116,7 +116,7 @@ public sealed class ImportLeaseTest : IDisposable
 		_ignored = ignored;
 		var result = await MySqlReplay.RunAsync(0, async (settings, cancellation) =>
 		{
-			await using var accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
+			await using var accessor = DataAccessorProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			var options = new DataImportOptions { TransactionSuppressed = suppressed, ConstraintIgnored = ignored };
 			var previous = DataEnvironment.Validators;
@@ -150,7 +150,7 @@ public sealed class ImportLeaseTest : IDisposable
 	{
 		var result = await MySqlReplay.RunAsync(0, async (settings, cancellation) =>
 		{
-			await using var accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
+			await using var accessor = DataAccessorProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			using var context = new DataImportContext(accessor, _entity.Name, new[] { new Row() }, null);
 			var importer = context.Source.Driver.Importer;
@@ -185,7 +185,7 @@ public sealed class ImportLeaseTest : IDisposable
 		_suppressed = suppressed;
 		var result = await MySqlReplay.RunAsync(0, async (settings, cancellation) =>
 		{
-			await using var accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
+			await using var accessor = DataAccessorProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			var enumerations = 0;
 			var options = new DataImportOptions { TransactionSuppressed = suppressed };
@@ -242,7 +242,7 @@ public sealed class ImportLeaseTest : IDisposable
 		var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		var result = await MySqlReplay.RunAsync(0, async (settings, cancellation) =>
 		{
-			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
+			await using IDataAccessor accessor = DataAccessorProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			var import = accessor.ImportAsync(_entity.Name, new[] { new Row() }, cancellation).AsTask();
 
@@ -284,7 +284,7 @@ public sealed class ImportLeaseTest : IDisposable
 		_loadError = code;
 		var result = await MySqlReplay.RunAsync(0, async (settings, cancellation) =>
 		{
-			await using var accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
+			await using var accessor = DataAccessorProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			var preparing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -338,7 +338,7 @@ public sealed class ImportLeaseTest : IDisposable
 		_suppressed = true;
 		var result = await MySqlReplay.RunAsync(0, async (settings, cancellation) =>
 		{
-			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
+			await using IDataAccessor accessor = DataAccessorProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			var options = new DataImportOptions { TransactionSuppressed = true };
 			Assert.Equal(1, await accessor.ImportAsync(_entity.Name, Rows(), options, cancellation));
@@ -368,7 +368,7 @@ public sealed class ImportLeaseTest : IDisposable
 		var result = await MySqlReplay.RunAsync(0, async (settings, cancellation) =>
 		{
 			settings.AllowLoadLocalInfile = enabled;
-			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
+			await using IDataAccessor accessor = DataAccessorProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			var import = accessor.ImportAsync(_entity.Name, Rows(), cancellation).AsTask();
 
@@ -426,7 +426,7 @@ public sealed class ImportLeaseTest : IDisposable
 		Directory.EnumerateFiles(Path.GetTempPath(), $"Zongsoft.MySql.{Environment.ProcessId}.*");
 
 	// 第三方上下文将未知特性转交给基类。
-	private sealed class CustomContext(DataAccess access, string name, DataImportOptions options) :
+	private sealed class CustomContext(DataAccessor access, string name, DataImportOptions options) :
 		DataImportContext(access, name, new[] { new Row() }, null, options)
 	{
 		public override TFeature GetFeature<TFeature>() => base.GetFeature<TFeature>();

@@ -462,7 +462,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 		await RollbackAndAssertSessionReleasedAsync(transaction, session);
 	}
 
-	private static async Task InsertLogAsync(DataAccess accessor, string target, string action)
+	private static async Task InsertLogAsync(DataAccessor accessor, string target, string action)
 	{
 		var log = Model.Build<Log>(log =>
 		{
@@ -497,7 +497,7 @@ public class TransactionTest(DatabaseFixture database) : IAsyncDisposable
 		}
 	}
 
-	private static ValueTask<bool> ExistsLogAsync(DataAccess accessor, string target, string action) =>
+	private static ValueTask<bool> ExistsLogAsync(DataAccessor accessor, string target, string action) =>
 		accessor.ExistsAsync<Log>(
 			Condition.Equal(nameof(Log.Target), target) &
 			Condition.Equal(nameof(Log.Action), action));

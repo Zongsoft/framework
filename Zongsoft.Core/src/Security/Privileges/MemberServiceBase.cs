@@ -37,7 +37,7 @@ public abstract partial class MemberServiceBase<TRole, TMember> : IMemberService
 	#endregion
 
 	#region 保护属性
-	protected abstract IDataAccess Accessor { get; }
+	protected abstract IDataAccessor Accessor { get; }
 	#endregion
 
 	#region 公共方法

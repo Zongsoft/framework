@@ -25,12 +25,12 @@ using Zongsoft.Configuration;
 
 namespace Zongsoft.Messaging.Storages;
 
-/// <summary>提供基于<see cref="IDataAccess"/>的关系型数据库消息存储。</summary>
+/// <summary>提供基于<see cref="IDataAccessor"/>的关系型数据库消息存储。</summary>
 public sealed partial class DataMessageStorage : MessageStorageBase<IConnectionSettings>
 {
 	#region 成员字段
 	private readonly string _partition;
-	private readonly IDataAccess _accessor;
+	private readonly IDataAccessor _accessor;
 	private readonly CommandSet _commands;
 	#endregion
 
@@ -40,7 +40,7 @@ public sealed partial class DataMessageStorage : MessageStorageBase<IConnectionS
 	/// <param name="accessor">指定执行数据命令的数据访问器。</param>
 	/// <param name="settings">指定数据访问器使用的连接设置。</param>
 	/// <param name="partition">指定当前存储器使用的数据分区。</param>
-	internal DataMessageStorage(string name, IDataAccess accessor, IConnectionSettings settings, string partition) : base(name, settings ?? throw new ArgumentNullException(nameof(settings)))
+	internal DataMessageStorage(string name, IDataAccessor accessor, IConnectionSettings settings, string partition) : base(name, settings ?? throw new ArgumentNullException(nameof(settings)))
 	{
 		_accessor = accessor ?? throw new ArgumentNullException(nameof(accessor));
 		_commands = CommandSet.Resolve(settings.Driver?.Name);
@@ -50,7 +50,7 @@ public sealed partial class DataMessageStorage : MessageStorageBase<IConnectionS
 
 	#region 内部属性
 	internal string Partition => _partition;
-	internal IDataAccess Accessor => _accessor;
+	internal IDataAccessor Accessor => _accessor;
 	internal IConnectionSettings ConnectionSettings => this.Settings;
 	#endregion
 

@@ -425,7 +425,7 @@ public sealed class SelectStatementBuilderTest
 
 	private sealed class Scope : IAsyncDisposable
 	{
-		private readonly DataAccess _access;
+		private readonly DataAccessor _access;
 		private readonly DataEntity[] _entities;
 		public Scope()
 		{
@@ -461,11 +461,11 @@ public sealed class SelectStatementBuilderTest
 			foreach(var entity in _entities)
 				Mapping.Default.Entities.Add(entity);
 
-			_access = new DataAccess(prefix);
+			_access = new DataAccessor(prefix);
 			((DataProvider)_access.Provider).Multiplexer = new Multiplexer(new DataConnectorTest.DataSourceMocker(this.Driver));
 		}
 
-		public DataAccess Access => _access;
+		public DataAccessor Access => _access;
 		public DataEntity Entity { get; }
 		public DataConnectorTest.DataDriverMocker Driver { get; } = new();
 		public Schema Parse(string text) => (Schema)new SchemaParser(Mapping.Default).Parse(this.Entity.QualifiedName, text, typeof(Refund));

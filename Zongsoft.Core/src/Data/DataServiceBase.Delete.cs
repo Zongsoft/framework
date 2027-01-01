@@ -161,7 +161,7 @@ partial class DataServiceBase<TModel>
 		if(criteria == null)
 			throw new NotSupportedException(Properties.Resources.DataService_DeleteRequiresCriteria_Message);
 
-		return this.DataAccess.DeleteAsync(this.Name, criteria, schema, options, this.OnDeletingAsync, this.OnDeletedAsync, cancellation);
+		return this.Accessor.DeleteAsync(this.Name, criteria, schema, options, this.OnDeletingAsync, this.OnDeletedAsync, cancellation);
 	}
 	#endregion
 }

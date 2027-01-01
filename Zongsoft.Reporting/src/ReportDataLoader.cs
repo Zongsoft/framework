@@ -29,9 +29,9 @@ public class ReportDataLoader : IReportDataLoader
 	private IServiceProvider _serviceProvider;
 
 	#region 构造函数
-	//public ReportDataLoader(IDataAccess dataAccess)
+	//public ReportDataLoader(IDataAccessor accessor)
 	//{
-	//	this.DataAccess = dataAccess ?? throw new ArgumentNullException(nameof(dataAccess));
+	//	this.Accessor = accessor ?? throw new ArgumentNullException(nameof(accessor));
 	//}
 
 	//public ReportDataLoader(IDataService dataService)
@@ -46,7 +46,7 @@ public class ReportDataLoader : IReportDataLoader
 	#endregion
 
 	#region 公共属性
-	public IDataAccess DataAccess { get; }
+	public IDataAccessor Accessor { get; }
 	public IDataService DataService { get; }
 	#endregion
 

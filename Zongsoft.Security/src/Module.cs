@@ -38,7 +38,7 @@ public partial class Module : ApplicationModule<Module.EventRegistry>
 	#endregion
 
 	#region 公共属性
-	private IDataAccess _accessor;
-	public IDataAccess Accessor => _accessor ??= this.Services.ResolveRequired<IDataAccessProvider>().GetAccessor(this.Name);
+	private IDataAccessor _accessor;
+	public IDataAccessor Accessor => _accessor ??= this.Services.ResolveRequired<IDataAccessorProvider>().GetAccessor(this.Name);
 	#endregion
 }

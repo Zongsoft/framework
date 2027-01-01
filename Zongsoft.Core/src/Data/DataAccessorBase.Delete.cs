@@ -20,7 +20,7 @@ using System.Threading.Tasks;
 
 namespace Zongsoft.Data;
 
-partial class DataAccessBase
+partial class DataAccessorBase
 {
 	#region 公共方法
 	public ValueTask<int> DeleteAsync<T>(ICondition criteria, string schema = null, CancellationToken cancellation = default) => this.DeleteAsync(this.GetName<T>(), criteria, schema, null, null, null, cancellation);

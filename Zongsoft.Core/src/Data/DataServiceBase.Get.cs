@@ -653,7 +653,7 @@ partial class DataServiceBase<TModel>
 	protected virtual async ValueTask<TModel> OnGetAsync(ICondition criteria, ISchema schema, DataSelectOptions options, CancellationToken cancellation)
 	{
 		DataSelectContextBase context = null;
-		var result = this.DataAccess.SelectAsync<TModel>(this.Name, criteria, schema, null, options, null, this.OnGettingAsync, FilterAsync, cancellation);
+		var result = this.Accessor.SelectAsync<TModel>(this.Name, criteria, schema, null, options, null, this.OnGettingAsync, FilterAsync, cancellation);
 
 		await using var iterator = result.GetAsyncEnumerator(cancellation);
 		var item = await iterator.MoveNextAsync() ? iterator.Current : default;

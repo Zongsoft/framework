@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Version>8.10.0</Version>
+		<Version>9.0.0</Version>
 		<Product>Zongsoft Core Library</Product>
 		<Description>This is a core library about Zongsoft development framework.</Description>
 		<RootNamespace>Zongsoft</RootNamespace>
@@ -10,7 +10,7 @@
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<PackageProjectUrl>https://github.com/Zongsoft/framework</PackageProjectUrl>
 		<RepositoryUrl>https://github.com/Zongsoft/framework/tree/main/Zongsoft.Core</RepositoryUrl>
-		<PackageReleaseNotes>Mapping 支持独立实例、按名装配和默认映射。访问器绑定映射，实体和命令登记时确定归属。使用数据访问的应用和插件请配套使用 Data 8.5.0 与 Web 8.5.0 并重新编译。Condition.Expression 支持重复绑定。框架 JSON 的条件值使用已绑定表达式字符串，读取时不接受对象和数组。~Operand 改为按位取反，逻辑非请使用 !Operand。</PackageReleaseNotes>
+		<PackageReleaseNotes>数据访问契约使用 IDataAccessor 和 IDataAccessorProvider，数据服务及操作上下文通过 Accessor 属性提供访问器。Mapping 支持独立实例、按名装配和默认映射。访问器绑定映射，实体和命令登记时确定归属。使用数据访问的应用和插件请配套使用 Data 9.0.0 与 Web 8.5.0 并重新编译。Condition.Expression 支持重复绑定。框架 JSON 的条件值使用已绑定表达式字符串，读取时不接受对象和数组。~Operand 改为按位取反，逻辑非请使用 !Operand。</PackageReleaseNotes>
 	</PropertyGroup>
 
 	<PropertyGroup>

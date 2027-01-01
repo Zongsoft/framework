@@ -100,7 +100,7 @@ public sealed class DataAsyncOverloadTest
 	[Fact]
 	public void SelectAsync_OptionalExpandedArrayAndMethodGroupCallsCompile()
 	{
-		var accessor = DispatchProxy.Create<IDataAccess, Recorder>();
+		var accessor = DispatchProxy.Create<IDataAccessor, Recorder>();
 		var service = DispatchProxy.Create<IDataService, Recorder>();
 		var typed = DispatchProxy.Create<IDataService<string>, Recorder>();
 		Sorting[] sortings = [Sorting.Ascending("Id"), Sorting.Descending("Name")];
@@ -151,7 +151,7 @@ public sealed class DataAsyncOverloadTest
 	[Fact]
 	public async Task AverageAsync_NamedCallbacksDoNotRequireDistinctOrOptions()
 	{
-		var accessor = DispatchProxy.Create<IDataAccess, Recorder>();
+		var accessor = DispatchProxy.Create<IDataAccessor, Recorder>();
 		var recorder = (Recorder)accessor;
 		Func<DataAggregateContextBase, CancellationToken, ValueTask<bool>> before = (_, _) => ValueTask.FromResult(false);
 		Func<DataAggregateContextBase, CancellationToken, ValueTask> after = (_, _) => ValueTask.CompletedTask;
@@ -194,7 +194,7 @@ public sealed class DataAsyncOverloadTest
 	public async Task GetAsync_ArrayOverloadForwardsCancellation()
 	{
 		using var provider = new ServiceCollection().BuildServiceProvider();
-		var service = new ConcreteService(provider) { DataAccess = DispatchProxy.Create<IDataAccess, Recorder>() };
+		var service = new ConcreteService(provider) { Accessor = DispatchProxy.Create<IDataAccessor, Recorder>() };
 		using var cancellation = new CancellationTokenSource();
 		Sorting[] sortings = [Sorting.Descending("Id")];
 
@@ -224,7 +224,7 @@ public sealed class DataAsyncOverloadTest
 			Assert.Equal("Id", call.Arguments[1]);
 
 		using var provider = new ServiceCollection().BuildServiceProvider();
-		var concrete = new ConcreteService(provider) { DataAccess = DispatchProxy.Create<IDataAccess, Recorder>() };
+		var concrete = new ConcreteService(provider) { Accessor = DispatchProxy.Create<IDataAccessor, Recorder>() };
 
 		Assert.Equal("item", schema ? await concrete.GetAsync("42", "Id", sortings[0], sortings[1]) : await concrete.GetAsync("42", sortings[0], sortings[1]));
 		Assert.Equal(Condition.Equal("Id", "42"), concrete.Criteria);

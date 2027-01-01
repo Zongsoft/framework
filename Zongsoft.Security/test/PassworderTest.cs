@@ -15,7 +15,7 @@ namespace Zongsoft.Security.Tests;
 public class PassworderTest
 {
 	private static readonly Identifier _user = new(Users.Identifiers.User, 42u);
-	private Passworder Create(IDataAccess accessor) => ((IUserService)new UserService(accessor)).Passworder;
+	private Passworder Create(IDataAccessor accessor) => ((IUserService)new UserService(accessor)).Passworder;
 
 	[Fact]
 	public async Task AuthenticateAsync_ResolvesAccountInNamespaceWithSingleQuery()
@@ -152,13 +152,13 @@ public class PassworderTest
 
 	private Passworder Create(out PasswordAccessor accessor)
 	{
-		var proxy = DispatchProxy.Create<IDataAccess, PasswordAccessor>();
+		var proxy = DispatchProxy.Create<IDataAccessor, PasswordAccessor>();
 		accessor = (PasswordAccessor)proxy;
 		return this.Create(proxy);
 	}
-	private sealed class UserService(IDataAccess accessor) : Zongsoft.Security.Privileges.UserService
+	private sealed class UserService(IDataAccessor accessor) : Zongsoft.Security.Privileges.UserService
 	{
-		protected override IDataAccess Accessor => accessor;
+		protected override IDataAccessor Accessor => accessor;
 	}
 }
 
@@ -177,7 +177,7 @@ public class PasswordAccessor : DispatchProxy
 	protected override object Invoke(MethodInfo method, object[] arguments)
 	{
 		this.Cancellation = Assert.Single(arguments.OfType<CancellationToken>());
-		if(method.Name == nameof(IDataAccess.SelectAsync))
+		if(method.Name == nameof(IDataAccessor.SelectAsync))
 		{
 			this.Queries++;
 			this.Criteria = Assert.Single(arguments.OfType<ICondition>());
@@ -185,7 +185,7 @@ public class PasswordAccessor : DispatchProxy
 				.MakeGenericMethod(method.GetGenericArguments()[0]).Invoke(this, [this.Cancellation]);
 		}
 
-		Assert.Equal(nameof(IDataAccess.UpdateAsync), method.Name);
+		Assert.Equal(nameof(IDataAccessor.UpdateAsync), method.Name);
 		this.Updates++;
 		var index = Array.FindIndex(method.GetParameters(), parameter => parameter.Name == "data");
 		var data = DataDictionary.GetDictionary(arguments[index]);

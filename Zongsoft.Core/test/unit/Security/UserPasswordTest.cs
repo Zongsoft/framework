@@ -46,7 +46,7 @@ public class UserPasswordTest
 	[Fact]
 	public async Task SecretAnswers_RoundTripFiveDistinctAnswers()
 	{
-		var proxy = DispatchProxy.Create<IDataAccess, AnswerAccessor>();
+		var proxy = DispatchProxy.Create<IDataAccessor, AnswerAccessor>();
 		var accessor = (AnswerAccessor)proxy;
 		var service = new UserService(proxy, null);
 		var answers = new[] { "first", "second", "third", "fourth", "fifth" };
@@ -69,7 +69,7 @@ public class UserPasswordTest
 	[InlineData(false)]
 	public async Task SecretAnswers_RejectEmptyOrTruncatedCollections(bool empty)
 	{
-		var proxy = DispatchProxy.Create<IDataAccess, AnswerAccessor>();
+		var proxy = DispatchProxy.Create<IDataAccessor, AnswerAccessor>();
 		((AnswerAccessor)proxy).Answers = empty ? [3] : [3, 1, 2, 3, 4];
 		var service = new UserService(proxy, null);
 		Assert.Null(await service.ReadAnswersAsync());
@@ -79,15 +79,15 @@ public class UserPasswordTest
 
 	private sealed class UserService : UserServiceBase<IUser>
 	{
-		private readonly IDataAccess _accessor;
-		public UserService(IDataAccess accessor, Passworder passworder) : base(passworder)
+		private readonly IDataAccessor _accessor;
+		public UserService(IDataAccessor accessor, Passworder passworder) : base(passworder)
 		{
 			_accessor = accessor;
 			this.Attempter = new NoopAttempter();
 		}
 
 		public override string Name => "Users";
-		protected override IDataAccess Accessor => _accessor;
+		protected override IDataAccessor Accessor => _accessor;
 		protected override ValueTask<Identifier> EnsureIdentityAsync(Identifier identifier, CancellationToken cancellation) => ValueTask.FromResult(identifier);
 		protected override void OnValidatePassword(string password) { }
 		protected override ICondition GetCriteria(Identifier identifier) => Condition.Equal("UserId", identifier.Value);
@@ -133,14 +133,14 @@ public class UserPasswordTest
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2012", Justification = "DispatchProxy forwards the boxed ValueTask to its awaiting caller.")]
 		protected override object Invoke(MethodInfo method, object[] arguments)
 		{
-			if(method.Name == nameof(IDataAccess.UpdateAsync))
+			if(method.Name == nameof(IDataAccessor.UpdateAsync))
 			{
 				var index = Array.FindIndex(method.GetParameters(), parameter => parameter.Name == "data");
 				this.Answers = DataDictionary.GetDictionary(arguments[index]).GetValue<byte[]>("SecretAnswer", null);
 				return ValueTask.FromResult(1);
 			}
 
-			Assert.Equal(nameof(IDataAccess.SelectAsync), method.Name);
+			Assert.Equal(nameof(IDataAccessor.SelectAsync), method.Name);
 			return typeof(AnswerAccessor).GetMethod(nameof(this.Select), BindingFlags.NonPublic | BindingFlags.Instance)
 				.MakeGenericMethod(method.GetGenericArguments()[0]).Invoke(this, null);
 		}

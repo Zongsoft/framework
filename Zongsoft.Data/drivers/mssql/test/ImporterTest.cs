@@ -21,7 +21,7 @@ public class ImporterTest
 	[InlineData(true)]
 	public async Task IndependentImportBorrowsBeforeReadingInputAsync(bool direct)
 	{
-		await using var accessor = new DataAccess($"Import{Guid.NewGuid():N}");
+		await using var accessor = new DataAccessor($"Import{Guid.NewGuid():N}");
 		var multiplexer = new Multiplexer();
 		((DataProvider)accessor.Provider).Multiplexer = multiplexer;
 		multiplexer.GetSource(null).Features.Set<ITransactionFeature>(new TransactionFeature(suppressed: true));
@@ -35,7 +35,7 @@ public class ImporterTest
 	[InlineData(false, false)]
 	public async Task ImportPreservesOperationAndDisposalFailuresAsync(bool failRead, bool direct)
 	{
-		await using var accessor = new DataAccess($"Import{Guid.NewGuid():N}");
+		await using var accessor = new DataAccessor($"Import{Guid.NewGuid():N}");
 		((DataProvider)accessor.Provider).Multiplexer = new Multiplexer();
 		await Zongsoft.Data.Tests.ImportFailure.VerifyAsync(accessor, DataType.Int32, failRead, direct);
 	}
@@ -53,7 +53,7 @@ public class ImporterTest
 
 		try
 		{
-			await using var accessor = new DataAccess(entity.Name);
+			await using var accessor = new DataAccessor(entity.Name);
 			((DataProvider)accessor.Provider).Multiplexer = new Multiplexer();
 
 			using var context = new DataImportContext(accessor, entity.Name, GetRows(), null);
@@ -105,7 +105,7 @@ public class ImporterTest
 		var previous = DataEnvironment.Validators;
 		var validations = 0;
 		using var cancellation = new CancellationTokenSource();
-		var accessor = new DataAccess(entity.Name);
+		var accessor = new DataAccessor(entity.Name);
 		Mapping.Default.Entities.Add(entity);
 
 		try
@@ -192,7 +192,7 @@ public class ImporterTest
 		var property = entity.Properties.Simplex(nameof(Row.Value), DataType.Int32, false);
 		var enumerated = 0;
 		var disposed = false;
-		var accessor = new DataAccess(entity.Name);
+		var accessor = new DataAccessor(entity.Name);
 		Mapping.Default.Entities.Add(entity);
 
 		try

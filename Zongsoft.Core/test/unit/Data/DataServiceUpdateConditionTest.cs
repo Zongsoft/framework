@@ -40,7 +40,7 @@ public sealed class DataServiceUpdateConditionTest
 		try
 		{
 			using var provider = new ServiceCollection().BuildServiceProvider();
-			await using var accessor = new DataAsyncPipelineTest.TestDataAccess();
+			await using var accessor = new DataAsyncPipelineTest.TestDataAccessor();
 			var service = new UpdateService(provider, entityName, accessor);
 			var model = Model.Build<UpdateModel>(data => data.Name = "Updated");
 			ICondition criteria = name switch
@@ -118,7 +118,7 @@ public sealed class DataServiceUpdateConditionTest
 		try
 		{
 			using var provider = new ServiceCollection().BuildServiceProvider();
-			await using var accessor = new DataAsyncPipelineTest.TestDataAccess();
+			await using var accessor = new DataAsyncPipelineTest.TestDataAccessor();
 			var service = new UpdateService(provider, entity.Name, accessor);
 			var model = Model.Build<UpdateModel>();
 			var cancellation = TestContext.Current.CancellationToken;
@@ -158,7 +158,7 @@ public sealed class DataServiceUpdateConditionTest
 		try
 		{
 			using var provider = new ServiceCollection().BuildServiceProvider();
-			await using var accessor = new DataAsyncPipelineTest.TestDataAccess();
+			await using var accessor = new DataAsyncPipelineTest.TestDataAccessor();
 			var service = new UpdateService(provider, entityName, accessor);
 			var model = Model.Build<UpdateModel>(data => data.Name = "Updated");
 			var cancellation = TestContext.Current.CancellationToken;
@@ -197,10 +197,10 @@ public sealed class DataServiceUpdateConditionTest
 
 	private sealed class UpdateService : DataServiceBase<UpdateModel>
 	{
-		public UpdateService(IServiceProvider provider, string name, IDataAccess accessor) : base(provider, DataServiceMutability.All)
+		public UpdateService(IServiceProvider provider, string name, IDataAccessor accessor) : base(provider, DataServiceMutability.All)
 		{
 			this.Name = name;
-			this.DataAccess = accessor;
+			this.Accessor = accessor;
 		}
 
 		public int Updates { get; private set; }

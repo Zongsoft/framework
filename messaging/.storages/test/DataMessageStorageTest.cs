@@ -251,7 +251,7 @@ public sealed class DataMessageStorageTest(SQLiteDatabaseFixture fixture)
 	}
 
 	[Fact]
-	public async Task Storage_DoesNotOwnSharedIDataAccess()
+	public async Task Storage_DoesNotOwnSharedIDataAccessor()
 	{
 		var storage = _fixture.CreateStorage(identifier: NewIdentifier());
 		await storage.SetAsync(CreateMessage("owned", "topic", [1]));

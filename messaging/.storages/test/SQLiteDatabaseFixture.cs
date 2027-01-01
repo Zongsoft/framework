@@ -40,10 +40,10 @@ public sealed class SQLiteDatabaseFixture : IAsyncLifetime
 
 		var mapping = new Mapping.LoaderCollection(MetadataFileLoader.Default).GetMapping();
 		this.ConnectionSettings = SQLiteConnectionSettingsDriver.Instance.GetSettings($"fixture-{Guid.NewGuid():N}", _connectionString);
-		this.Accessor = DataAccessProvider.Instance.GetAccessor($"Messaging.Storages.Data.Tests.{Guid.NewGuid():N}", new DataAccessOptions([this.ConnectionSettings], mapping: mapping));
+		this.Accessor = DataAccessorProvider.Instance.GetAccessor($"Messaging.Storages.Data.Tests.{Guid.NewGuid():N}", new DataAccessOptions([this.ConnectionSettings], mapping: mapping));
 	}
 
-	public DataAccess Accessor { get; }
+	public DataAccessor Accessor { get; }
 	public SQLiteConnectionSettings ConnectionSettings { get; }
 
 	public DataMessageStorage CreateStorage(string name = null, string identifier = null)

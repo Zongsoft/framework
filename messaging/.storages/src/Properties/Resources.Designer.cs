@@ -90,9 +90,9 @@ namespace Zongsoft.Messaging.Storages.Properties {
         /// <summary>
         ///   查找类似 The central data access provider is unavailable. 的本地化字符串。
         /// </summary>
-        internal static string DataMessageStorageFactory_DataAccessProviderUnavailable_Message {
+        internal static string DataMessageStorageFactory_DataAccessorProviderUnavailable_Message {
             get {
-                return ResourceManager.GetString("DataMessageStorageFactory.DataAccessProviderUnavailable.Message", resourceCulture);
+                return ResourceManager.GetString("DataMessageStorageFactory.DataAccessorProviderUnavailable.Message", resourceCulture);
             }
         }
     }

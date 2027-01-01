@@ -189,7 +189,7 @@
   <data name="Sequence.MissingReferences.Message" xml:space="preserve">
     <value>序列“{0}”缺少必需的引用数据。</value>
   </data>
-  <data name="DataAccess.MissingSequencer.Message" xml:space="preserve">
+  <data name="DataAccessor.MissingSequencer.Message" xml:space="preserve">
     <value>数据访问器“{0}”缺少必需的序列器。</value>
   </data>
   <data name="UpdateStatement.MissingTables.Message" xml:space="preserve">
@@ -435,7 +435,7 @@
   <data name="Operand.TypeUnsupported.Message" xml:space="preserve">
     <value>不支持 {0} 操作数类型。</value>
   </data>
-  <data name="DataAccess.OperationUnsupported.Message" xml:space="preserve">
+  <data name="DataAccessor.OperationUnsupported.Message" xml:space="preserve">
     <value>不支持数据访问操作“{0}”。</value>
   </data>
   <data name="DataProvider.ExecutionFailed.Message" xml:space="preserve">

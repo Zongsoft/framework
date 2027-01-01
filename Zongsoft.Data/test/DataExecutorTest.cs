@@ -21,7 +21,7 @@ public class DataExecutorTest
 	public async Task AwaitParentBeforeExecutingSlaves(bool continued)
 	{
 		var executor = new RecordingExecutor();
-		await using var access = new DataAccess("Executor", new DataAccessOptions(mapping: new Mapping()));
+		await using var access = new DataAccessor("Executor", new DataAccessOptions(mapping: new Mapping()));
 		var context = new Context(null, access: access);
 		var entity = new DataEntity(null, "Executor");
 		access.Mapping.Entities.Add(entity);
@@ -56,7 +56,7 @@ public class DataExecutorTest
 	public async Task TypedExecutorCanCompleteItsOwnSlaves()
 	{
 		var executor = new RecordingExecutor();
-		await using var access = new DataAccess("Executor", new DataAccessOptions(mapping: new Mapping()));
+		await using var access = new DataAccessor("Executor", new DataAccessOptions(mapping: new Mapping()));
 		var context = new Context(null, access: access);
 		var entity = new DataEntity(null, "Executor");
 		access.Mapping.Entities.Add(entity);
@@ -155,7 +155,7 @@ public class DataExecutorTest
 		var entity = new DataEntity(null, $"Executor{Guid.NewGuid():N}");
 		entity.Properties.Simplex(nameof(Row.Value), DataType.Int32, false);
 		Mapping.Default.Entities.Add(entity);
-		await using var access = new DataAccess("Executor");
+		await using var access = new DataAccessor("Executor");
 		access.Provider.Multiplexer = new Multiplexer(new DataConnectorTest.DataSourceMocker(driver));
 
 		try
@@ -233,11 +233,11 @@ public class DataExecutorTest
 		}
 	}
 
-	private sealed class Context(IDataSource source, IDataProvider provider = null, IDataAccess access = null) : IDataAccessContext
+	private sealed class Context(IDataSource source, IDataProvider provider = null, IDataAccessor access = null) : IDataAccessContext
 	{
 		public string Name => "Executor";
 		public DataAccessMethod Method => DataAccessMethod.Update;
-		public IDataAccess DataAccess => access;
+		public IDataAccessor Accessor => access;
 		public ClaimsPrincipal Principal => null;
 		public IDataSource Source => source;
 		public IDataProvider Provider => provider;

@@ -107,7 +107,7 @@ partial class Model
 
 		//服务上下文中的映射可能因服务名或数据访问器而不同，必须使用独立的描述器实例
 		var model = new ModelDescriptor(modelType);
-		var accessor = service.DataAccess;
+		var accessor = service.Accessor;
 		if(accessor == null)
 			return model;
 

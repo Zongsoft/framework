@@ -324,7 +324,7 @@ public abstract class DriverFeatureTestBase(IDataDriver driver, bool updateOlder
 		public int ConnectionRequests { get; private set; }
 		public string Name => "DriverFeatures";
 		public DataAccessMethod Method => DataAccessMethod.Select;
-		public IDataAccess DataAccess => throw new NotSupportedException();
+		public IDataAccessor Accessor => throw new NotSupportedException();
 		public ClaimsPrincipal Principal => null;
 		public IDataSource Source
 		{

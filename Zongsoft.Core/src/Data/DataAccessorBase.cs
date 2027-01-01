@@ -29,7 +29,7 @@ namespace Zongsoft.Data;
 
 /// <summary>表示数据访问的抽象基类。</summary>
 [System.Reflection.DefaultMember(nameof(Filters))]
-public abstract partial class DataAccessBase : IDataAccess, IAsyncDisposable
+public abstract partial class DataAccessorBase : IDataAccessor, IAsyncDisposable
 {
 	#region 事件定义
 	public event Func<object, DataAccessErrorEventArgs, CancellationToken, ValueTask> Error;
@@ -71,7 +71,7 @@ public abstract partial class DataAccessBase : IDataAccess, IAsyncDisposable
 	#endregion
 
 	#region 构造函数
-	protected DataAccessBase(string name, Mapping mapping = null)
+	protected DataAccessorBase(string name, Mapping mapping = null)
 	{
 		this.Name = name?.Trim() ?? string.Empty;
 		this.Mapping = mapping ?? Mapping.Select(this.Name);
@@ -123,7 +123,7 @@ public abstract partial class DataAccessBase : IDataAccess, IAsyncDisposable
 		var name = Model.Naming.Get(type);
 
 		if(string.IsNullOrEmpty(name))
-			throw new InvalidOperationException(string.Format(Properties.Resources.DataAccess_NameMappingRequired_Message, type.FullName));
+			throw new InvalidOperationException(string.Format(Properties.Resources.DataAccessor_NameMappingRequired_Message, type.FullName));
 
 		return name;
 	}
@@ -306,16 +306,16 @@ public abstract partial class DataAccessBase : IDataAccess, IAsyncDisposable
 	#endregion
 
 	#region 嵌套子类
-	protected abstract class DataSequencerBase(DataAccessBase accessor) : IDataSequencer
+	protected abstract class DataSequencerBase(DataAccessorBase accessor) : IDataSequencer
 	{
 		#region 成员字段
 		private ISequenceBase _sequence;
-		private readonly DataAccessBase _accessor = accessor ?? throw new ArgumentNullException(nameof(accessor));
+		private readonly DataAccessorBase _accessor = accessor ?? throw new ArgumentNullException(nameof(accessor));
 		#endregion
 
 		#region 公共属性
 		public string Name => _accessor.Name;
-		public DataAccessBase Accessor => _accessor;
+		public DataAccessorBase Accessor => _accessor;
 		public ISequenceBase Sequence
 		{
 			get => _sequence ??= Common.Sequence.Variate(this.GetSequence());
@@ -339,7 +339,7 @@ public abstract partial class DataAccessBase : IDataAccess, IAsyncDisposable
 			if(sequence == null && !string.IsNullOrEmpty(this.Name))
 				sequence = provider.GetService(string.Empty);
 
-			return sequence ?? throw new InvalidOperationException(Properties.Resources.DataAccess_MissingSequence_Message);
+			return sequence ?? throw new InvalidOperationException(Properties.Resources.DataAccessor_MissingSequence_Message);
 		}
 		#endregion
 

@@ -273,9 +273,9 @@ public class DataSequencerTest : IDisposable
 		return statement;
 	}
 
-	private static DataAccess CreateAccessor(ISequenceBase sequence)
+	private static DataAccessor CreateAccessor(ISequenceBase sequence)
 	{
-		var accessor = new DataAccess("DataSequencerTests");
+		var accessor = new DataAccessor("DataSequencerTests");
 		accessor.Sequencer.Sequence = sequence;
 		return accessor;
 	}
@@ -296,7 +296,7 @@ public class DataSequencerTest : IDisposable
 		public string Region { get; set; }
 	}
 
-	private sealed class InsertContext(IDataAccess accessor, string name, object data, ISchema schema) : DataInsertContextBase(accessor, name, false, data, schema)
+	private sealed class InsertContext(IDataAccessor accessor, string name, object data, ISchema schema) : DataInsertContextBase(accessor, name, false, data, schema)
 	{
 		public override TFeature GetFeature<TFeature>() => default;
 	}

@@ -47,7 +47,7 @@ public class ProberRegistrationTest
 			var cancellation = TestContext.Current.CancellationToken;
 			var mapping = new Mapping();
 			var settings = Configuration.PostgreSqlConnectionSettingsDriver.Instance.GetSettings("Probe", "Database=Probe");
-			await using var access = new DataAccess("Probe", new DataAccessOptions([settings], mapping: mapping));
+			await using var access = new DataAccessor("Probe", new DataAccessOptions([settings], mapping: mapping));
 			var operation = new Procedure([
 				new("Ids", DataType.Get("Int32[]")) { Alias = "ids" },
 				new("Names", DataType.Get("String[]")),

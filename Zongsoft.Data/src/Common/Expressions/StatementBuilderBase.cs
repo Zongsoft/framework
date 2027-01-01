@@ -55,7 +55,7 @@ public abstract class StatementBuilderBase : IStatementBuilder
 		DataAccessMethod.Exists => this.GetBuilder(ref _exist, this.CreateExistStatementBuilder).BuildAsync((DataExistContext)context, cancellation),
 		DataAccessMethod.Execute => this.GetBuilder(ref _execution, this.CreateExecutionStatementBuilder).BuildAsync((DataExecuteContext)context, cancellation),
 		DataAccessMethod.Aggregate => this.GetBuilder(ref _aggregate, this.CreateAggregateStatementBuilder).BuildAsync((DataAggregateContext)context, cancellation),
-		_ => throw new DataException(string.Format(Properties.Resources.DataAccess_OperationUnsupported_Message, context.Method)),
+		_ => throw new DataException(string.Format(Properties.Resources.DataAccessor_OperationUnsupported_Message, context.Method)),
 	};
 	#endregion
 

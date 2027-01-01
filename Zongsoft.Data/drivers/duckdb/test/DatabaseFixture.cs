@@ -27,13 +27,13 @@ public class DatabaseFixture : IAsyncLifetime
 		DataEnvironment.Drivers.Add(DuckDBDriver.Instance);
 
 		this.ConnectionSettings = Configuration.DuckDBConnectionSettingsDriver.Instance.GetSettings(CONNECTION_STRING);
-		this.Accessor = DataAccessProvider.Instance.GetAccessor("Test", new DataAccessOptions([this.ConnectionSettings], mapping: mapping));
+		this.Accessor = DataAccessorProvider.Instance.GetAccessor("Test", new DataAccessOptions([this.ConnectionSettings], mapping: mapping));
 		this.Accessor.Sequencer.Sequence = new Zongsoft.Data.Tests.SequenceMocker(TimeSpan.FromMilliseconds(10));
 	}
 	#endregion
 
 	#region 公共属性
-	public DataAccess Accessor { get; }
+	public DataAccessor Accessor { get; }
 	public Configuration.DuckDBConnectionSettings ConnectionSettings { get; }
 	#endregion
 

@@ -52,9 +52,9 @@ public sealed class DataMessageStorageFactory : MessageStorageFactoryBase<DataMe
 		if(settings == null)
 			throw new ConfigurationException(string.Format(Properties.Resources.DataMessageStorageFactory_ConnectionSettingNotFound_Message, name, _driver));
 
-		var provider = ApplicationContext.Current?.Services.Resolve<IDataAccessProvider>();
+		var provider = ApplicationContext.Current?.Services.Resolve<IDataAccessorProvider>();
 		if(provider == null)
-			throw new ConfigurationException(Properties.Resources.DataMessageStorageFactory_DataAccessProviderUnavailable_Message);
+			throw new ConfigurationException(Properties.Resources.DataMessageStorageFactory_DataAccessorProviderUnavailable_Message);
 
 		var accessor = provider.GetAccessor(settings.Name);
 		if(accessor == null)

@@ -36,7 +36,7 @@ public abstract class RoleServiceBase<TRole> : IRoleService<TRole>, IRoleService
 	#endregion
 
 	#region 保护属性
-	internal protected abstract IDataAccess Accessor { get; }
+	internal protected abstract IDataAccessor Accessor { get; }
 	protected virtual IServiceProvider Services => ApplicationContext.Current?.Services;
 	protected virtual ClaimsPrincipal Principal => ApplicationContext.Current?.Principal;
 	#endregion

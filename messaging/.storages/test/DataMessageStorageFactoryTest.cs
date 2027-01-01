@@ -79,7 +79,7 @@ public sealed class DataMessageStorageFactoryTest(SQLiteDatabaseFixture fixture)
 			.Build();
 		var services = new ServiceCollection();
 		services.AddSingleton<IConfigurationRoot>(configuration);
-		services.AddSingleton<IDataAccessProvider>(accessorProvider = new AccessorProvider(_fixture.Accessor));
+		services.AddSingleton<IDataAccessorProvider>(accessorProvider = new AccessorProvider(_fixture.Accessor));
 		return new ServiceScope(new ServiceProviderFactory().CreateServiceProvider(services));
 	}
 
@@ -100,13 +100,13 @@ public sealed class DataMessageStorageFactoryTest(SQLiteDatabaseFixture fixture)
 		_ => throw new ArgumentOutOfRangeException(nameof(driver)),
 	};
 
-	private sealed class AccessorProvider(IDataAccess accessor) : IDataAccessProvider
+	private sealed class AccessorProvider(IDataAccessor accessor) : IDataAccessorProvider
 	{
 		public int Count { get; private set; }
 		public List<string> Names { get; } = [];
 
-		public IDataAccess GetAccessor(string name = null) => this.GetAccessor(name, null);
-		public IDataAccess GetAccessor(string name, IDataAccessOptions options = null)
+		public IDataAccessor GetAccessor(string name = null) => this.GetAccessor(name, null);
+		public IDataAccessor GetAccessor(string name, IDataAccessOptions options = null)
 		{
 			this.Count++;
 			this.Names.Add(name);

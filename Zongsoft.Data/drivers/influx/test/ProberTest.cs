@@ -25,7 +25,7 @@ public class ProberTest
 			var cancellation = TestContext.Current.CancellationToken;
 			var settings = Configuration.InfluxConnectionSettingsDriver.Instance.GetSettings("Probe", "Database=Probe");
 			var mapping = new Mapping();
-			await using var access = new DataAccess(settings.Name, new DataAccessOptions([settings], mapping: mapping));
+			await using var access = new DataAccessor(settings.Name, new DataAccessOptions([settings], mapping: mapping));
 			var prober = Assert.Single(access.Explorer.Probers);
 			var script = "SELECT * FROM sales WHERE x=$store OR y=$store";
 			var hint = new Procedure.Parameter("Store", DataType.Int32) { Alias = "store" };

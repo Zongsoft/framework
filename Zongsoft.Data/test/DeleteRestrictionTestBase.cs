@@ -10,7 +10,7 @@ using Zongsoft.Data.Common.Expressions;
 
 namespace Zongsoft.Data.Tests;
 
-public abstract class DeleteRestrictionTestBase(DataAccess accessor, bool enabled, string driver, IExpressionDialect dialect, Type databaseError) : IAsyncLifetime
+public abstract class DeleteRestrictionTestBase(DataAccessor accessor, bool enabled, string driver, IExpressionDialect dialect, Type databaseError) : IAsyncLifetime
 {
 	private readonly string _prefix = $"Restriction_{Guid.NewGuid():N}_";
 	private readonly string _command = $"DeleteRestrictionSetup_{Guid.NewGuid():N}";

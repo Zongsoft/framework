@@ -22,12 +22,12 @@ public class DatabaseFixture : IAsyncDisposable
 		var mapping = new Mapping.LoaderCollection(Metadata.Profiles.MetadataFileLoader.Default).GetMapping();
 		DataEnvironment.Drivers.Add(InfluxDriver.Instance);
 
-		this.Accessor = DataAccessProvider.Instance.GetAccessor("Test", new DataAccessOptions([this.ConnectionSettings], mapping: mapping));
+		this.Accessor = DataAccessorProvider.Instance.GetAccessor("Test", new DataAccessOptions([this.ConnectionSettings], mapping: mapping));
 	}
 	#endregion
 
 	#region 公共属性
-	public DataAccess Accessor { get; }
+	public DataAccessor Accessor { get; }
 	public Configuration.InfluxConnectionSettings ConnectionSettings { get; }
 	#endregion
 

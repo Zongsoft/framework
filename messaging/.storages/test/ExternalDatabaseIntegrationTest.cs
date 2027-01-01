@@ -27,13 +27,13 @@ public sealed class ExternalDatabaseIntegrationTest
 		if(added)
 			DataEnvironment.Drivers.Add(target.Driver);
 
-		IDataAccess accessor = null;
+		IDataAccessor accessor = null;
 
 		try
 		{
 			var mapping = new Mapping.LoaderCollection(MetadataFileLoader.Default).GetMapping();
 			var settings = target.Settings.GetSettings($"integration-{Guid.NewGuid():N}", target.ConnectionString);
-			accessor = DataAccessProvider.Instance.GetAccessor($"Messaging.Storages.Data.Integration.{Guid.NewGuid():N}", new DataAccessOptions([settings], mapping: mapping));
+			accessor = DataAccessorProvider.Instance.GetAccessor($"Messaging.Storages.Data.Integration.{Guid.NewGuid():N}", new DataAccessOptions([settings], mapping: mapping));
 			var script = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "database", target.Schema, "schema.sql"));
 			var schema = accessor.Mapping.Commands.Script(target.Driver.Name, true, script);
 			await accessor.ExecuteAsync(schema.QualifiedName);

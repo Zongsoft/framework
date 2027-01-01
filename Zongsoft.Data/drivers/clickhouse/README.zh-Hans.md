@@ -23,7 +23,7 @@
 
 ## 适用场景
 
-当 Zongsoft 数据模型存储于 ClickHouse 时选择本包。上层应用仍面向 `IDataAccess`/`IDataService<T>`；本包负责把表达式和数据变更翻译为对应方言，并通过 ClickHouse.Driver 创建连接。
+当 Zongsoft 数据模型存储于 ClickHouse 时选择本包。上层应用仍面向 `IDataAccessor`/`IDataService<T>`；本包负责把表达式和数据变更翻译为对应方言，并通过 ClickHouse.Driver 创建连接。
 
 ClickHouse 是面向分析负载的列式数据库。将原本针对 OLTP 数据库设计的数据服务模式用于它之前，应确认变更操作与事务预期。
 
@@ -51,7 +51,7 @@ dotnet add package Zongsoft.Data.ClickHouse
 
 `driver` 不区分大小写，但建议使用规范拼写 `ClickHouse`。`value` 遵循 [Core 设置契约](../../../Zongsoft.Core/docs/settings.zh-Hans.md)，包含显式驱动参数和扩展属性。`GetOptions()` 将驱动参数映射为 ClickHouse.Driver 使用的原生选项；扩展属性保留在框架连接设置（`ConnectionSettings`）及其完整 `Value` 中。提供程序自身能力请查阅[提供程序文档](https://clickhouse.com/docs/integrations/csharp)。
 
-> 💡 实体映射、条件、分页、事务和 `IDataAccess` 用法统一参阅 [Zongsoft.Data 指南](../../README.zh-Hans.md)。切换驱动不应迫使应用服务依赖提供程序连接类型。
+> 💡 实体映射、条件、分页、事务和 `IDataAccessor` 用法统一参阅 [Zongsoft.Data 指南](../../README.zh-Hans.md)。切换驱动不应迫使应用服务依赖提供程序连接类型。
 
 连接字符串使用[本驱动公开的设置模型](src/Configuration/ClickHouseConnectionSettings.cs)，不保证支持底层 SDK 的全部关键字。示例仅指向本机测试环境；需要先准备数据库、账号及权限，并替换明确标注的测试凭据。不要把示例当作服务器初始化脚本。
 
@@ -64,7 +64,7 @@ using Zongsoft.Data;
 using Zongsoft.Services;
 
 var provider = ApplicationContext.Current.Services
-	.ResolveRequired<Zongsoft.Services.IServiceProvider<IDataAccess>>();
+	.ResolveRequired<Zongsoft.Services.IServiceProvider<IDataAccessor>>();
 var data = provider.GetService("Application")
 	?? throw new InvalidOperationException("Data accessor not found.");
 Console.WriteLine(data.Name);
@@ -76,7 +76,7 @@ Console.WriteLine(data.Name);
 
 ## 报表查询
 
-开发版 `Zongsoft.Data.ClickHouse` 3.4.0 配套使用 `Zongsoft.Data` 8.5.0 和 `ClickHouse.Driver` 1.7.0。建议以 ClickHouse 26.9 为基线。使用关联筛选时，服务器需要支持相关子查询。
+开发版 `Zongsoft.Data.ClickHouse` 3.4.0 配套使用 `Zongsoft.Data` 9.0.0 和 `ClickHouse.Driver` 1.7.0。建议以 ClickHouse 26.9 为基线。使用关联筛选时，服务器需要支持相关子查询。
 
 实体查询支持投影、可选关联、集合导航、条件筛选、排序、去重、分组、`HAVING` 和分页。未匹配的可选关联保留空值，关联计数为零。没有有效值的求和、平均值和极值返回空值。样本方差和样本标准差需要至少两个有效值。中位数按精确分位数计算，内存用量随组内数据量增加。
 
@@ -103,7 +103,7 @@ ClickHouse 默认禁用数据库事务。在环境事务中独立导入时，驱
 
 环境事务可执行查询、存在性判断、聚合和只读命名命令。写入和普通导入会抛出 `NotSupportedException`。需要独立写入时，在 `TransactionContext.SuppressAsync` 中执行，或为独立导入设置 `DataImportOptions.TransactionSuppressed`。外层回滚不会撤销这些写入。
 
-数据库操作通过 `IDataAccess` / `IDataService<T>` 的异步方法执行，查询结果使用 `await foreach` 消费；事务提交、回滚和资源释放均需要等待完成。导入支持内存集合与异步数据源，取消令牌传递给实际操作。更新、删除和增改受表引擎限制，使用前需单独验证。
+数据库操作通过 `IDataAccessor` / `IDataService<T>` 的异步方法执行，查询结果使用 `await foreach` 消费；事务提交、回滚和资源释放均需要等待完成。导入支持内存集合与异步数据源，取消令牌传递给实际操作。更新、删除和增改受表引擎限制，使用前需单独验证。
 
 🚨 切勿提交生产连接字符串。请使用部署期配置或秘密提供程序、为数据库身份授予最小权限，并先在可丢弃数据库中验证破坏性变更。
 
@@ -111,7 +111,7 @@ ClickHouse 默认禁用数据库事务。在环境事务中独立导入时，驱
 
 ## 兼容性与测试
 
-宿主需提供 `Zongsoft.Core` 8.10.0 或更高版本，并加载 `Zongsoft.Data` 8.5.0 或更高版本。
+宿主需提供 `Zongsoft.Core` 9.0.0 或更高版本，并加载 `Zongsoft.Data` 9.0.0 或更高版本。
 
 数据库行为无法完全移植。请在与生产相同的服务器/提供程序版本上验证标识符大小写、空值和比较规则、日期时间精度、生成值、事务语义与批量导入约束。连接设置和命令创建测试可离线运行；查询和批量导入的端到端验证需要显式配置的一次性 ClickHouse 数据库。
 
@@ -130,7 +130,7 @@ ClickHouse 默认禁用数据库事务。在环境事务中独立导入时，驱
 
 优先通过宿主组合本能力；包引用用于编译，而插件加载还需要部署清单和运行产物。完整流程见[插件化入门](../../../Zongsoft.Plugins/README.zh-Hans.md)。
 
-清单将驱动加入 `/Workbench/Data/Drivers` 及连接设置注册表。配置前文的准确驱动键、部署应用映射，再从宿主获取 IDataAccess。创建或迁移数据库仍是应用的显式操作。
+清单将驱动加入 `/Workbench/Data/Drivers` 及连接设置注册表。配置前文的准确驱动键、部署应用映射，再从宿主获取 IDataAccessor。创建或迁移数据库仍是应用的显式操作。
 
 | 运行产物 | 源码依据 |
 | --- | --- |

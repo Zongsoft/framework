@@ -19,7 +19,7 @@ public sealed class TemporalIntegrationTest(DatabaseFixture database)
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, "InfluxDB tests require ZONGSOFT_DATA_TESTS=1.");
 
-		IDataAccess accessor = database.Accessor;
+		IDataAccessor accessor = database.Accessor;
 		var cancellation = TestContext.Current.CancellationToken;
 
 		var entity = new DataEntity(null, $"Temporal_{Guid.NewGuid():N}");
@@ -110,7 +110,7 @@ public sealed class TemporalIntegrationTest(DatabaseFixture database)
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, "InfluxDB tests require ZONGSOFT_DATA_TESTS=1.");
 
-		IDataAccess accessor = database.Accessor;
+		IDataAccessor accessor = database.Accessor;
 		var cancellation = TestContext.Current.CancellationToken;
 
 		var entity = new DataEntity(null, $"Timestamp_{Guid.NewGuid():N}");

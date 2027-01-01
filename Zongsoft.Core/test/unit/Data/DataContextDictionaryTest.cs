@@ -14,7 +14,7 @@ public sealed class DataContextDictionaryTest : IDisposable
 {
 	private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(5);
 	private readonly string _name = $"AsyncDictionary_{Guid.NewGuid():N}";
-	private readonly IDataAccess _accessor = DispatchProxy.Create<IDataAccess, DataValidationTest.UnusedAccessor>();
+	private readonly IDataAccessor _accessor = DispatchProxy.Create<IDataAccessor, DataValidationTest.UnusedAccessor>();
 
 	public DataContextDictionaryTest() => Mapping.Default.Entities.Add(new DataEntity(null, _name));
 	public void Dispose() => Mapping.Default.Entities.Remove(_name);
@@ -208,15 +208,15 @@ public sealed class DataContextDictionaryTest : IDisposable
 			}
 		}
 	}
-	private sealed class InsertContext(IDataAccess accessor, string name, object data) : DataInsertContextBase(accessor, name, true, data, null)
+	private sealed class InsertContext(IDataAccessor accessor, string name, object data) : DataInsertContextBase(accessor, name, true, data, null)
 	{
 		public override TFeature GetFeature<TFeature>() => default;
 	}
-	private sealed class UpsertContext(IDataAccess accessor, string name, object data) : DataUpsertContextBase(accessor, name, true, data, null)
+	private sealed class UpsertContext(IDataAccessor accessor, string name, object data) : DataUpsertContextBase(accessor, name, true, data, null)
 	{
 		public override TFeature GetFeature<TFeature>() => default;
 	}
-	private sealed class UpdateContext(IDataAccess accessor, string name, object data) : DataUpdateContextBase(accessor, name, data, null, null)
+	private sealed class UpdateContext(IDataAccessor accessor, string name, object data) : DataUpdateContextBase(accessor, name, data, null, null)
 	{
 		public override TFeature GetFeature<TFeature>() => default;
 	}

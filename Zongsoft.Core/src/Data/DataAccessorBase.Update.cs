@@ -20,7 +20,7 @@ using System.Threading.Tasks;
 
 namespace Zongsoft.Data;
 
-partial class DataAccessBase
+partial class DataAccessorBase
 {
 	#region 公共方法
 	public ValueTask<int> UpdateAsync<T>(T data, CancellationToken cancellation = default) =>

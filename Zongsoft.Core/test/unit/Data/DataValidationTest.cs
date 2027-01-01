@@ -13,7 +13,7 @@ public sealed class DataValidationTest : IDisposable
 {
 	private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(5);
 	private readonly string _entityName = $"AsyncValidator_{Guid.NewGuid():N}";
-	private readonly IDataAccess _accessor = DispatchProxy.Create<IDataAccess, UnusedAccessor>();
+	private readonly IDataAccessor _accessor = DispatchProxy.Create<IDataAccessor, UnusedAccessor>();
 
 	public DataValidationTest() => Mapping.Default.Entities.Add(new DataEntity(null, _entityName));
 	public void Dispose() => Mapping.Default.Entities.Remove(_entityName);
@@ -372,31 +372,31 @@ public sealed class DataValidationTest : IDisposable
 		protected override object Invoke(MethodInfo targetMethod, object[] args) => targetMethod.Name == "get_Mapping" ? Mapping.Default : throw new NotSupportedException();
 	}
 
-	private sealed class ExistsContext(IDataAccess accessor, string name, ICondition criteria) : DataExistContextBase(accessor, name, criteria)
+	private sealed class ExistsContext(IDataAccessor accessor, string name, ICondition criteria) : DataExistContextBase(accessor, name, criteria)
 	{
 		public override TFeature GetFeature<TFeature>() => default;
 	}
-	private sealed class AggregateContext(IDataAccess accessor, string name, ICondition criteria) : DataAggregateContextBase(accessor, name, DataAggregate.Count("Id"), criteria)
+	private sealed class AggregateContext(IDataAccessor accessor, string name, ICondition criteria) : DataAggregateContextBase(accessor, name, DataAggregate.Count("Id"), criteria)
 	{
 		public override TFeature GetFeature<TFeature>() => default;
 	}
-	private sealed class SelectContext(IDataAccess accessor, string name, ICondition criteria) : DataSelectContextBase(accessor, name, typeof(object), null, criteria, null, null, null)
+	private sealed class SelectContext(IDataAccessor accessor, string name, ICondition criteria) : DataSelectContextBase(accessor, name, typeof(object), null, criteria, null, null, null)
 	{
 		public override TFeature GetFeature<TFeature>() => default;
 	}
-	private sealed class DeleteContext(IDataAccess accessor, string name, ICondition criteria) : DataDeleteContextBase(accessor, name, criteria, null)
+	private sealed class DeleteContext(IDataAccessor accessor, string name, ICondition criteria) : DataDeleteContextBase(accessor, name, criteria, null)
 	{
 		public override TFeature GetFeature<TFeature>() => default;
 	}
-	private sealed class InsertContext(IDataAccess accessor, string name) : DataInsertContextBase(accessor, name, false, new object(), null)
+	private sealed class InsertContext(IDataAccessor accessor, string name) : DataInsertContextBase(accessor, name, false, new object(), null)
 	{
 		public override TFeature GetFeature<TFeature>() => default;
 	}
-	private sealed class UpdateContext(IDataAccess accessor, string name, ICondition criteria) : DataUpdateContextBase(accessor, name, new object(), criteria, null)
+	private sealed class UpdateContext(IDataAccessor accessor, string name, ICondition criteria) : DataUpdateContextBase(accessor, name, new object(), criteria, null)
 	{
 		public override TFeature GetFeature<TFeature>() => default;
 	}
-	private sealed class UpsertContext(IDataAccess accessor, string name) : DataUpsertContextBase(accessor, name, false, new object(), null)
+	private sealed class UpsertContext(IDataAccessor accessor, string name) : DataUpsertContextBase(accessor, name, false, new object(), null)
 	{
 		public override TFeature GetFeature<TFeature>() => default;
 	}

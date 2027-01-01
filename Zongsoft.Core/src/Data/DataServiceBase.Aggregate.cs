@@ -70,7 +70,7 @@ partial class DataServiceBase<TModel>
 	#region 保护方法
 	protected virtual ValueTask<TValue?> OnAggregateAsync<TValue>(DataAggregate aggregate, ICondition criteria, DataAggregateOptions options, CancellationToken cancellation) where TValue : struct, IEquatable<TValue>
 	{
-		return this.DataAccess.AggregateAsync<TValue>(this.Name, aggregate, criteria, options, this.OnAggregatingAsync, this.OnAggregatedAsync, cancellation);
+		return this.Accessor.AggregateAsync<TValue>(this.Name, aggregate, criteria, options, this.OnAggregatingAsync, this.OnAggregatedAsync, cancellation);
 	}
 	#endregion
 }

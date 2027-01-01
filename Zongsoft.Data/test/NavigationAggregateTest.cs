@@ -83,7 +83,7 @@ internal static class NavigationAggregateTest
 			await command.ExecuteNonQueryAsync(cancellation);
 		}
 
-		await using var accessor = new DataAccessProvider().Create("Test", new DataAccessOptions([settings], mapping: mapping));
+		await using var accessor = new DataAccessorProvider().Create("Test", new DataAccessOptions([settings], mapping: mapping));
 		var tenant = Condition.Equal("TenantId", 1);
 		var empty = Condition.Equal("TenantId", 3);
 		Assert.Equal(12, await accessor.CountAsync<Sale>("Details.*", (ICondition)null, cancellation));
@@ -141,7 +141,7 @@ internal static class NavigationAggregateTest
 		}
 	}
 
-	private static async Task VerifyFieldsAsync(DataAccess accessor, string name)
+	private static async Task VerifyFieldsAsync(DataAccessor accessor, string name)
 	{
 		var cancellation = TestContext.Current.CancellationToken;
 		var tenant = Condition.Equal("TenantId", 4);
@@ -213,7 +213,7 @@ internal static class NavigationAggregateTest
 		Assert.Equal(1, paging.Total);
 	}
 
-	private static async Task VerifyDistinctAsync(DataAccess accessor, string name)
+	private static async Task VerifyDistinctAsync(DataAccessor accessor, string name)
 	{
 		var cancellation = TestContext.Current.CancellationToken;
 		var options = new DataSelectOptions { IsDistinct = true };
@@ -244,7 +244,7 @@ internal static class NavigationAggregateTest
 		Assert.Equal(1, paging.Total);
 	}
 
-	private static async Task VerifyPagesAsync(DataAccess accessor, string name, int index)
+	private static async Task VerifyPagesAsync(DataAccessor accessor, string name, int index)
 	{
 		var cancellation = TestContext.Current.CancellationToken;
 		var tenant = Condition.Equal("TenantId", 4);

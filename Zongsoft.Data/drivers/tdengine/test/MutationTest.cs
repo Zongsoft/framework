@@ -139,7 +139,7 @@ public class MutationTest(DatabaseFixture database)
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, TESTING_DISABLED_REASON);
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		var timestamp = new DateTime(2097, 1, 9, 0, 0, 0, DateTimeKind.Local);
 		var criteria = Condition.Equal(nameof(GatewayHistory.Timestamp), timestamp);
 		var original = new GatewayHistory(207, 20008, 9.25, null, timestamp);

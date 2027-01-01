@@ -77,7 +77,7 @@ partial class DataSession
 		internal bool Managed { get; init; }
 		internal Interception Interception => _interception;
 		internal Interception TakeInterception() => _interception == null ? null : Interlocked.Exchange(ref _interception, null);
-		private bool Intercepted => _context?.DataAccess != null && (DataEnvironment.Interceptors.Count != 0 || _context.DataAccess.Interceptors.Count != 0);
+		private bool Intercepted => _context?.Accessor != null && (DataEnvironment.Interceptors.Count != 0 || _context.Accessor.Interceptors.Count != 0);
 		internal IDataMutateContext Owner { get; init; }
 
 		// 将标量读取和打开读取器的错误归属交给外层命令。

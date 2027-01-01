@@ -144,6 +144,7 @@ gh workflow run publish-nuget.yaml --ref main -f project=Zongsoft.Data.PostgreSq
 gh workflow run publish-nuget.yaml --ref main -f project=Zongsoft.Data.ClickHouse
 
 # 消息队列
+gh workflow run publish-nuget.yaml --ref main -f project=messaging/.storages
 gh workflow run publish-nuget.yaml --ref main -f project=messaging/zero
 gh workflow run publish-nuget.yaml --ref main -f project=messaging/mqtt
 gh workflow run publish-nuget.yaml --ref main -f project=messaging/kafka

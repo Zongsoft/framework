@@ -23,8 +23,8 @@ using Zongsoft.Configuration;
 
 namespace Zongsoft.Data;
 
-[Service<IDataAccessProvider, IServiceProvider<IDataAccess>>]
-public abstract class DataAccessProviderBase<TDataAccess> : IDataAccessProvider, IServiceProvider<TDataAccess> where TDataAccess : class, IDataAccess
+[Service<IDataAccessorProvider, IServiceProvider<IDataAccessor>>]
+public abstract class DataAccessorProviderBase<TDataAccessor> : IDataAccessorProvider, IServiceProvider<TDataAccessor> where TDataAccessor : class, IDataAccessor
 {
 	#region 成员字段
 	private readonly MemoryCache _accesses = new();
@@ -33,7 +33,7 @@ public abstract class DataAccessProviderBase<TDataAccess> : IDataAccessProvider,
 	#endregion
 
 	#region 构造函数
-	protected DataAccessProviderBase(IApplicationContext application = null, IServiceProvider<Mapping> mappings = null)
+	protected DataAccessorProviderBase(IApplicationContext application = null, IServiceProvider<Mapping> mappings = null)
 	{
 		_application = application;
 		_mappings = mappings;
@@ -48,13 +48,13 @@ public abstract class DataAccessProviderBase<TDataAccess> : IDataAccessProvider,
 	/// <summary>获取指定名称的共享数据访问器。</summary>
 	/// <param name="name">连接名称，未指定或未匹配时使用默认连接。</param>
 	/// <returns>返回由提供程序管理的共享访问器。</returns>
-	public TDataAccess GetAccessor(string name = null) => this.GetAccessor(name, null);
+	public TDataAccessor GetAccessor(string name = null) => this.GetAccessor(name, null);
 
 	/// <summary>根据名称和访问选项获取共享数据访问器。</summary>
 	/// <param name="name">访问器名称。未提供显式连接设置时，找不到指定名称则使用默认连接。</param>
 	/// <param name="options">包含映射、连接设置和过滤器的访问选项。</param>
 	/// <returns>返回与映射、连接设置、模块服务和过滤器匹配的共享访问器。</returns>
-	public TDataAccess GetAccessor(string name, IDataAccessOptions options = null)
+	public TDataAccessor GetAccessor(string name, IDataAccessOptions options = null)
 	{
 		var mapping = options?.Mapping;
 		var settings = options?.Settings?.ToArray();
@@ -62,7 +62,7 @@ public abstract class DataAccessProviderBase<TDataAccess> : IDataAccessProvider,
 
 		if(string.IsNullOrEmpty(name) || settings is null or { Length: 0 })
 		{
-			var connections = this.GetConnectionSettings() ?? throw new DataException(Properties.Resources.DataAccess_MissingConnections_Message);
+			var connections = this.GetConnectionSettings() ?? throw new DataException(Properties.Resources.DataAccessor_MissingConnections_Message);
 			if(string.IsNullOrEmpty(name))
 				name = GetGroupName(connections.Default);
 
@@ -74,7 +74,7 @@ public abstract class DataAccessProviderBase<TDataAccess> : IDataAccessProvider,
 			}
 
 			if(string.IsNullOrEmpty(name) || settings.Length == 0)
-				throw new DataException(Properties.Resources.DataAccess_MissingConnections_Message);
+				throw new DataException(Properties.Resources.DataAccessor_MissingConnections_Message);
 		}
 
 		mapping ??= this.GetMapping(name);
@@ -97,7 +97,7 @@ public abstract class DataAccessProviderBase<TDataAccess> : IDataAccessProvider,
 	#endregion
 
 	#region 抽象方法
-	protected abstract TDataAccess CreateAccessor(string name, IDataAccessOptions options);
+	protected abstract TDataAccessor CreateAccessor(string name, IDataAccessOptions options);
 	#endregion
 
 	#region 保护方法
@@ -132,9 +132,9 @@ public abstract class DataAccessProviderBase<TDataAccess> : IDataAccessProvider,
 		public bool Matches(SourceSnapshot other) => _name == other._name && ReferenceEquals(_driver, other._driver) && _value == other._value;
 	}
 
-	private sealed class Entry(TDataAccess accessor, IServiceProvider services, SourceSnapshot[] sources, object[] filters)
+	private sealed class Entry(TDataAccessor accessor, IServiceProvider services, SourceSnapshot[] sources, object[] filters)
 	{
-		public TDataAccess Accessor { get; } = accessor;
+		public TDataAccessor Accessor { get; } = accessor;
 
 		public bool Matches(IServiceProvider provider, SourceSnapshot[] settings, object[] candidates)
 		{
@@ -159,8 +159,8 @@ public abstract class DataAccessProviderBase<TDataAccess> : IDataAccessProvider,
 	#endregion
 
 	#region 显式实现
-	TDataAccess IServiceProvider<TDataAccess>.GetService(string name) => this.GetAccessor(name);
-	IDataAccess IDataAccessProvider.GetAccessor(string name) => this.GetAccessor(name);
-	IDataAccess IDataAccessProvider.GetAccessor(string name, IDataAccessOptions options) => this.GetAccessor(name, options);
+	TDataAccessor IServiceProvider<TDataAccessor>.GetService(string name) => this.GetAccessor(name);
+	IDataAccessor IDataAccessorProvider.GetAccessor(string name) => this.GetAccessor(name);
+	IDataAccessor IDataAccessorProvider.GetAccessor(string name, IDataAccessOptions options) => this.GetAccessor(name, options);
 	#endregion
 }

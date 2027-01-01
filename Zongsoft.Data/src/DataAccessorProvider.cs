@@ -23,18 +23,18 @@ using Zongsoft.Configuration;
 namespace Zongsoft.Data;
 
 [Service<
-	IServiceProvider<IDataAccess>,
-	IServiceProvider<DataAccessBase>,
-	IServiceProvider<DataAccess>>]
-public class DataAccessProvider : DataAccessProviderBase<DataAccess>
+	IServiceProvider<IDataAccessor>,
+	IServiceProvider<DataAccessorBase>,
+	IServiceProvider<DataAccessor>>]
+public class DataAccessorProvider : DataAccessorProviderBase<DataAccessor>
 {
 	#region 单例字段
-	private static readonly DataAccessProvider _instance = new();
-	public static DataAccessProvider Instance => ApplicationContext.Current?.Services.Resolve<DataAccessProvider>() ?? _instance;
+	private static readonly DataAccessorProvider _instance = new();
+	public static DataAccessorProvider Instance => ApplicationContext.Current?.Services.Resolve<DataAccessorProvider>() ?? _instance;
 	#endregion
 
 	#region 构造函数
-	public DataAccessProvider(IApplicationContext application = null, IServiceProvider<Mapping> mappings = null) : base(application, mappings) { }
+	public DataAccessorProvider(IApplicationContext application = null, IServiceProvider<Mapping> mappings = null) : base(application, mappings) { }
 	#endregion
 
 	#region 公共方法
@@ -43,7 +43,7 @@ public class DataAccessProvider : DataAccessProviderBase<DataAccess>
 	/// <param name="accessor">成功时返回由提供程序管理的访问器。</param>
 	/// <param name="mapping">显式指定的映射。</param>
 	/// <returns>指定名称存在则返回真，未找到则返回假。</returns>
-	public bool TryGetAccessor(string name, out DataAccess accessor, Mapping mapping = null) =>
+	public bool TryGetAccessor(string name, out DataAccessor accessor, Mapping mapping = null) =>
 		this.TryGetAccessor(name, this.GetConnectionSettings(), out accessor, mapping);
 
 	/// <summary>从指定的连接设置集中严格选择名称或来源组。</summary>
@@ -52,7 +52,7 @@ public class DataAccessProvider : DataAccessProviderBase<DataAccess>
 	/// <param name="accessor">成功时返回由提供程序管理的访问器。</param>
 	/// <param name="mapping">显式指定的映射。</param>
 	/// <returns>指定名称存在则返回真，未找到则返回假。</returns>
-	public bool TryGetAccessor(string name, ConnectionSettingsCollection connections, out DataAccess accessor, Mapping mapping = null)
+	public bool TryGetAccessor(string name, ConnectionSettingsCollection connections, out DataAccessor accessor, Mapping mapping = null)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(name);
 		accessor = null;
@@ -92,7 +92,7 @@ public class DataAccessProvider : DataAccessProviderBase<DataAccess>
 	/// <param name="name">访问器名称，用于选择模块服务。</param>
 	/// <param name="options">包含非空连接设置集的访问选项。</param>
 	/// <returns>返回本次创建的独立访问器。</returns>
-	public DataAccess Create(string name, IDataAccessOptions options)
+	public DataAccessor Create(string name, IDataAccessOptions options)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(name);
 
@@ -114,9 +114,9 @@ public class DataAccessProvider : DataAccessProviderBase<DataAccess>
 	/// <param name="name">数据访问器名称。</param>
 	/// <param name="options">数据访问选项。</param>
 	/// <returns>返回创建的数据访问器。</returns>
-	protected override DataAccess CreateAccessor(string name, IDataAccessOptions options)
+	protected override DataAccessor CreateAccessor(string name, IDataAccessOptions options)
 	{
-		var result = new DataAccess(name, options);
+		var result = new DataAccessor(name, options);
 
 		var services = this.GetServices(name);
 		if(services != null)

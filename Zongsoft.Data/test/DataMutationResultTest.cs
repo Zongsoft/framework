@@ -295,7 +295,7 @@ public class DataMutationResultTest
 		var entity = (DataEntity)fixture.Context.Entity;
 		var parent = entity.Properties.Complex("Parent", entity.Name, DataEntityComplexPropertyBehaviors.Restricts);
 		parent.Links = [new(parent, nameof(Row.Value))];
-		using var context = new DataDeleteContext((DataAccess)fixture.Context.DataAccess, entity.Name, Condition.Equal(nameof(Row.Value), 1), null);
+		using var context = new DataDeleteContext((DataAccessor)fixture.Context.Accessor, entity.Name, Condition.Equal(nameof(Row.Value), 1), null);
 		await using var session = context.Session;
 		var cleanup = new ApplicationException();
 		fixture.Driver.CommandDispose = () => throw cleanup;
@@ -354,7 +354,7 @@ public class DataMutationResultTest
 
 	private sealed class Fixture : IAsyncDisposable
 	{
-		private readonly DataAccess _access = new("MutationResults");
+		private readonly DataAccessor _access = new("MutationResults");
 		public Fixture(bool upsert, object data, bool returning)
 		{
 			var entity = new DataEntity(null, $"MutationResults{Guid.NewGuid():N}");

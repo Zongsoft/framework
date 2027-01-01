@@ -51,7 +51,7 @@ public sealed class ReturningLeaseTest : IDisposable
 
 		var result = await MySqlReplay.RunAsync(0, async (settings, cancellation) =>
 		{
-			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
+			await using IDataAccessor accessor = DataAccessorProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			using var listener = new ActivityListener
 			{
@@ -114,7 +114,7 @@ public sealed class ReturningLeaseTest : IDisposable
 		_resumeEngine = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		var result = await MySqlReplay.RunAsync(0, async (settings, cancellation) =>
 		{
-			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
+			await using IDataAccessor accessor = DataAccessorProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			var update = this.UpdateAsync(accessor, cancellation);
 			await _stopped.Task.WaitAsync(cancellation);
@@ -142,7 +142,7 @@ public sealed class ReturningLeaseTest : IDisposable
 	{
 		var result = await MySqlReplay.RunAsync(code, async (settings, cancellation) =>
 		{
-			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
+			await using IDataAccessor accessor = DataAccessorProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			Assert.Equal(1, await accessor.ExecuteAsync(_write.QualifiedName, cancellation));
 			var error = await Assert.ThrowsAsync<MySqlException>(() => this.UpdateAsync(accessor, cancellation));
@@ -165,7 +165,7 @@ public sealed class ReturningLeaseTest : IDisposable
 	{
 		var result = await MySqlReplay.RunAsync(0, async (settings, cancellation) =>
 		{
-			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
+			await using IDataAccessor accessor = DataAccessorProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			var error = await Assert.ThrowsAsync<MySqlException>(() => this.UpdateAsync(accessor, cancellation));
 			Assert.Equal(code, error.Number);
@@ -203,7 +203,7 @@ public sealed class ReturningLeaseTest : IDisposable
 		Assert.Equal(1, _drops);
 	}
 
-	private Task<int> UpdateAsync(IDataAccess accessor, CancellationToken cancellation) =>
+	private Task<int> UpdateAsync(IDataAccessor accessor, CancellationToken cancellation) =>
 		accessor.UpdateAsync(_entity.Name, new { Value = 42 }, Condition.Equal("Id", 1), "Value", _options, cancellation).AsTask();
 
 	private async Task<bool> ReplyAsync(MySqlReplay replay, string sql)

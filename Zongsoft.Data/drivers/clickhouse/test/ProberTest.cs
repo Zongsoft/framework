@@ -20,7 +20,7 @@ public class ProberTest
 			var cancellation = TestContext.Current.CancellationToken;
 			var settings = Configuration.ClickHouseConnectionSettingsDriver.Instance.GetSettings("Probe", "Database=Probe");
 			var mapping = new Mapping();
-			await using var access = new DataAccess(settings.Name, new DataAccessOptions([settings], mapping: mapping));
+			await using var access = new DataAccessor(settings.Name, new DataAccessOptions([settings], mapping: mapping));
 			var prober = Assert.Single(access.Explorer.Probers);
 			var script = "SELECT {store:Int32}, {code:FixedString(4)}, {store:Int32}";
 			var procedure = await prober.ProbeAsync(DataCommandMutability.None, script,

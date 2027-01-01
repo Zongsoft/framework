@@ -191,12 +191,12 @@ public static readonly Module Current = new();
 
 public Module() : base(NAME) { }
 
-private IDataAccess _accessor;
-public IDataAccess Accessor => _accessor ??=
-	this.Services.ResolveRequired<IDataAccessProvider>().GetAccessor(this.Name);
+private IDataAccessor _accessor;
+public IDataAccessor Accessor => _accessor ??=
+	this.Services.ResolveRequired<IDataAccessorProvider>().GetAccessor(this.Name);
 ```
 
-The module resolves Core's `IDataAccessProvider` through its own `Services` and selects an accessor by module name, without constructing a database driver. The full module also defines an event registry; this member excerpt is not a complete class file. See [Core](../Zongsoft.Core/README.md) for module-first lookup, shared fallback and ownership.
+The module resolves Core's `IDataAccessorProvider` through its own `Services` and selects an accessor by module name, without constructing a database driver. The full module also defines an event registry; this member excerpt is not a complete class file. See [Core](../Zongsoft.Core/README.md) for module-first lookup, shared fallback and ownership.
 
 ### Separate Manifests, Configuration and Mappings
 
@@ -207,7 +207,7 @@ The module resolves Core's `IDataAccessProvider` through its own `Services` and 
 
 ### Trace an Actual Call
 
-For moderator lookup, the controller reads the request's data schema and calls `ForumService.GetModeratorsAsync`. The service queries the `ForumUser` relationship through `IDataAccess.SelectAsync<Forum.ForumUser>`. Host deployment and configuration supply the data engine, connection and driver; business objects do not own concrete database clients. Security and site handling require the complete plugin chain, not an isolated query excerpt.
+For moderator lookup, the controller reads the request's data schema and calls `ForumService.GetModeratorsAsync`. The service queries the `ForumUser` relationship through `IDataAccessor.SelectAsync<Forum.ForumUser>`. Host deployment and configuration supply the data engine, connection and driver; business objects do not own concrete database clients. Security and site handling require the complete plugin chain, not an isolated query excerpt.
 
 ### Verification and Ownership
 

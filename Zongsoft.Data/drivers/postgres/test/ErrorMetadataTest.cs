@@ -239,12 +239,12 @@ public class ErrorMetadataTest(DatabaseFixture database)
 		}
 	}
 
-	private static DataAccess CreateUnavailableAccessor()
+	private static DataAccessor CreateUnavailableAccessor()
 	{
 		var name = "ErrorMetadata-" + Guid.NewGuid().ToString("N");
 		var settings = Configuration.PostgreSqlConnectionSettingsDriver.Instance.GetSettings(name,
 			"Server=127.0.0.1;Port=1;Database=unavailable;UserName=invalid;Password=invalid;Timeout=00:00:01;Pooling=false");
-		return new DataAccess(name, new DataAccessOptions([settings]));
+		return new DataAccessor(name, new DataAccessOptions([settings]));
 	}
 	private static PostgresException CreateUniqueViolation() => new("test", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation,
 		schemaName: "public", tableName: "ErrorTable", constraintName: "ErrorIndex");

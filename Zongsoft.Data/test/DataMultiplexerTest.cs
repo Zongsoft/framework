@@ -82,7 +82,7 @@ public class DataMultiplexerTest
 	{
 		public string Name => "Test";
 		public DataAccessMethod Method => DataAccessMethod.Select;
-		public IDataAccess DataAccess => null;
+		public IDataAccessor Accessor => null;
 		public ClaimsPrincipal Principal => null;
 		public TFeature GetFeature<TFeature>() => default;
 	}

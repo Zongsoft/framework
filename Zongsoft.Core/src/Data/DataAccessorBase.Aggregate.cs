@@ -20,7 +20,7 @@ using System.Threading.Tasks;
 
 namespace Zongsoft.Data;
 
-partial class DataAccessBase
+partial class DataAccessorBase
 {
 	#region 公共方法
 	public ValueTask<TValue?> AggregateAsync<T, TValue>(DataAggregateFunction function, string member, CancellationToken cancellation) where TValue : struct, IEquatable<TValue> => this.AggregateAsync<T, TValue>(function, member, default(ICondition), default(DataAggregateOptions), cancellation);

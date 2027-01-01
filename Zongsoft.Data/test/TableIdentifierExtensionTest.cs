@@ -93,7 +93,7 @@ public sealed class TableIdentifierExtensionTest
 		var mapping = CreateMapping();
 		mapping.Entities[name].Properties[member].Immutable = true;
 		var driver = new DataConnectorTest.DataDriverMocker();
-		await using var access = new DataAccess("Sales", new DataAccessOptions(mapping: mapping));
+		await using var access = new DataAccessor("Sales", new DataAccessOptions(mapping: mapping));
 		access.Provider.Multiplexer = new Multiplexer(new DataConnectorTest.DataSourceMocker(driver));
 		var schema = new SchemaParser(mapping).Parse("Shop.Order", "Owner{Id}", typeof(object));
 		using var context = new DataDeleteContext(access, "Shop.Order", Condition.Equal("Id", 1), schema);

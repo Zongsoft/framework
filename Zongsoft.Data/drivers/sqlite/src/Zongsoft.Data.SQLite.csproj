@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
 		<Version>4.4.0</Version>
-		<PackageReleaseNotes>请配套使用 Core 8.10.0 和 Data 8.5.0。查询条件支持 CAST，按位异或在生成 SQL 时抛出 NotSupportedException。</PackageReleaseNotes>
+		<PackageReleaseNotes>请配套使用 Core 9.0.0 和 Data 9.0.0。查询条件支持 CAST，按位异或在生成 SQL 时抛出 NotSupportedException。</PackageReleaseNotes>
 		<Product>Zongsoft Data Driver for SQLite</Product>
 		<Description>This is a data driver for SQLite of the Zongsoft data engine.</Description>
 		<RootNamespace>Zongsoft.Data.SQLite</RootNamespace>
@@ -39,8 +39,8 @@
 		</When>
 		<Otherwise>
 			<ItemGroup>
-				<PackageReference Include="Zongsoft.Core" VersionOverride="8.10.0" />
-				<PackageReference Include="Zongsoft.Data" VersionOverride="8.5.0" />
+				<PackageReference Include="Zongsoft.Core" VersionOverride="9.0.0" />
+				<PackageReference Include="Zongsoft.Data" VersionOverride="9.0.0" />
 			</ItemGroup>
 		</Otherwise>
 	</Choose>

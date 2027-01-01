@@ -22,7 +22,7 @@ using System.Collections.Generic;
 
 namespace Zongsoft.Data;
 
-partial class DataAccessBase
+partial class DataAccessorBase
 {
 	#region 公共方法
 	public ValueTask<int> InsertAsync<T>(T data, CancellationToken cancellation = default) => data == null ? ValueTask.FromResult(0) : this.InsertAsync(this.GetName<T>(), data, string.Empty, null, null, null, cancellation);

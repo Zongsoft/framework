@@ -24,7 +24,7 @@ Leave the external-test switch unset for SQLite-only execution. Do not start con
 
 ## Fixtures and Expected Result
 
-[DataMessageStorageTest.cs](DataMessageStorageTest.cs) checks snapshot independence, null versus empty payloads, complete replacement, ordinal topics, expiry filtering, partition freezing, cancellation, same-ID concurrency and IDataAccess ownership. Factory tests verify exact-name connection lookup; SQLiteDatabaseFixture creates the file and applies schema.
+[DataMessageStorageTest.cs](DataMessageStorageTest.cs) checks snapshot independence, null versus empty payloads, complete replacement, ordinal topics, expiry filtering, partition freezing, cancellation, same-ID concurrency and IDataAccessor ownership. Factory tests verify exact-name connection lookup; SQLiteDatabaseFixture creates the file and applies schema.
 
 A passing suite validates the storage contract, not broker replay or business-level exactly-once delivery. External cases are conditional and must not be counted as executed when disabled.
 

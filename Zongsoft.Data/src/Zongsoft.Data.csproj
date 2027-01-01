@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Version>8.5.0</Version>
-		<PackageReleaseNotes>访问器按逻辑名称选择映射，连接组独立匹配。使用 Core 8.10.0 和绑定映射的 SchemaParser。查询条件支持函数、类型转换、当前实体和一层关联的聚合操作元。查询和更新区分逻辑非 !Operand 与按位取反 ~Operand。</PackageReleaseNotes>
+		<Version>9.0.0</Version>
+		<PackageReleaseNotes>DataAccessor 实现 IDataAccessor，使用 DataAccessorProvider 获取访问器。访问器按逻辑名称选择映射，连接组独立匹配。使用 Core 9.0.0 和绑定映射的 SchemaParser。查询条件支持函数、类型转换、当前实体和一层关联的聚合操作元。查询和更新区分逻辑非 !Operand 与按位取反 ~Operand。</PackageReleaseNotes>
 		<Product>Zongsoft Data Library</Product>
 		<Description>This is an Object/Relational Mapping(ORM) data engine.</Description>
 		<RootNamespace>Zongsoft.Data</RootNamespace>
@@ -33,7 +33,7 @@
 		</When>
 		<Otherwise>
 			<ItemGroup>
-				<PackageReference Include="Zongsoft.Core" VersionOverride="8.10.0" />
+				<PackageReference Include="Zongsoft.Core" VersionOverride="9.0.0" />
 			</ItemGroup>
 		</Otherwise>
 	</Choose>

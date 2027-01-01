@@ -27,10 +27,10 @@ namespace Zongsoft.Data;
 public abstract class DataExistContextBase : DataAccessContextBase<IDataExistsOptions>
 {
 	#region 构造函数
-	protected DataExistContextBase(IDataAccess dataAccess, string name, ICondition criteria, IDataExistsOptions options = null) : base(dataAccess, name, DataAccessMethod.Exists, options ?? new DataExistsOptions())
+	protected DataExistContextBase(IDataAccessor accessor, string name, ICondition criteria, IDataExistsOptions options = null) : base(accessor, name, DataAccessMethod.Exists, options ?? new DataExistsOptions())
 	{
 		this.Criteria = criteria;
-		this.Entity = dataAccess.GetEntity(name);
+		this.Entity = accessor.GetEntity(name);
 	}
 	#endregion
 
@@ -68,12 +68,12 @@ public abstract class DataExistContextBase : DataAccessContextBase<IDataExistsOp
 public abstract class DataExecuteContextBase : DataAccessContextBase<IDataExecuteOptions>
 {
 	#region 构造函数
-	protected DataExecuteContextBase(IDataAccess dataAccess, string name, bool isScalar, Type resultType, IEnumerable<Parameter> parameters, IDataExecuteOptions options = null) : base(dataAccess, name, DataAccessMethod.Execute, options ?? new DataExecuteOptions())
+	protected DataExecuteContextBase(IDataAccessor accessor, string name, bool isScalar, Type resultType, IEnumerable<Parameter> parameters, IDataExecuteOptions options = null) : base(accessor, name, DataAccessMethod.Execute, options ?? new DataExecuteOptions())
 	{
 		this.IsScalar = isScalar;
 		this.ResultType = resultType;
 		this.Parameters = parameters;
-		this.Command = dataAccess.GetCommand(name);
+		this.Command = accessor.GetCommand(name);
 	}
 	#endregion
 
@@ -98,11 +98,11 @@ public abstract class DataExecuteContextBase : DataAccessContextBase<IDataExecut
 public abstract class DataAggregateContextBase : DataAccessContextBase<IDataAggregateOptions>
 {
 	#region 构造函数
-	protected DataAggregateContextBase(IDataAccess dataAccess, string name, DataAggregate aggregate, ICondition criteria, IDataAggregateOptions options = null) : base(dataAccess, name, DataAccessMethod.Aggregate, options ?? new DataAggregateOptions())
+	protected DataAggregateContextBase(IDataAccessor accessor, string name, DataAggregate aggregate, ICondition criteria, IDataAggregateOptions options = null) : base(accessor, name, DataAccessMethod.Aggregate, options ?? new DataAggregateOptions())
 	{
 		this.Criteria = criteria;
 		this.Aggregate = aggregate;
-		this.Entity = dataAccess.GetEntity(name);
+		this.Entity = accessor.GetEntity(name);
 	}
 	#endregion
 
@@ -181,11 +181,11 @@ public abstract class DataAggregateContextBase : DataAccessContextBase<IDataAggr
 public abstract class DataImportContextBase : DataAccessContextBase<IDataImportOptions>
 {
 	#region 构造函数
-	protected DataImportContextBase(IDataAccess dataAccess, string name, object data, IEnumerable<string> members, IDataImportOptions options = null) : base(dataAccess, name, DataAccessMethod.Import, options ?? new DataImportOptions())
+	protected DataImportContextBase(IDataAccessor accessor, string name, object data, IEnumerable<string> members, IDataImportOptions options = null) : base(accessor, name, DataAccessMethod.Import, options ?? new DataImportOptions())
 	{
 		this.Data = data ?? throw new ArgumentNullException(nameof(data));
 		this.Members = members == null ? Array.Empty<string>() : members.ToArray();
-		this.Entity = dataAccess.GetEntity(name);
+		this.Entity = accessor.GetEntity(name);
 	}
 	#endregion
 
@@ -228,14 +228,14 @@ public abstract class DataSelectContextBase : DataAccessContextBase<IDataSelectO
 	#endregion
 
 	#region 构造函数
-	protected DataSelectContextBase(IDataAccess dataAccess, string name, Type modelType, Grouping grouping, ICondition criteria, ISchema schema, Paging paging, Sorting[] sortings, IDataSelectOptions options = null) : base(dataAccess, name, DataAccessMethod.Select, options ?? new DataSelectOptions())
+	protected DataSelectContextBase(IDataAccessor accessor, string name, Type modelType, Grouping grouping, ICondition criteria, ISchema schema, Paging paging, Sorting[] sortings, IDataSelectOptions options = null) : base(accessor, name, DataAccessMethod.Select, options ?? new DataSelectOptions())
 	{
 		this.Grouping = grouping;
 		this.Criteria = criteria;
 		this.Schema = schema;
 		this.Paging = paging;
 		this.Sortings = sortings;
-		this.Entity = dataAccess.GetEntity(name);
+		this.Entity = accessor.GetEntity(name);
 		this.ModelType = modelType ?? typeof(object);
 	}
 	#endregion
@@ -293,11 +293,11 @@ public abstract class DataSelectContextBase : DataAccessContextBase<IDataSelectO
 public abstract class DataDeleteContextBase : DataAccessContextBase<IDataDeleteOptions>, IDataMutateContextBase
 {
 	#region 构造函数
-	protected DataDeleteContextBase(IDataAccess dataAccess, string name, ICondition criteria, ISchema schema, IDataDeleteOptions options = null) : base(dataAccess, name, DataAccessMethod.Delete, options ?? new DataDeleteOptions())
+	protected DataDeleteContextBase(IDataAccessor accessor, string name, ICondition criteria, ISchema schema, IDataDeleteOptions options = null) : base(accessor, name, DataAccessMethod.Delete, options ?? new DataDeleteOptions())
 	{
 		this.Criteria = criteria;
 		this.Schema = schema;
-		this.Entity = dataAccess.GetEntity(name);
+		this.Entity = accessor.GetEntity(name);
 	}
 	#endregion
 
@@ -348,12 +348,12 @@ public abstract class DataDeleteContextBase : DataAccessContextBase<IDataDeleteO
 public abstract class DataInsertContextBase : DataAccessContextBase<IDataInsertOptions>, IDataMutateContextBase
 {
 	#region 构造函数
-	protected DataInsertContextBase(IDataAccess dataAccess, string name, bool isMultiple, object data, ISchema schema, IDataInsertOptions options = null) : base(dataAccess, name, DataAccessMethod.Insert, options ?? new DataInsertOptions())
+	protected DataInsertContextBase(IDataAccessor accessor, string name, bool isMultiple, object data, ISchema schema, IDataInsertOptions options = null) : base(accessor, name, DataAccessMethod.Insert, options ?? new DataInsertOptions())
 	{
 		this.Data = data ?? throw new ArgumentNullException(nameof(data));
 		this.Schema = schema;
 		this.IsMultiple = isMultiple;
-		this.Entity = dataAccess.GetEntity(name);
+		this.Entity = accessor.GetEntity(name);
 	}
 	#endregion
 
@@ -407,12 +407,12 @@ public abstract class DataInsertContextBase : DataAccessContextBase<IDataInsertO
 public abstract class DataUpdateContextBase : DataAccessContextBase<IDataUpdateOptions>, IDataMutateContextBase
 {
 	#region 构造函数
-	protected DataUpdateContextBase(IDataAccess dataAccess, string name, object data, ICondition criteria, ISchema schema, IDataUpdateOptions options = null) : base(dataAccess, name, DataAccessMethod.Update, options ?? new DataUpdateOptions())
+	protected DataUpdateContextBase(IDataAccessor accessor, string name, object data, ICondition criteria, ISchema schema, IDataUpdateOptions options = null) : base(accessor, name, DataAccessMethod.Update, options ?? new DataUpdateOptions())
 	{
 		this.Data = data ?? throw new ArgumentNullException(nameof(data));
 		this.Criteria = criteria;
 		this.Schema = schema;
-		this.Entity = dataAccess.GetEntity(name);
+		this.Entity = accessor.GetEntity(name);
 	}
 	#endregion
 
@@ -465,12 +465,12 @@ public abstract class DataUpdateContextBase : DataAccessContextBase<IDataUpdateO
 public abstract class DataUpsertContextBase : DataAccessContextBase<IDataUpsertOptions>, IDataMutateContextBase
 {
 	#region 构造函数
-	protected DataUpsertContextBase(IDataAccess dataAccess, string name, bool isMultiple, object data, ISchema schema, IDataUpsertOptions options = null) : base(dataAccess, name, DataAccessMethod.Upsert, options ?? new DataUpsertOptions())
+	protected DataUpsertContextBase(IDataAccessor accessor, string name, bool isMultiple, object data, ISchema schema, IDataUpsertOptions options = null) : base(accessor, name, DataAccessMethod.Upsert, options ?? new DataUpsertOptions())
 	{
 		this.Data = data ?? throw new ArgumentNullException(nameof(data));
 		this.Schema = schema;
 		this.IsMultiple = isMultiple;
-		this.Entity = dataAccess.GetEntity(name);
+		this.Entity = accessor.GetEntity(name);
 	}
 	#endregion
 
@@ -524,7 +524,7 @@ public abstract class DataUpsertContextBase : DataAccessContextBase<IDataUpsertO
 internal static class DataContextUtility
 {
 	#region 静态方法
-	public static Metadata.IDataEntity GetEntity(this IDataAccess accessor, string name)
+	public static Metadata.IDataEntity GetEntity(this IDataAccessor accessor, string name)
 	{
 		if(accessor.Mapping.Entities.TryGetValue(name, out var entity))
 			return entity;
@@ -532,7 +532,7 @@ internal static class DataContextUtility
 		throw new DataException(string.Format(Properties.Resources.DataEntity_NotFound_Message, name));
 	}
 
-	public static Metadata.IDataCommand GetCommand(this IDataAccess accessor, string name)
+	public static Metadata.IDataCommand GetCommand(this IDataAccessor accessor, string name)
 	{
 		if(accessor.Mapping.Commands.TryGetValue(name, out var command))
 			return command;

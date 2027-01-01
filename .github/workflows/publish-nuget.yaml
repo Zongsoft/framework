@@ -31,6 +31,7 @@ on:
           - Zongsoft.Diagnostics.Web
           - Zongsoft.Intelligences
           - Zongsoft.Hardwares
+          - messaging/.storages
           - messaging/zero
           - messaging/mqtt
           - messaging/kafka
@@ -81,6 +82,13 @@ jobs:
 
       - name: Install Cake
         run: dotnet tool install --global Cake.Tool
+
+      - name: Build database drivers for messaging storage tests
+        if: inputs.project == 'messaging/.storages'
+        run: |
+          for driver in mssql mysql postgres sqlite; do
+            dotnet build "Zongsoft.Data/drivers/$driver/src" --configuration Release
+          done
 
       - name: NuGet login
         id: login

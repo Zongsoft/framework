@@ -27,7 +27,7 @@ namespace Zongsoft.Security.Privileges;
 public class MemberService : MemberServiceBase<RoleModel, MemberModel>
 {
 	#region 重写方法
-	protected override IDataAccess Accessor => Module.Current.Accessor;
+	protected override IDataAccessor Accessor => Module.Current.Accessor;
 	protected override MemberModel Create(Identifier roleId, Member member) => Model.Build<MemberModel>(model =>
 	{
 		model.RoleId = (uint)roleId;

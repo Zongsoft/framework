@@ -14,7 +14,7 @@
 
 [**Z**ongsoft.**D**ata.**D**uckDB](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/duckdb) is a low-level data engine driver in the [_**Z**ongsoft_](https://github.com/Zongsoft/framework) open-source framework. It provides access to [_**D**uckDB_](https://duckdb.org) and is transparent to upper-layer applications; deploy this plugin library to the application plugin directory to enable it.
 
-The host must provide `Zongsoft.Core` 8.10.0 or later and load `Zongsoft.Data` 8.5.0 or later.
+The host must provide `Zongsoft.Core` 9.0.0 or later and load `Zongsoft.Data` 9.0.0 or later.
 
 ## Script probing
 
@@ -55,13 +55,13 @@ A file database persists across connections; `DataSource=:memory:` is useful for
 
 ## Application Integration
 
-The consumer obtains `IServiceProvider<IDataAccess>` through `ApplicationContext.Current.Services` or the application's `Module.Current.Services`, then selects the `Analytics` accessor. The engine chooses DuckDB from connection settings; business modules depend only on shared contracts.
+The consumer obtains `IServiceProvider<IDataAccessor>` through `ApplicationContext.Current.Services` or the application's `Module.Current.Services`, then selects the `Analytics` accessor. The engine chooses DuckDB from connection settings; business modules depend only on shared contracts.
 
 See the [Data plugin example](../../README.md#plugin-quickstart) for host configuration and named accessors. Prepare tables and field types for the selected database, and use the operations supported by this driver. Application services access data through the public contracts.
 
 ## Minimal Connection Check
 
-The following isolated example checks the driver's connection conversion and native runtime without creating application tables. Application CRUD should use IDataAccess and mapping, as described in the parent guide.
+The following isolated example checks the driver's connection conversion and native runtime without creating application tables. Application CRUD should use IDataAccessor and mapping, as described in the parent guide.
 
 ```csharp
 using Zongsoft.Data.DuckDB;
@@ -77,7 +77,7 @@ The result is 42. This low-level example deliberately owns its connection; engin
 
 ## Limits and Troubleshooting
 
-With Data 8.5.0 (in development), the integer expression `Flags ^ 3` maps to `xor(Flags, 3)` in DuckDB.
+With Data 9.0.0 (in development), the integer expression `Flags ^ 3` maps to `xor(Flags, 3)` in DuckDB.
 
 Use asynchronous data APIs for queries and imports, consume results with `await foreach`, and await transaction completion and disposal. DuckDB execution and bulk appends remain synchronous underneath these APIs.
 
@@ -108,7 +108,7 @@ If validation fails, the session requests rollback and propagates the failure ev
 
 Compose this feature through the host; a package reference supplies compile-time APIs, while plugin loading also requires deployed manifests and runtime assets. See [the complete plugin workflow](../../../Zongsoft.Plugins/README.md).
 
-The manifest adds the driver to `/Workbench/Data/Drivers` and the connection-settings registry. Configure the exact driver key shown above, deploy the application's mapping, then obtain IDataAccess from the host. Database creation/migration remains an explicit application operation.
+The manifest adds the driver to `/Workbench/Data/Drivers` and the connection-settings registry. Configure the exact driver key shown above, deploy the application's mapping, then obtain IDataAccessor from the host. Database creation/migration remains an explicit application operation.
 
 | Runtime artifact | Source of truth |
 | --- | --- |

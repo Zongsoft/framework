@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 	<PropertyGroup>
 		<OutputType>Library</OutputType>
-		<Version>1.0.0</Version>
+		<Version>2.0.0</Version>
 		<PackageReleaseNotes>修复异步读取发布清单时提前释放 XML 读取器的问题。</PackageReleaseNotes>
 		<Product>Zongsoft Upgrading Web</Product>
 		<Description>This is a web library for automatic upgrading.</Description>
@@ -30,8 +30,8 @@
 		</When>
 		<Otherwise>
 			<ItemGroup>
-				<PackageReference Include="Zongsoft.Core" VersionOverride="8.0.0" />
-				<PackageReference Include="Zongsoft.Web" VersionOverride="8.0.0" />
+				<PackageReference Include="Zongsoft.Core" VersionOverride="9.0.0" />
+				<PackageReference Include="Zongsoft.Web" VersionOverride="8.5.0" />
 			</ItemGroup>
 		</Otherwise>
 	</Choose>

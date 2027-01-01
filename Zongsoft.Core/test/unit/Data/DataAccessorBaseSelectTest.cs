@@ -10,17 +10,17 @@ using Zongsoft.Data.Metadata;
 namespace Zongsoft.Data.Tests;
 
 [Collection(MappingCollection.Name)]
-public sealed class DataAccessBaseSelectTest : IDisposable
+public sealed class DataAccessorBaseSelectTest : IDisposable
 {
 	private readonly string _entityName = $"P0_Select_{Guid.NewGuid():N}";
 
-	public DataAccessBaseSelectTest() => Mapping.Default.Entities.Add(new DataEntity(null, _entityName));
+	public DataAccessorBaseSelectTest() => Mapping.Default.Entities.Add(new DataEntity(null, _entityName));
 	public void Dispose() => Mapping.Default.Entities.Remove(_entityName);
 
 	[Fact]
 	public async Task SelectAsync_ContextCreatedBeforeDisposalFinishesOnce()
 	{
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		Task disposal = null;
 		accessor.ContextCreated = () =>
 		{
@@ -43,7 +43,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 	{
 		var property = new DataEntitySimplexProperty("Id", System.Data.DbType.Int64, false);
 		Mapping.Default.Entities[_entityName].Properties.Add(property);
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		using var cancellation = new CancellationTokenSource();
 		var sequencer = accessor.Sequencer;
 
@@ -74,7 +74,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 			_ => null,
 		};
 		var result = new PageableAsyncEnumerable([1, 2, 3], suppressed: suppressedAfterPreparation);
-		await using var accessor = new TestDataAccess(result, delayProvider: true);
+		await using var accessor = new TestDataAccessor(result, delayProvider: true);
 		var selecting = Task.Run(() => this.Select(accessor, paging));
 
 		await accessor.ProviderEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -105,7 +105,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 	public async Task SelectAsync_PreparesOnceForSequentialEnumerations()
 	{
 		var result = new TestAsyncEnumerable([1, 2]);
-		await using var accessor = new TestDataAccess(result);
+		await using var accessor = new TestDataAccessor(result);
 		var sequence = this.Select(accessor, Paging.Page(1, 2));
 		var pageable = Assert.IsAssignableFrom<IPageable>(sequence);
 
@@ -130,7 +130,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 		var paging = Paging.Page(2, 5);
 		var eventArgs = new PagingEventArgs(_entityName, paging);
 		var result = new PageableAsyncEnumerable([1, 2], eventArgs);
-		await using var accessor = new TestDataAccess(result, delayProvider: true);
+		await using var accessor = new TestDataAccessor(result, delayProvider: true);
 		var sequence = this.Select(accessor, paging);
 		var pageable = Assert.IsAssignableFrom<IPageable>(sequence);
 		object sender = null;
@@ -161,7 +161,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 	{
 		var result = new TestAsyncEnumerable([7, 8]);
 		using var cancellation = new CancellationTokenSource();
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		accessor.Selecting += (_, args, _) =>
 		{
 			args.Context.Result = result;
@@ -184,7 +184,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 	{
 		using var cancellation = new CancellationTokenSource();
 		cancellation.Cancel();
-		await using var accessor = new TestDataAccess(delayProvider: true);
+		await using var accessor = new TestDataAccessor(delayProvider: true);
 
 		var exception = Assert.ThrowsAny<OperationCanceledException>(() => this.Select(accessor, cancellation: cancellation.Token));
 
@@ -199,7 +199,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 	public async Task SelectAsync_PreparationCanceled_PropagatesTokenAndDisposesContextOnce()
 	{
 		using var cancellation = new CancellationTokenSource();
-		await using var accessor = new TestDataAccess(delayProvider: true);
+		await using var accessor = new TestDataAccessor(delayProvider: true);
 		var sequence = this.Select(accessor, cancellation: cancellation.Token);
 		await accessor.ProviderEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -225,7 +225,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 	public async Task SelectAsync_EnumerationCanceled_PropagatesTokenAndDisposesEnumerator()
 	{
 		var result = new TestAsyncEnumerable([1, 2, 3]);
-		await using var accessor = new TestDataAccess(result);
+		await using var accessor = new TestDataAccessor(result);
 		using var cancellation = new CancellationTokenSource();
 		var sequence = this.Select(accessor);
 		var enumerator = sequence.GetAsyncEnumerator(cancellation.Token);
@@ -254,7 +254,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 	public async Task SelectAsync_EnumeratorCancellation_DoesNotCancelSharedPreparation()
 	{
 		using var cancellation = new CancellationTokenSource();
-		await using var accessor = new TestDataAccess(delayProvider: true);
+		await using var accessor = new TestDataAccessor(delayProvider: true);
 		var sequence = this.Select(accessor);
 		var enumerator = sequence.GetAsyncEnumerator(cancellation.Token);
 		var moving = enumerator.MoveNextAsync().AsTask();
@@ -284,7 +284,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 	public async Task SelectAsync_FilteringFailure_ThrowsBeforeReturnAndDisposesContextOnce()
 	{
 		var failure = new InvalidOperationException("Expected pre-provider filter failure.");
-		await using var accessor = new TestDataAccess { FilteringFailure = failure };
+		await using var accessor = new TestDataAccessor { FilteringFailure = failure };
 
 		var exception = Assert.Throws<InvalidOperationException>(() => this.Select(accessor));
 
@@ -299,7 +299,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 	public async Task SelectAsync_FilteredFailure_PropagatesDuringEnumerationAndDisposesContextOnce()
 	{
 		var failure = new InvalidOperationException("Expected post-provider filter failure.");
-		await using var accessor = new TestDataAccess { FilteredFailure = failure };
+		await using var accessor = new TestDataAccessor { FilteredFailure = failure };
 		var sequence = this.Select(accessor);
 
 		var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => CollectAsync(sequence));
@@ -315,7 +315,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 	public async Task SelectAsync_ProviderFailure_PreservesExceptionAndDisposesContextOnce()
 	{
 		var failure = new InvalidOperationException("Expected provider failure.");
-		await using var accessor = new TestDataAccess { ProviderFailure = failure };
+		await using var accessor = new TestDataAccessor { ProviderFailure = failure };
 		var sequence = this.Select(accessor);
 
 		var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => CollectAsync(sequence));
@@ -332,7 +332,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 	{
 		var failure = new InvalidOperationException("Expected selected callback failure.");
 		var result = new TestAsyncEnumerable([1]);
-		await using var accessor = new TestDataAccess(result);
+		await using var accessor = new TestDataAccessor(result);
 		var sequence = this.Select(accessor, selected: (_, _) => throw failure);
 
 		var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => CollectAsync(sequence));
@@ -352,7 +352,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 	{
 		var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		var result = new TestAsyncEnumerable([7, 8]);
-		await using var accessor = new TestDataAccess(result);
+		await using var accessor = new TestDataAccessor(result);
 		using var cancellation = new CancellationTokenSource();
 		var calls = 0;
 		var sequence = this.Select(accessor, selecting: async (context, token) =>
@@ -398,7 +398,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 	public async Task SelectAsync_UnenumeratedPreparation_DisposesContext(bool fails)
 	{
 		var result = new TestAsyncEnumerable([1, 2]);
-		await using var accessor = new TestDataAccess(result, delayProvider: true)
+		await using var accessor = new TestDataAccessor(result, delayProvider: true)
 		{
 			ProviderFailure = fails ? new InvalidOperationException("Expected unenumerated preparation failure.") : null,
 		};
@@ -423,7 +423,7 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 			accessor.ReleaseProvider();
 		}
 	}
-	private IAsyncEnumerable<int> Select(TestDataAccess accessor, Paging paging = null, Func<DataSelectContextBase, CancellationToken, ValueTask<bool>> selecting = null, Func<DataSelectContextBase, CancellationToken, ValueTask> selected = null, CancellationToken cancellation = default) =>
+	private IAsyncEnumerable<int> Select(TestDataAccessor accessor, Paging paging = null, Func<DataSelectContextBase, CancellationToken, ValueTask<bool>> selecting = null, Func<DataSelectContextBase, CancellationToken, ValueTask> selected = null, CancellationToken cancellation = default) =>
 		accessor.SelectAsync<int>(_entityName, null, (ISchema)null, paging, null, null, selecting, selected, cancellation);
 
 	private static async Task<List<int>> CollectAsync(IAsyncEnumerable<int> sequence)
@@ -436,14 +436,14 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 		return result;
 	}
 
-	private sealed class TestDataAccess : DataAccessBase
+	private sealed class TestDataAccessor : DataAccessorBase
 	{
 		private readonly IEnumerable _result;
 		private readonly TaskCompletionSource _providerRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		private int _providerCalls;
 		private int _selectedCalls;
 
-		public TestDataAccess(IEnumerable result = null, bool delayProvider = false) : base("P0")
+		public TestDataAccessor(IEnumerable result = null, bool delayProvider = false) : base("P0")
 		{
 			_result = result ?? new TestAsyncEnumerable([1]);
 
@@ -528,11 +528,11 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 		protected override ValueTask OnInsertAsync(DataInsertContextBase context, CancellationToken cancellation) => throw new NotSupportedException();
 		protected override ValueTask OnUpsertAsync(DataUpsertContextBase context, CancellationToken cancellation) => throw new NotSupportedException();
 		protected override ValueTask OnUpdateAsync(DataUpdateContextBase context, CancellationToken cancellation) => throw new NotSupportedException();
-		private sealed class TestSequencer(DataAccessBase accessor) : DataSequencerBase(accessor)
+		private sealed class TestSequencer(DataAccessorBase accessor) : DataSequencerBase(accessor)
 		{
 			public override ValueTask<long> IncreaseAsync(IDataEntitySimplexProperty property, int interval, CancellationToken cancellation = default)
 			{
-				((TestDataAccess)this.Accessor).SequenceCalls.Add((property, interval, cancellation));
+				((TestDataAccessor)this.Accessor).SequenceCalls.Add((property, interval, cancellation));
 				return ValueTask.FromResult(11L);
 			}
 		}
@@ -542,8 +542,8 @@ public sealed class DataAccessBaseSelectTest : IDisposable
 	{
 		private int _disposeCount;
 
-		public TestSelectContext(IDataAccess dataAccess, string name, Type modelType, Grouping grouping, ICondition criteria, ISchema schema, Paging paging, Sorting[] sortings, IDataSelectOptions options) :
-			base(dataAccess, name, modelType, grouping, criteria, schema, paging, sortings, options)
+		public TestSelectContext(IDataAccessor accessor, string name, Type modelType, Grouping grouping, ICondition criteria, ISchema schema, Paging paging, Sorting[] sortings, IDataSelectOptions options) :
+			base(accessor, name, modelType, grouping, criteria, schema, paging, sortings, options)
 		{ }
 
 		public int DisposeCount => _disposeCount;

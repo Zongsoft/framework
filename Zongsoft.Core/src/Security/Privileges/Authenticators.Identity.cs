@@ -58,7 +58,7 @@ partial class Authentication
 
 		#region 保护属性
 		protected IServiceProvider Services { get; }
-		protected abstract IDataAccess Accessor { get; }
+		protected abstract IDataAccessor Accessor { get; }
 		#endregion
 
 		#region 身份认证

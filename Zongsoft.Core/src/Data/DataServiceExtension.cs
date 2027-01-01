@@ -24,7 +24,7 @@ namespace Zongsoft.Data;
 public static partial class DataServiceExtension
 {
 	#region 公共方法
-	public static Metadata.IDataEntity GetEntity(this IDataService service) => service.DataAccess?.Mapping.Entities.TryGetValue(service.Name, out var entity) == true ? entity : null;
+	public static Metadata.IDataEntity GetEntity(this IDataService service) => service.Accessor?.Mapping.Entities.TryGetValue(service.Name, out var entity) == true ? entity : null;
 	#endregion
 
 	#region 递增方法

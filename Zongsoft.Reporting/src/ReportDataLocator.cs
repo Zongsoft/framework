@@ -30,8 +30,8 @@ public class ReportDataLocator : IReportDataLocator
 
 	public IReportDataLoader Locate(IReportDataSource source)
 	{
-		//var dataAccess = string.IsNullOrEmpty(source.Name) || source.Name == "_" ? _serviceProvider.GetDataAccess() : _serviceProvider.GetDataAccess(source.Name);
+		//var accessor = string.IsNullOrEmpty(source.Name) || source.Name == "_" ? _serviceProvider.GetAccessor() : _serviceProvider.GetAccessor(source.Name);
 		return null;
-		//return new ReportDataLoader(dataAccess);
+		//return new ReportDataLoader(accessor);
 	}
 }

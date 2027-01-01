@@ -94,7 +94,7 @@ public class IdentityAuthenticatorTest
 
 	private sealed class Authenticator(IServiceProvider services) : Authentication.IdentityAuthenticatorBase(services)
 	{
-		protected override IDataAccess Accessor => throw new NotSupportedException();
+		protected override IDataAccessor Accessor => throw new NotSupportedException();
 	}
 
 	private sealed class TestPassworder : Passworder

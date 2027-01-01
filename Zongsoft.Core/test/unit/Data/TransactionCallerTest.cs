@@ -24,7 +24,7 @@ public class TransactionCallerTest
 	public async Task BatchOperation_EnumerationFails_PreservesOperationAndRollbackErrors(string target, bool rollbackFails)
 	{
 		using var services = new ServiceCollection().BuildServiceProvider();
-		var accessor = DispatchProxy.Create<IDataAccess, UnusedAccessor>();
+		var accessor = DispatchProxy.Create<IDataAccessor, UnusedAccessor>();
 		var service = new ServiceProbe(services);
 		var operationFailure = new InvalidOperationException();
 		var rollbackFailure = new ApplicationException();
@@ -194,14 +194,14 @@ public class TransactionCallerTest
 			base.OnModel(key, dictionary, options);
 		}
 	}
-	private sealed class RoleServiceProbe(IDataAccess accessor) : RoleServiceBase<IRole>
+	private sealed class RoleServiceProbe(IDataAccessor accessor) : RoleServiceBase<IRole>
 	{
-		protected override IDataAccess Accessor => accessor;
+		protected override IDataAccessor Accessor => accessor;
 	}
 
-	private sealed class UserServiceProbe(IDataAccess accessor) : UserServiceBase<IUser>
+	private sealed class UserServiceProbe(IDataAccessor accessor) : UserServiceBase<IUser>
 	{
-		protected override IDataAccess Accessor => accessor;
+		protected override IDataAccessor Accessor => accessor;
 	}
 
 	private sealed class EnlistmentProbe(Exception failure) : IEnlistment

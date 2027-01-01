@@ -15,7 +15,7 @@ public class ImporterTest
 	[InlineData(true)]
 	public async Task IndependentImportBorrowsBeforeReadingInputAsync(bool direct)
 	{
-		await using var accessor = new DataAccess($"Import{Guid.NewGuid():N}");
+		await using var accessor = new DataAccessor($"Import{Guid.NewGuid():N}");
 		((DataProvider)accessor.Provider).Multiplexer = new Multiplexer();
 		await Zongsoft.Data.Tests.ImportFailure.VerifyIndependentLeaseAsync(accessor, direct);
 	}
@@ -27,7 +27,7 @@ public class ImporterTest
 	[InlineData(false, false)]
 	public async Task ImportPreservesOperationAndDisposalFailuresAsync(bool failRead, bool direct)
 	{
-		await using var accessor = new DataAccess($"Import{Guid.NewGuid():N}");
+		await using var accessor = new DataAccessor($"Import{Guid.NewGuid():N}");
 		((DataProvider)accessor.Provider).Multiplexer = new Multiplexer();
 		await Zongsoft.Data.Tests.ImportFailure.VerifyAsync(accessor, DataType.Int32, failRead, direct);
 	}

@@ -54,7 +54,7 @@ public class DeleteStatement : MutateStatement
 		public async ValueTask OnExecutingAsync(IDataAccessContext context, IReadOnlyList<IStatementBase> statements, CancellationToken cancellation = default)
 		{
 			//每次操作读取当前映射，避免保留过期的导航行为配置。
-			var restrictions = context.DataAccess.Mapping.Entities.SelectMany(entity => entity.Properties)
+			var restrictions = context.Accessor.Mapping.Entities.SelectMany(entity => entity.Properties)
 				.OfType<IDataEntityComplexProperty>()
 				.Where(property => (property.Behaviors & DataEntityComplexPropertyBehaviors.Restricts) != 0)
 				.ToLookup(property => property.Foreign, ReferenceEqualityComparer.Instance);

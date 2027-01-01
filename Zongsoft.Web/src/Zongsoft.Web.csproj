@@ -2,7 +2,7 @@
 	<PropertyGroup>
 		<OutputType>Library</OutputType>
 		<Version>8.5.0</Version>
-		<PackageReleaseNotes>服务控制器与约束异常使用对应数据访问器的映射，要求 Core 8.10.0。</PackageReleaseNotes>
+		<PackageReleaseNotes>服务控制器与约束异常使用对应数据访问器的映射，要求 Core 9.0.0。</PackageReleaseNotes>
 		<Product>Zongsoft Web Library</Product>
 		<Description>This is a base class library that provides web development.</Description>
 		<RootNamespace>Zongsoft.Web</RootNamespace>
@@ -28,7 +28,7 @@
 		</When>
 		<Otherwise>
 			<ItemGroup>
-				<PackageReference Include="Zongsoft.Core" VersionOverride="8.10.0" />
+				<PackageReference Include="Zongsoft.Core" VersionOverride="9.0.0" />
 			</ItemGroup>
 		</Otherwise>
 	</Choose>

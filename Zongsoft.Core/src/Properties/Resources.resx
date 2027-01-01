@@ -696,10 +696,10 @@
   <data name="StateHandler.InvalidContext.Message" xml:space="preserve">
 		<value>Invalid type of the state context.</value>
 	</data>
-  <data name="DataAccess.MissingConnections.Message" xml:space="preserve">
+  <data name="DataAccessor.MissingConnections.Message" xml:space="preserve">
 		<value>Missing database connection settings.</value>
 	</data>
-  <data name="DataAccess.MissingSequence.Message" xml:space="preserve">
+  <data name="DataAccessor.MissingSequence.Message" xml:space="preserve">
 		<value>Missing required Sequence service.</value>
 	</data>
   <data name="Authentication.MissingToken.Message" xml:space="preserve">
@@ -882,7 +882,7 @@
   <data name="Criteria.UndefinedCondition.Message" xml:space="preserve">
 		<value>The condition '{0}' is undefined in type '{1}'.</value>
 	</data>
-  <data name="DataAccess.NameMappingRequired.Message" xml:space="preserve">
+  <data name="DataAccessor.NameMappingRequired.Message" xml:space="preserve">
 		<value>No data access name mapping exists for type '{0}'.</value>
 	</data>
   <data name="DataAssociation.InvalidAnchor.Message" xml:space="preserve">

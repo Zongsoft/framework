@@ -98,7 +98,7 @@ partial class DataServiceBase<TModel>
 	#region 保护方法
 	protected virtual ValueTask<bool> OnExistsAsync(ICondition criteria, DataExistsOptions options, CancellationToken cancellation)
 	{
-		return this.DataAccess.ExistsAsync(this.Name, criteria, options, this.OnExistingAsync, this.OnExistedAsync, cancellation);
+		return this.Accessor.ExistsAsync(this.Name, criteria, options, this.OnExistingAsync, this.OnExistedAsync, cancellation);
 	}
 	#endregion
 }

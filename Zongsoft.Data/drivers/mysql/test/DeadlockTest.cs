@@ -26,7 +26,7 @@ public class DeadlockTest
 	public Task CommandErrorsAreObservedBeforeErrorHandlersAsync(int code, bool handled) =>
 		CheckAsync(code, 0, async (settings, cancellation) =>
 		{
-			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
+			await using IDataAccessor accessor = DataAccessorProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			var command = Mapping.Default.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, UPDATE);
 			MySqlException cause = null;
@@ -113,7 +113,7 @@ public class DeadlockTest
 	{
 		var result = await MySqlReplay.RunAsync(code, async (settings, cancellation) =>
 		{
-			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
+			await using IDataAccessor accessor = DataAccessorProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			var write = Mapping.Default.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, UPDATE);
 			var read = Mapping.Default.Commands.Script(MySqlDriver.NAME, "SELECT 1; SELECT test_error()");
@@ -202,7 +202,7 @@ public class DeadlockTest
 	public Task BufferedFirstRowDeadlockInvalidatesTransactionAsync() =>
 		CheckAsync(1213, 0, async (settings, cancellation) =>
 		{
-			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
+			await using IDataAccessor accessor = DataAccessorProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			var command = Mapping.Default.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, "SELECT Balance FROM Accounts FOR UPDATE");
 
@@ -224,7 +224,7 @@ public class DeadlockTest
 	public Task ConversionAndUnreadDeadlockAreBothReportedAsync(bool scalar) =>
 		CheckAsync(1213, 0, async (settings, cancellation) =>
 		{
-			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
+			await using IDataAccessor accessor = DataAccessorProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			var write = Mapping.Default.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, UPDATE);
 			var select = scalar ? "SELECT CAST(REPEAT('9',40) AS DECIMAL(40,0))" : "SELECT 1";
@@ -256,7 +256,7 @@ public class DeadlockTest
 	public Task RejectOverlappingWriteWhileProviderReturnsDeadlockAsync(bool borrow) =>
 		CheckAsync(1213, 0, async (settings, cancellation) =>
 		{
-			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
+			await using IDataAccessor accessor = DataAccessorProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			var command = Mapping.Default.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, UPDATE);
 
@@ -313,7 +313,7 @@ public class DeadlockTest
 
 		await CheckAsync(1213, 0, async (settings, cancellation) =>
 		{
-			await using IDataAccess accessor = DataAccessProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
+			await using IDataAccessor accessor = DataAccessorProvider.Instance.Create(settings.Name, new DataAccessOptions([settings]));
 			await using var root = new Transaction();
 			var command = Mapping.Default.Commands.Script(MySqlDriver.NAME, DataCommandMutability.Update, UPDATE);
 

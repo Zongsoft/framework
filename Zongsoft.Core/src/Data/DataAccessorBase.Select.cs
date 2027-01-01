@@ -22,7 +22,7 @@ using System.Runtime.CompilerServices;
 
 namespace Zongsoft.Data;
 
-partial class DataAccessBase
+partial class DataAccessorBase
 {
 	#region 普通查询
 	public IAsyncEnumerable<T> SelectAsync<T>(CancellationToken cancellation) =>

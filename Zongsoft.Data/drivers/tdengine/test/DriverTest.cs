@@ -121,7 +121,7 @@ public sealed class DriverTest() : Zongsoft.Data.Tests.ExpressionVisitorTestBase
 			var cancellation = TestContext.Current.CancellationToken;
 			var settings = Configuration.TDengineConnectionSettingsDriver.Instance.GetSettings("Probe", "Database=Probe");
 			var mapping = new Mapping();
-			await using var access = new DataAccess(settings.Name, new DataAccessOptions([settings], mapping: mapping));
+			await using var access = new DataAccessor(settings.Name, new DataAccessOptions([settings], mapping: mapping));
 			var prober = Assert.Single(access.Explorer.Probers);
 			var script = "SELECT * FROM meters WHERE a=? AND b=? --?";
 

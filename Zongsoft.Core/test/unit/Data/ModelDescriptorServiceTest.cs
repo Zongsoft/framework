@@ -241,7 +241,7 @@ public class ModelDescriptorServiceTest
 
 	private static IDataService<TModel> CreateService<TModel>(string name, ISchemaParser parser, Mapping mapping = null)
 	{
-		var dataAccess = parser == null && mapping == null ? null : CreateProxy<IDataAccess>(method => method.Name switch
+		var accessor = parser == null && mapping == null ? null : CreateProxy<IDataAccessor>(method => method.Name switch
 		{
 			"get_Schema" => parser,
 			"get_Mapping" => mapping,
@@ -251,7 +251,7 @@ public class ModelDescriptorServiceTest
 		return CreateProxy<IDataService<TModel>>(method => method.Name switch
 		{
 			"get_Name" => name,
-			"get_DataAccess" => dataAccess,
+			"get_Accessor" => accessor,
 			_ => null,
 		});
 	}

@@ -18,7 +18,7 @@ public class ImporterTest(DatabaseFixture database)
 		if(!Global.IsTestingEnabled)
 			return;
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 
 		Assert.NotNull(accessor);
 		Assert.NotNull(_database.Accessor.Mapping.Entities);
@@ -37,7 +37,7 @@ public class ImporterTest(DatabaseFixture database)
 		if(!Global.IsTestingEnabled)
 			return;
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 
 		Assert.NotNull(accessor);
 		Assert.NotNull(_database.Accessor.Mapping.Entities);

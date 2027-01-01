@@ -9,7 +9,7 @@ namespace Zongsoft.Data.Tests;
 
 internal static class ImportFailure
 {
-	public static async Task VerifyAsync(DataAccess accessor, DataType type, bool failRead, bool direct)
+	public static async Task VerifyAsync(DataAccessor accessor, DataType type, bool failRead, bool direct)
 	{
 		var entity = new DataEntity(null, $"Import{Guid.NewGuid():N}") { Alias = "Log" };
 		entity.Properties.Simplex(nameof(Row.UserId), type, false);
@@ -35,7 +35,7 @@ internal static class ImportFailure
 	}
 
 	// 测试数据源在创建连接时抛出 NotSupportedException，借用失败时不得先消费输入。
-	public static async Task VerifyIndependentLeaseAsync(DataAccess accessor, bool direct)
+	public static async Task VerifyIndependentLeaseAsync(DataAccessor accessor, bool direct)
 	{
 		var entity = new DataEntity(null, $"Import{Guid.NewGuid():N}");
 		entity.Properties.Simplex(nameof(Row.UserId), DataType.Int32, false);

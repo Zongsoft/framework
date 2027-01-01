@@ -23,7 +23,7 @@ Declare one parameter per `?` in placeholder order. For a verified read-only que
 
 ## When to Use This Driver
 
-Choose this package when a Zongsoft data model is stored in TDengine. The public application contract remains `IDataAccess`/`IDataService<T>`; this driver accesses TDengine over WebSocket.
+Choose this package when a Zongsoft data model is stored in TDengine. The public application contract remains `IDataAccessor`/`IDataService<T>`; this driver accesses TDengine over WebSocket.
 
 This driver supports WebSocket only, using the taosAdapter port 6041 by default. Explicit Native configuration is rejected. Super tables, tags, timestamp precision, and server compatibility remain part of the data contract.
 
@@ -51,7 +51,7 @@ Deploy `Zongsoft.Data.TDengine.plugin` with the assembly. The manifest registers
 
 The `driver` value is case-insensitive but should use the canonical `TDengine` spelling. The `value` follows the [Core settings contract](../../../Zongsoft.Core/docs/settings.md): it contains explicit driver parameters and extension properties. Use the settings exposed by this driver and ensure its taosAdapter WebSocket endpoint is reachable.
 
-> 💡 Keep entity mappings, criteria, paging, transactions, and `IDataAccess` usage in the shared [Zongsoft.Data guide](../../README.md). Switching drivers should not require application services to depend on provider connection classes.
+> 💡 Keep entity mappings, criteria, paging, transactions, and `IDataAccessor` usage in the shared [Zongsoft.Data guide](../../README.md). Switching drivers should not require application services to depend on provider connection classes.
 
 The connection string uses [this driver's public settings model](src/Configuration/TDengineConnectionSettings.cs), which does not necessarily expose every underlying SDK keyword. Examples target local test environments only. Prepare databases, accounts and permissions, and replace explicitly marked test credentials; this is not a server initialization script.
 
@@ -64,7 +64,7 @@ using Zongsoft.Data;
 using Zongsoft.Services;
 
 var provider = ApplicationContext.Current.Services
-	.ResolveRequired<Zongsoft.Services.IServiceProvider<IDataAccess>>();
+	.ResolveRequired<Zongsoft.Services.IServiceProvider<IDataAccessor>>();
 var data = provider.GetService("Application")
 	?? throw new InvalidOperationException("Data accessor not found.");
 Console.WriteLine(data.Name);
@@ -80,7 +80,7 @@ Timestamps require both a date and a time. Use `DateTime` or `DateTimeOffset` in
 
 Ambient transactions allow queries, existence checks, aggregates and read-only named commands. Writes and ordinary imports throw `NotSupportedException`. Use `TransactionContext.SuppressAsync` for independent writes or set `DataImportOptions.TransactionSuppressed` for an independent import. These writes survive an outer rollback.
 
-Use the asynchronous methods on `IDataAccess` / `IDataService<T>` and consume query results with `await foreach`. Await transaction completion, rollback, and resource disposal. Imports accept in-memory collections and asynchronous sources, and operations propagate cancellation tokens. This driver does not support database transactions; ambient transactions cannot roll back TDengine writes.
+Use the asynchronous methods on `IDataAccessor` / `IDataService<T>` and consume query results with `await foreach`. Await transaction completion, rollback, and resource disposal. Imports accept in-memory collections and asynchronous sources, and operations propagate cancellation tokens. This driver does not support database transactions; ambient transactions cannot roll back TDengine writes.
 
 🚨 Never commit production connection strings. Use deployment-time configuration or a secret provider, grant the database identity only the required permissions, and verify destructive mutations against a disposable database first.
 
@@ -88,7 +88,7 @@ The TDengine 3.4.0 driver (in development) uses `tdengine/tsdb:3.4.4.2` for test
 
 ## Compatibility and Testing
 
-The host must provide `Zongsoft.Core` 8.10.0 or later and load `Zongsoft.Data` 8.5.0 or later.
+The host must provide `Zongsoft.Core` 9.0.0 or later and load `Zongsoft.Data` 9.0.0 or later.
 
 The connector dependency is the community-maintained [TDengine.Connector.Async 3.2.1.8](https://www.nuget.org/packages/TDengine.Connector.Async/3.2.1.8). Deploy the dependency version matching this driver.
 
@@ -109,7 +109,7 @@ Follow the [driver container test instructions](../../README.md#driver-tests) us
 
 Compose this feature through the host; a package reference supplies compile-time APIs, while plugin loading also requires deployed manifests and runtime assets. See [the complete plugin workflow](../../../Zongsoft.Plugins/README.md).
 
-The manifest adds the driver to `/Workbench/Data/Drivers` and the connection-settings registry. Configure the exact driver key shown above, deploy the application's mapping, then obtain IDataAccess from the host. Database creation/migration remains an explicit application operation.
+The manifest adds the driver to `/Workbench/Data/Drivers` and the connection-settings registry. Configure the exact driver key shown above, deploy the application's mapping, then obtain IDataAccessor from the host. Database creation/migration remains an explicit application operation.
 
 | Runtime artifact | Source of truth |
 | --- | --- |

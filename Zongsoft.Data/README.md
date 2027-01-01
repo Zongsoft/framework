@@ -17,18 +17,14 @@ The [Zongsoft.Data](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Dat
 
 Its core idea is simple: describe the data shape and entity relationships declaratively, and let the engine generate the SQL. Most application code can query, write, and navigate data without hand-written SQL or SQL-like strings.
 
-The instance mapping APIs on this page target the development versions of `Zongsoft.Data` 8.5.0 and `Zongsoft.Core` 8.10.0. Use matching assemblies in the host and plugins and rebuild code that accesses mappings directly.
-
-Use `Zongsoft.Core` 8.9.0 or later with `Zongsoft.Data` 8.4.0 and matching database drivers. The host must load a Core assembly that provides `IDataExecuteOptions.Strict` and transaction methods returning `Task`. Rebuild applications and plugins that call `CommitAsync` or `RollbackAsync` against that assembly.
-
-Choose the driver for your database from the versions paired with Data 8.4.0. The host and its plugins must load the same Core and Data assemblies. Mixing older assemblies can cause type loading or missing method errors during a bulk write or commit.
+This page targets the development versions of `Zongsoft.Core` 9.0.0 and `Zongsoft.Data` 9.0.0. Load the same assemblies in the host and its plugins. Choose the matching driver for your database.
 
 | Driver package | Version | Driver package | Version |
 | --- | --- | --- | --- |
-| `Zongsoft.Data.SQLite` | 4.3.0 | `Zongsoft.Data.DuckDB` | 1.3.0 |
-| `Zongsoft.Data.MySql` | 8.3.0 | `Zongsoft.Data.MsSql` | 8.3.0 |
-| `Zongsoft.Data.PostgreSql` | 2.3.0 | `Zongsoft.Data.ClickHouse` | 3.3.0 |
-| `Zongsoft.Data.Influx` | 1.3.0 | `Zongsoft.Data.TDengine` | 3.3.0 |
+| `Zongsoft.Data.SQLite` | 4.4.0 | `Zongsoft.Data.DuckDB` | 1.4.0 |
+| `Zongsoft.Data.MySql` | 8.4.0 | `Zongsoft.Data.MsSql` | 8.4.0 |
+| `Zongsoft.Data.PostgreSql` | 2.4.0 | `Zongsoft.Data.ClickHouse` | 3.4.0 |
+| `Zongsoft.Data.Influx` | 1.4.0 | `Zongsoft.Data.TDengine` | 3.4.0 |
 
 <a name="feature"></a>
 ## Features
@@ -115,7 +111,7 @@ Data-access operations and the public entry points of the default `DataExecutor`
 <a name="plugin-quickstart"></a>
 ## A Real Plugin Workflow: Discussions
 
-[Discussions](../../discussions/README.md) is a forum module using the Data engine. Deploy its package together with the engine and a database driver; application services use the public `IDataAccess` and `IDataService<T>` contracts.
+[Discussions](../../discussions/README.md) is a forum module using the Data engine. Deploy its package together with the engine and a database driver; application services use the public `IDataAccessor` and `IDataService<T>` contracts.
 
 ### 1. Deploy the Module, Engine, and Driver
 
@@ -137,14 +133,14 @@ Follow the [Discussions database documentation](../../discussions/database/Zongs
 
 ### 3. Access Data through Services
 
-Resolve the module services from the configured host and await their data operations. Consume queries with `await foreach`, pass cancellation to the asynchronous methods, and keep the configured site and identity restrictions. An accessor obtained from `IDataAccessProvider.GetAccessor("Discussions")` is owned by its provider; do not dispose it at the end of each request.
+Resolve the module services from the configured host and await their data operations. Consume queries with `await foreach`, pass cancellation to the asynchronous methods, and keep the configured site and identity restrictions. An accessor obtained from `IDataAccessorProvider.GetAccessor("Discussions")` is owned by its provider; do not dispose it at the end of each request.
 
 Initialize the database, site, users, and identity before using the module. Loading mapping files does not create tables. See the [Discussions usage documentation](../../discussions/README.md) for the module configuration.
 
 <a name="schema"></a>
 ## Query conditions
 
-Data 8.5.0 (in development) accepts the `ICondition` returned by binding a [Core condition expression](../Zongsoft.Core/README.md). Examples include `Amount - Refund >= 100M`, `Details EXISTS (Quantity > 0)`, `CAST(Code AS Int32) = 12`, `CAST(#COUNT(Details.*) AS Int32) > 1` and `#SUM(Details.Amount WHERE Canceled = false) >= 100M`. Function and conversion support depends on the driver.
+Data 9.0.0 (in development) accepts the `ICondition` returned by binding a [Core condition expression](../Zongsoft.Core/README.md). Examples include `Amount - Refund >= 100M`, `Details EXISTS (Quantity > 0)`, `CAST(Code AS Int32) = 12`, `CAST(#COUNT(Details.*) AS Int32) > 1` and `#SUM(Details.Amount WHERE Canceled = false) >= 100M`. Function and conversion support depends on the driver.
 
 Queries and updates use `!Enabled` for logical NOT and `~Flags` for bitwise complement. For example, `(~Flags & 7) = 3` matches `Flags = 4`. The matching development drivers are MsSql 8.4.0, ClickHouse 3.4.0, Influx 1.4.0 and TDengine 3.4.0. Influx rejects bitwise complement. TDengine requires server version 3.4.5.0 or later for `~` and `^`. TDengine only supports `NOT` on predicates. Compare a Boolean field directly with `false`.
 
@@ -403,7 +399,7 @@ Strict binding compares names case-insensitively. It rejects unknown or duplicat
 <a name="connection"></a>
 ## Data objects and script probing
 
-Use `IDataAccess.Explorer` to browse the accessor's mapping. Tables and views return a `Tablature`. Named commands and stored procedures return a `Procedure`. Single-object lookups accept qualified names and return `null` for missing objects. Tables and commands may share a name. Anonymous scripts are excluded from named lookups and listings.
+Use `IDataAccessor.Explorer` to browse the accessor's mapping. Tables and views return a `Tablature`. Named commands and stored procedures return a `Procedure`. Single-object lookups accept qualified names and return `null` for missing objects. Tables and commands may share a name. Anonymous scripts are excluded from named lookups and listings.
 
 `GetTablaturesAsync()` and `GetProceduresAsync()` read only the mapping. The command list includes parameter declarations. Call `GetProcedureAsync(name)` after selecting a command to request metadata for its first result set. A table's `Key` references entries in `Fields` in the order supplied by the mapping.
 
@@ -494,13 +490,13 @@ Connection settings follow the [Core settings contract](../Zongsoft.Core/docs/se
 
 Each database connection-settings driver registers its ADO.NET factory under its driver name during initialization. Use `DbProviderFactories.GetFactory(settings.Driver.Name)` to retrieve it. The factory exposes the operations supported by its provider. Reading a configuration table with `DatabaseConfigurationProvider` requires synchronous queries and a command builder that quotes identifiers.
 
-Use `DataAccessProvider.Instance.TryGetAccessor(name, out var accessor)` to require a named source. Matching ignores case and includes members with the `name#` prefix. A missing name returns `false`. Invalid settings raise an exception. `GetAccessor` allows fallback to the default connection. The provider owns shared accessors. Acquire one again after configuration changes. For an independent lifetime, supply a nonempty set of connections and use `await using var accessor = DataAccessProvider.Instance.Create(name, options);`.
+Use `DataAccessorProvider.Instance.TryGetAccessor(name, out var accessor)` to require a named source. Matching ignores case and includes members with the `name#` prefix. A missing name returns `false`. Invalid settings raise an exception. `GetAccessor` allows fallback to the default connection. The provider owns shared accessors. Acquire one again after configuration changes. For an independent lifetime, supply a nonempty set of connections and use `await using var accessor = DataAccessorProvider.Instance.Create(name, options);`.
 
 An ambient transaction pins a writable source on first access. Subsequent requests must be able to reuse that source and driver. Clearing or copying `TransactionContext.Parameters` cannot reset the session or transfer it to another transaction. A separate accessor or an incompatible request throws `DataException` before execution.
 
 An unnamed accessor uses the default connection group name. A requested module name is preserved even when the connection falls back to the default group. A group containing only `Orders#A` and `Orders#B` matches `Orders`. The `Mode` setting controls read and write routing. Use `TryGetAccessor(name, out var accessor, mapping)` to require a matching group with a specific mapping. Shared accessors are distinguished by logical name and mapping instance.
 
-The connection name is resolved by [DataAccessProviderBase](../Zongsoft.Core/src/Data/DataAccessProviderBase.cs). Discussions requests its module name; configure that name explicitly instead of accidentally falling back to another module's default connection.
+The connection name is resolved by [DataAccessorProviderBase](../Zongsoft.Core/src/Data/DataAccessorProviderBase.cs). Discussions requests its module name; configure that name explicitly instead of accidentally falling back to another module's default connection.
 
 Use the following configuration shape with deployment-supplied values. `REPLACE_WITH_*` marks required environment values, not a shipped account or database.
 ```xml
@@ -519,7 +515,7 @@ For read/write separation, use `accessor#source`. `DataAccessMode` describes rou
 <a name="usage"></a>
 ## Usages
 
-All data operations go through the [`Zongsoft.Data.IDataAccess`](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/IDataAccess.cs) interface in [Zongsoft.Core](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Core). It supports these operations:
+All data operations go through the [`Zongsoft.Data.IDataAccessor`](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/IDataAccessor.cs) interface in [Zongsoft.Core](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Core). It supports these operations:
 
 - `ValueTask<int> CountAsync(...)`
 - `ValueTask<TValue?> AggregateAsync(...)`
@@ -560,7 +556,7 @@ Operands can be used in conditions (`Condition`) and in values written to fields
 
 [ThreadService.OnGet](../../discussions/src/Services/ThreadService.cs) increments the persisted view count after its access checks. The following example expresses that operation with the asynchronous API:
 ```csharp
-await this.DataAccess.UpdateAsync<Thread>(new
+await this.Accessor.UpdateAsync<Thread>(new
 {
 	TotalViews = Operand.Field(nameof(Thread.TotalViews)) + 1,
 	ViewedTime = DateTime.Now,
@@ -611,12 +607,12 @@ Search DTOs are also real models: [ThreadCriteria in Thread.cs](../../discussion
 
 ```csharp
 // Query all scalar fields that match the condition(lazy loading).
-var threads = this.DataAccess.SelectAsync<Thread>(
+var threads = this.Accessor.SelectAsync<Thread>(
 	Condition.Equal("SiteId", siteId) &
 	Condition.Equal("Visible", true));
 
 // Query one entity and load only selected fields.
-var forum = await this.DataAccess.SelectAsync<Forum>(
+var forum = await this.Accessor.SelectAsync<Forum>(
 	Condition.Equal("SiteId", siteId) &
 	Condition.Equal("ForumId", 100),
 	"SiteId,ForumId,Name,Description,CoverPicturePath").FirstOrDefault();
@@ -628,14 +624,14 @@ var forum = await this.DataAccess.SelectAsync<Forum>(
 Use `ExistsAsync` when you only need to know whether a row exists. Use `CountAsync`, `SumAsync`, `AverageAsync`, `MaximumAsync`, `MinimumAsync`, `MedianAsync`, `DeviationAsync`, or `VarianceAsync` extension methods when you only need aggregate values.
 
 ```csharp
-var exists = await this.DataAccess.ExistsAsync<Thread>(
+var exists = await this.Accessor.ExistsAsync<Thread>(
 	Condition.Equal(nameof(Thread.ThreadId), threadId) &
 	Condition.Equal(nameof(Thread.Visible), true));
 
-var totalThreads = await this.DataAccess.CountAsync<Thread>(
+var totalThreads = await this.Accessor.CountAsync<Thread>(
 	Condition.Equal(nameof(Thread.ForumId), forumId));
 
-var totalViews = await this.DataAccess.SumAsync<Thread, long>(
+var totalViews = await this.Accessor.SumAsync<Thread, long>(
 	nameof(Thread.TotalViews),
 	Condition.Equal(nameof(Thread.ForumId), forumId));
 ```
@@ -652,13 +648,13 @@ Scalar queries return a single field value. They avoid loading unused fields and
 3. Specify exactly one property name with the method's `schema` argument.
 
 ```csharp
-var email = await this.DataAccess.SelectAsync<string>("Discussions.UserProfile",
+var email = await this.Accessor.SelectAsync<string>("Discussions.UserProfile",
 	Condition.Equal("UserId", userId),
 	"Email" // Load only the Email field, which is a string.
 ).FirstOrDefault();
 
 /* Return a scalar value set(IAsyncEnumerable<uint>) */
-var counts = this.DataAccess.SelectAsync<uint>("Discussions.History",
+var counts = this.Accessor.SelectAsync<uint>("Discussions.History",
 	Condition.Equal("UserId", userId),
 	"ViewedCount" // Load only the ViewedCount field.
 );
@@ -670,7 +666,7 @@ var counts = this.DataAccess.SelectAsync<uint>("Discussions.History",
 [ThreadService.SetMostRecentThreadAsync](../../discussions/src/Services/ThreadService.cs) loads only the author fields needed to update the forum's latest-thread summary. This asynchronous example uses the `UserProfile` model:
 ```csharp
 var userId = data.GetValue(p => p.CreatorId, this.Principal.Identity.GetIdentifier<uint>());
-var user = await this.DataAccess.SelectAsync<UserProfile>(
+var user = await this.Accessor.SelectAsync<UserProfile>(
 	Condition.Equal(nameof(UserProfile.UserId), userId),
 	$"{nameof(UserProfile.UserId)}," +
 	$"{nameof(UserProfile.Name)}," +
@@ -683,13 +679,13 @@ var user = await this.DataAccess.SelectAsync<UserProfile>(
 <a name="usage-query-4"></a>
 #### Paging query
 
-Pass a `paging` argument to [`SelectAsync`](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/IDataAccess.cs) to run a paged query. See [`Paging`](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/Paging.cs) for the available options.
+Pass a `paging` argument to [`SelectAsync`](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/IDataAccessor.cs) to run a paged query. See [`Paging`](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/Paging.cs) for the available options.
 
 ```csharp
 // Page 2, 25 rows per page.
 var paging = Paging.Page(2, 25);
 
-var threads = this.DataAccess.SelectAsync<Thread>(
+var threads = this.Accessor.SelectAsync<Thread>(
 	Condition.Equal(nameof(Thread.SiteId), siteId) &
 	Condition.Equal(nameof(Thread.ForumId), 100),
 	paging
@@ -705,10 +701,10 @@ var threads = this.DataAccess.SelectAsync<Thread>(
 <a name="usage-query-5"></a>
 #### Sorting query
 
-Pass `Sorting` values to [`SelectAsync`](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/IDataAccess.cs) to order the result. See [Sorting](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/Sorting.cs) for details.
+Pass `Sorting` values to [`SelectAsync`](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/IDataAccessor.cs) to order the result. See [Sorting](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/Sorting.cs) for details.
 
 ```csharp
-var threads = this.DataAccess.SelectAsync<Thread>(
+var threads = this.Accessor.SelectAsync<Thread>(
 	Condition.Equal(nameof(Thread.SiteId), siteId) &
 	Condition.Equal(nameof(Thread.ForumId), 100),
 	Paging.Disabled, /* Disable paging for this query. You can pass a Paging object instead. */
@@ -734,7 +730,7 @@ Navigation(complex) properties are included through the `schema` argument. They 
  * 2) Thread.MostRecentPost is a zero-or-one navigation property associated with Post.
  *    In the mapping file this is multiplicity="?", so the generated SQL uses LEFT JOIN.
  */
-var thread = await this.DataAccess.SelectAsync<Thread>(
+var thread = await this.Accessor.SelectAsync<Thread>(
 	Condition.Equal("ThreadId", 100001),
 	"*,Post{*},MostRecentPost{*}"
 ).FirstOrDefault();
@@ -752,7 +748,7 @@ var thread = await this.DataAccess.SelectAsync<Thread>(
  *
  * Note: * means all scalar properties only. Navigation properties must be named explicitly.
  */
-var groups = this.DataAccess.SelectAsync<ForumGroup>(
+var groups = this.Accessor.SelectAsync<ForumGroup>(
 	Condition.Equal("SiteId", siteId),
 	"*,Forums{*, Moderators{*}, MostRecentThread{*, Creator{*}}}"
 );
@@ -853,7 +849,7 @@ public abstract class Forum
 ```
 
 ```csharp
-var forum = await this.DataAccess.SelectAsync<Forum>(
+var forum = await this.Accessor.SelectAsync<Forum>(
 	Condition.Equal("SiteId", siteId) &
 	Condition.Equal("ForumId", 100),
 	"*, Users{*, User{Name,Email,Avatar}}, Moderators{Name,Email,Avatar}"
@@ -885,7 +881,7 @@ foreach(var member in forum.Users)
 
 Discussions defines per-forum counters on [Forum](../../discussions/src/Models/Forum.cs), but it does not define a `ForumStatistic` projection or a grouped statistics service. Its real workflow updates those counters in [ThreadService.SetMostRecentThreadAsync](../../discussions/src/Services/ThreadService.cs) and [PostService](../../discussions/src/Services/PostService.cs). Read that workflow before adding a separate aggregate query: stored counters and on-demand aggregates have different cost and consistency characteristics.
 
-For grouping support itself, follow the `IDataAccess.SelectAsync` overloads accepting `Grouping` in [the public contract](../Zongsoft.Core/src/Data/IDataAccess.cs), and the selected [database driver](#driver). Choose fields from the actual mapping and a result shape matching the keys/aliases; there is no preinstalled forum statistics command to call.
+For grouping support itself, follow the `IDataAccessor.SelectAsync` overloads accepting `Grouping` in [the public contract](../Zongsoft.Core/src/Data/IDataAccessor.cs), and the selected [database driver](#driver). Choose fields from the actual mapping and a result shape matching the keys/aliases; there is no preinstalled forum statistics command to call.
 
 <a name="usage-query-12"></a>
 ### Navigation condition
@@ -897,7 +893,7 @@ Navigation conditions filter by fields on associated entities.
  * Query history records whose related thread is valued,
  * and whose first or most recent view time is within the last 30 days.
  */
-var histories = this.DataAccess.SelectAsync<History>(
+var histories = this.Accessor.SelectAsync<History>(
 	Condition.Equal("Thread.IsValued", true) & /* Navigation condition */
 	(
 		Condition.Between("FirstViewedTime", DateTime.Today.AddDays(-30), DateTime.Now) |
@@ -906,7 +902,7 @@ var histories = this.DataAccess.SelectAsync<History>(
 );
 
 /* Same query, using Range.Timing to build the time range. */
-var histories = this.DataAccess.SelectAsync<History>(
+var histories = this.Accessor.SelectAsync<History>(
 	Condition.Equal("Thread.IsValued", true) & /* Navigation condition */
 	(
 		Condition.Between("FirstViewedTime", Range.Timing.Last(30, 'D')) |
@@ -969,7 +965,7 @@ Discussions currently uses entity operations rather than mapped forum-statistics
 This fragment uses the real [Post model](../../discussions/src/Models/Post.cs), with caller-supplied `postId` and an authorized `userId`; it is not an excerpt of the Discussions deletion service. Use that service in application code so its authorization and attachment-cleanup workflow remain active.
 
 ```csharp
-await this.DataAccess.DeleteAsync<Post>(
+await this.Accessor.DeleteAsync<Post>(
 	Condition.Equal("Visible", false) &
 	Condition.Equal("CreatorId", userId) &
 	Condition.Equal("PostId", postId)
@@ -983,7 +979,7 @@ await this.DataAccess.DeleteAsync<Post>(
 Cascade deletion can delete child records associated through zero-or-one, one-to-one, or one-to-many navigation properties.
 
 ```csharp
-await this.DataAccess.DeleteAsync<Post>(
+await this.Accessor.DeleteAsync<Post>(
 	Condition.Equal("PostId", 100023),
 	"Votes"
 );
@@ -1015,7 +1011,7 @@ Reference checks use the current delete's writable data source; both sides must 
 ### Insert operation
 
 ```csharp
-await this.DataAccess.InsertAsync("Discussions.Forum", new {
+await this.Accessor.InsertAsync("Discussions.Forum", new {
 	SiteId = siteId,
 	GroupId = 100,
 	Name = forumName
@@ -1033,7 +1029,7 @@ await this.DataAccess.InsertAsync("Discussions.Forum", new {
 - `SuppressValidator()` disables validators registered for this insert operation.
 
 ```csharp
-var count = await this.DataAccess.InsertAsync<Forum.ForumUser>(
+var count = await this.Accessor.InsertAsync<Forum.ForumUser>(
 	new {
 		SiteId = siteId,
 		ForumId = 100,
@@ -1051,7 +1047,7 @@ var options = DataInsertOptions
 	.Sequence(DataSequenceBehavior.Never)
 	.IgnoreConstraint();
 
-await this.DataAccess.InsertAsync<Forum>(new {
+await this.Accessor.InsertAsync<Forum>(new {
 	SiteId = siteId,
 	ForumId = 100,
 	GroupId = 10,
@@ -1078,7 +1074,7 @@ forum.Users = new Forum.ForumUser[]
 	new Forum.ForumUser { UserId = 102, Permission = Permission.Write }
 };
 
-await this.DataAccess.InsertAsync(forum, "*, Users{*}");
+await this.Accessor.InsertAsync(forum, "*, Users{*}");
 ```
 
 
@@ -1096,7 +1092,7 @@ var users = new []
 	new { SiteId = siteId, ForumId = 100, UserId = 101, Permission = Permission.Write },
 };
 
-var count = await this.DataAccess.ImportAsync(
+var count = await this.Accessor.ImportAsync(
 	"Discussions.ForumUser",
 	users,
 	"SiteId,ForumId,UserId,Permission".Split(','));
@@ -1108,7 +1104,7 @@ Use `DataImportOptions.IgnoreConstraint()` when duplicated rows should be skippe
 var options = DataImportOptions
 	.IgnoreConstraint();
 
-var count = await this.DataAccess.ImportAsync(
+var count = await this.Accessor.ImportAsync(
 	"Discussions.ForumUser",
 	users,
 	"SiteId,ForumId,UserId,Permission".Split(','),
@@ -1126,7 +1122,7 @@ user.Name = name;
 user.Nickname = nickname;
 user.Gender = Gender.Male;
 
-await this.DataAccess.UpdateAsync(user);
+await this.Accessor.UpdateAsync(user);
 ```
 
 
@@ -1136,7 +1132,7 @@ await this.DataAccess.UpdateAsync(user);
 The value to write can be an anonymous object, dynamic object _(`ExpandoObject`)_, or dictionary _(`IDictionary`, `IDictionary<string, object>`)_.
 
 ```csharp
-await this.DataAccess.UpdateAsync<UserProfile>(
+await this.Accessor.UpdateAsync<UserProfile>(
 	new {
 		Name=name,
 		Nickname=nickname,
@@ -1156,7 +1152,7 @@ Use `schema` to choose the fields to update, or to exclude fields.
  * Only Name and Gender are updated.
  * Other fields are ignored even if their values changed.
  */
-await this.DataAccess.UpdateAsync<UserProfile>(
+await this.Accessor.UpdateAsync<UserProfile>(
 	user,
 	"Name, Gender"
 );
@@ -1165,7 +1161,7 @@ await this.DataAccess.UpdateAsync<UserProfile>(
  * * allows all fields, but CreatorId and CreatedTime are excluded.
  * Even if user contains values for these two properties, no SET clauses are generated for them.
  */
-await this.DataAccess.UpdateAsync<UserProfile>(
+await this.Accessor.UpdateAsync<UserProfile>(
 	user,
 	"*, !CreatorId, !CreatedTime"
 );
@@ -1182,7 +1178,7 @@ public async ValueTask<bool> ApproveAsync(ulong threadId, CancellationToken canc
 	               Condition.Equal(nameof(Thread.Approved), false) &
 	               GetIsModeratorCriteria();
 
-	return await this.DataAccess.UpdateAsync<Thread>(new
+	return await this.Accessor.UpdateAsync<Thread>(new
 	{
 		Approved = true,
 		ApprovedTime = DateTime.Now,
@@ -1202,7 +1198,7 @@ public async ValueTask<bool> ApproveAsync(ulong threadId, CancellationToken canc
 Upsert inserts a row when its key does not exist and updates it when it does. Browsing history can use the user/thread composite key, record `LastViewedTime`, and increment `ViewedCount`.
 
 
-For the upsert contract and driver restrictions, see [IDataAccess](../Zongsoft.Core/src/Data/IDataAccess.cs), [DataUpsertOptions](../Zongsoft.Core/src/Data/DataUpsertOptions.cs) and the selected driver's README. Key matching, sequence generation, defaults on insertion and updates to existing rows must be considered separately.
+For the upsert contract and driver restrictions, see [IDataAccessor](../Zongsoft.Core/src/Data/IDataAccessor.cs), [DataUpsertOptions](../Zongsoft.Core/src/Data/DataUpsertOptions.cs) and the selected driver's README. Key matching, sequence generation, defaults on insertion and updates to existing rows must be considered separately.
 
 <a name="usage-returning"></a>
 ### Returning values
@@ -1216,7 +1212,7 @@ SQL Server and PostgreSQL 18 or later support both older and newer update values
 ```csharp
 var options = DataUpdateOptions.Return(ReturningKind.Newer, nameof(Thread.TotalViews));
 
-await this.DataAccess.UpdateAsync<Thread>(
+await this.Accessor.UpdateAsync<Thread>(
 	new {
 		TotalViews = Operand.Field(nameof(Thread.TotalViews)) + 1,
 	},
@@ -1233,7 +1229,7 @@ if(options.Returning.Rows.Count > 0 &&
 For simple counters, the `IncreaseAsync` and `DecreaseAsync` helpers wrap this pattern:
 
 ```csharp
-var totalViews = await this.DataAccess.IncreaseAsync<Thread>(
+var totalViews = await this.Accessor.IncreaseAsync<Thread>(
 	nameof(Thread.TotalViews),
 	Condition.Equal(nameof(Thread.ThreadId), threadId));
 ```
@@ -1243,7 +1239,7 @@ The following adaptation uses the real PostAttachment model to inspect returned 
 ```csharp
 var options = DataDeleteOptions.Return(nameof(PostAttachment.AttachmentId));
 
-await this.DataAccess.DeleteAsync<PostAttachment>(
+await this.Accessor.DeleteAsync<PostAttachment>(
 	Condition.Equal(nameof(PostAttachment.PostId), postId),
 	options);
 
@@ -1303,7 +1299,7 @@ Write option members:
 
 A real operation parameter is `"Thread"`, read by [PostService.OnInsert](../../discussions/src/Services/PostService.cs). The service accepts either a `Thread` model or `IDataDictionary<Thread>`, resolves `ForumService` through its service provider, then decides whether the new post is approved. Read the complete method for null handling and file-content storage. These options are operation context, not SQL parameters; there is no built-in `SkipSynchronization` or `SkipAudit` switch.
 
-Before/after callbacks, IDataAccess events and filters are awaitable. Event handlers accept (sender, args, cancellation), return ValueTask, and complete in subscription order. Use asynchronous enumeration and Pageable.FilterAsync/MapAsync for result processing while retaining pagination. IEnumerable navigation members contain loaded records; consume IAsyncEnumerable navigation members asynchronously.
+Before/after callbacks, IDataAccessor events and filters are awaitable. Event handlers accept (sender, args, cancellation), return ValueTask, and complete in subscription order. Use asynchronous enumeration and Pageable.FilterAsync/MapAsync for result processing while retaining pagination. IEnumerable navigation members contain loaded records; consume IAsyncEnumerable navigation members asynchronously.
 
 `InsertManyAsync` and `UpsertManyAsync` accept in-memory collections and `IAsyncEnumerable<T>`. Each input is enumerated once in batches of up to 256 records, with smaller command batches when required by driver parameter limits. Ordinary relational inserts use multiple `VALUES` rows; constraint suppression and upserts use the database dialect. The result accumulates affected rows, including cascading writes. All batches share the operation's session. When transactions are supported and enabled, completion commits all batches, while failure or cancellation rolls back earlier batches.
 
@@ -1316,7 +1312,7 @@ await accessor.InsertManyAsync("OrderLines", lines, cancellation);
 await transaction.CommitAsync(cancellation);
 ```
 
-`accessor` is an IDataAccess instance; the caller supplies the order and lines. Disposal rolls back an uncommitted transaction. Transactions do not roll back external file or object-storage writes. Keep authorization and validators enabled in normal application calls.
+`accessor` is an IDataAccessor instance; the caller supplies the order and lines. Disposal rolls back an uncommitted transaction. Transactions do not roll back external file or object-storage writes. Keep authorization and validators enabled in normal application calls.
 
 Finish reading and release shared leases before awaiting commit or rollback. Manage the transaction with `await using` and explicitly await `CommitAsync()` or `RollbackAsync()`. Cancellation cannot revoke an accepted commit. Disposal rolls back an undecided transaction. Implicit rollback failures are logged without masking the business exception. Request rollback explicitly when confirmation is required.
 

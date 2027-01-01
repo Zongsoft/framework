@@ -189,8 +189,8 @@
   <data name="Sequence.MissingReferences.Message" xml:space="preserve">
     <value>Missing required references data for the &apos;{0}&apos; sequence.</value>
   </data>
-  <data name="DataAccess.MissingSequencer.Message" xml:space="preserve">
-    <value>Missing required sequencer of the &apos;{0}&apos; DataAccess.</value>
+  <data name="DataAccessor.MissingSequencer.Message" xml:space="preserve">
+    <value>Missing required sequencer of the &apos;{0}&apos; DataAccessor.</value>
   </data>
   <data name="UpdateStatement.MissingTables.Message" xml:space="preserve">
     <value>Missing required tables in the update statement.</value>
@@ -435,7 +435,7 @@
   <data name="Operand.TypeUnsupported.Message" xml:space="preserve">
     <value>Unsupported {0} operand type.</value>
   </data>
-  <data name="DataAccess.OperationUnsupported.Message" xml:space="preserve">
+  <data name="DataAccessor.OperationUnsupported.Message" xml:space="preserve">
     <value>Unsupported data access &apos;{0}&apos; operation.</value>
   </data>
   <data name="DataProvider.ExecutionFailed.Message" xml:space="preserve">

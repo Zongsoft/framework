@@ -22,14 +22,14 @@ using System.Collections.Generic;
 
 namespace Zongsoft.Data;
 
-partial class DataAccessBase
+partial class DataAccessorBase
 {
 	#region 公共方法
 	public ValueTask<int> ImportAsync<T>(IEnumerable<T> data, IEnumerable<string> members, CancellationToken cancellation) => this.ImportAsync<T>(data, members, default(DataImportOptions), cancellation);
 	public ValueTask<int> ImportAsync<T>(IEnumerable<T> data, IEnumerable<string> members, DataImportOptions options = null, CancellationToken cancellation = default) =>
 		data == null ? ValueTask.FromResult(0) : this.ImportAsync(this.GetName<T>(), data, members, options, cancellation);
 
-	ValueTask<int> IDataAccess.ImportAsync(string name, IEnumerable data, IEnumerable<string> members, DataImportOptions options, CancellationToken cancellation) =>
+	ValueTask<int> IDataAccessor.ImportAsync(string name, IEnumerable data, IEnumerable<string> members, DataImportOptions options, CancellationToken cancellation) =>
 		data == null ? ValueTask.FromResult(0) : this.ImportAsync(name, data, members, options, null, null, cancellation);
 
 	public ValueTask<int> ImportAsync(string name, IEnumerable data, IEnumerable<string> members, DataImportOptions options, CancellationToken cancellation) => this.ImportAsync(name, data, members, options, null, null, cancellation);

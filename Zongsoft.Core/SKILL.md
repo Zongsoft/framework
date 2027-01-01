@@ -37,13 +37,13 @@ description: 设计、修改、审查或测试 Zongsoft.Core 的公共契约与�
 - 日志异步入口由调用方等待并观察失败。`Logging` 立即调用日志器，将每个 `ValueTask` 恰好一次转换为 `Task`，返回的异步结果涵盖全部已发起操作；单个日志器同步抛错不跳过其余日志器，取消标记原样传递。同步 `Log` 与 `Flush` 通过 `Common.Asynchronous.FireAndForget` 观察返回任务，不阻塞等待，不向调用方传播日志器失败。`Logging` 不缓存日志、不维护在途任务集合、批次或错误状态；缓存、完成保证和故障报告由具体日志器负责。`FlushAsync` 只转发刷新，不作为此前同步调用或未等待异步调用的完成屏障。上下文在自有模块和初始化器清理后刷新日志，宿主容器随后释放共享日志器；有完成要求的清理日志必须使用并等待异步入口。
 - `HardwareProfile.LoadAsync/GetCurrentAsync` 与 `IHardwareCollector.CollectAsync` 构成硬件采集入口；外部进程输出应异步读取并等待退出。
 - `IFile` 和 `ISequence` 同时提供同步与异步契约；是否支持同步远程调用由适配器明确声明。Core 不为异步适配器提供阻塞包装。
-- `IDataAccess`、`IDataService` 的数据库操作与结果枚举由数据引擎负责。事务终结只使用可等待入口，调用方必须保持完成顺序，不能以弃置任务隐藏同步边界，也不能将边界扩散到通用事件、文件或消息接口。
+- `IDataAccessor`、`IDataService` 的数据库操作与结果枚举由数据引擎负责。事务终结只使用可等待入口，调用方必须保持完成顺序，不能以弃置任务隐藏同步边界，也不能将边界扩散到通用事件、文件或消息接口。
 
 ## 数据访问与服务
 
 [Mapping](src/Data/Mapping.cs) 的加载器集合固定来源并按引用去重。首次查找共用一次完整装配，全部映射校验成功后才能读取。实体和命令在所属集合成功登记时绑定，撤销登记不解除归属。属性登记允许合并未绑定定义，禁止跨映射转移。`Mapping.Validate` 和 `DataAssociationLink.GetAnchors` 共用 [`DataEntityPropertyUtility.GetTarget`](src/Data/Metadata/DataEntityPropertyUtility.cs) 检查跳跃关联及循环引用。关联约束按 `Actor` 在主实体或直接外部实体上校验单值属性。访问器只在构造前按显式实例、逻辑同名、所属集合默认映射的顺序选择。按名查找本身不回退。缓存键包含逻辑名称和映射引用，连接设置、模块服务与过滤器单独核对。类型描述按类型缓存，服务描述和默认排序随服务名与访问器失效。
 
-IDataAccess、IDataService 的数据库操作使用异步入口；查询返回 IAsyncEnumerable<T>，通过 await foreach 或可等待的集合扩展读取。CT 位于最后，纯内存条件、模式和键转换保持同步。IDataAccess 由所有者等待 DisposeAsync；服务容器提供的共享访问器由容器释放。
+IDataAccessor、IDataService 的数据库操作使用异步入口；查询返回 IAsyncEnumerable<T>，通过 await foreach 或可等待的集合扩展读取。CT 位于最后，纯内存条件、模式和键转换保持同步。IDataAccessor 由所有者等待 DisposeAsync；服务容器提供的共享访问器由容器释放。
 
 条件查找统一使用 ConditionExtension 的匹配遍历，ConditionCollection 的 Contains/Find/FindAll/Match/Matches 转发到此入口。每层只返回本子树的匹配数量，数量上限按剩余额度传给子树，首项匹配须停止整个遍历。深度只在 AND/OR 组合切换时递增。匹配使用 FieldOperand.Name，与单个 Condition 一致，不限制操作符。需要确定等值时使用 ConditionExtension.TryGetValue；它复用深度为 1 的公共遍历并排除 OR 根，只接受 AND 链的等值常量，解包 ConstantOperand，拒绝区间、集合（字符串和 byte[] 除外）、条件及表达式。重复值按 Object.Equals 检查冲突，不推断数据库转换；泛型重载只在取得确定常量后转换，null 仅适用于引用或可空类型。DataServiceBase 的公开及受保护 UpdateAsync 统一调用此入口，不在服务层另写条件遍历；DeleteAsync 保留完整筛选条件。条件查找、条件改写和父记录条件投影继续使用 Find/Matches，不替换为单值提取。
 
@@ -55,7 +55,7 @@ SelectAsync 在调用时启动一次准备，枚举时等待同一准备结果�
 
 DataAggregateContextBase.GetValue<T> 对 BigInteger、Int128 和 UInt128 聚合值按目标数值类型检查溢出，避免先收窄到 Int64。
 
-DataAccessBase 在同一个异步作用域中执行命令的前置委托、事件、过滤器、提供程序与后置处理。ExecuteAsync<T> 首次推进时等待整个操作阶段结束并释放上下文，再在枚举方环境中打开和读取结果。前置委托写入的 AsyncLocal 可传到后置处理，不能泄漏到延迟结果的首行。Select 的准备阶段由 PrepareSelectAsync 单独承载。进入提供程序前短路或抛错时，ReleaseAsync 通过 GetFeature<IAsyncDisposable>() 等待操作级清理，不得借此处置共享服务。前置处理和清理均失败时按此顺序聚合。
+DataAccessorBase 在同一个异步作用域中执行命令的前置委托、事件、过滤器、提供程序与后置处理。ExecuteAsync<T> 首次推进时等待整个操作阶段结束并释放上下文，再在枚举方环境中打开和读取结果。前置委托写入的 AsyncLocal 可传到后置处理，不能泄漏到延迟结果的首行。Select 的准备阶段由 PrepareSelectAsync 单独承载。进入提供程序前短路或抛错时，ReleaseAsync 通过 GetFeature<IAsyncDisposable>() 等待操作级清理，不得借此处置共享服务。前置处理和清理均失败时按此顺序聚合。
 
 ExecuteAsync<T> 按调用方的取消令牌推进结果枚举器。前置回调短路或后置回调替换的结果也由此处释放。MoveNextAsync 或 Current 失败后仍等待 DisposeAsync，两个不同的故障按读取、释放顺序聚合，保留原始异常层级。
 
@@ -79,7 +79,7 @@ DataDictionary.GetDictionariesAsync<T> 转换内存集合，GetDictionariesAsync
 
 ## 命令拦截契约
 
-`IDataAccess.Interceptors` 是实例级登记入口。维护 `IDataInterceptor`、`DataInterceptionContext`、`DataInterceptionStatistics`、`DataInterceptionDuration` 与 `DataInterceptorCollection` 时保持 Core 独立于数据引擎。集合按引用去重，写入时替换快照。重复登记同一实例返回 `false`。移除和清空只取消登记，不释放实例。上下文的 `Context` 标识数据访问操作，`Parameters` 延迟创建，仅属于一次命令执行。全局挂载、时序和异步收尾见[数据引擎技能](../Zongsoft.Data/SKILL.md#命令拦截)。
+`IDataAccessor.Interceptors` 是实例级登记入口。维护 `IDataInterceptor`、`DataInterceptionContext`、`DataInterceptionStatistics`、`DataInterceptionDuration` 与 `DataInterceptorCollection` 时保持 Core 独立于数据引擎。集合按引用去重，写入时替换快照。重复登记同一实例返回 `false`。移除和清空只取消登记，不释放实例。上下文的 `Context` 标识数据访问操作，`Parameters` 延迟创建，仅属于一次命令执行。全局挂载、时序和异步收尾见[数据引擎技能](../Zongsoft.Data/SKILL.md#命令拦截)。
 
 ## 数据对象描述
 
@@ -107,9 +107,9 @@ ModelValidatorContext 保存声明模型类型、原始 IDataDictionary、可选
 
 DataServiceValidatorBase 同时实现 IDataServiceValidator 和 IModelValidator，默认组合 ModelValidator.Default，受保护构造函数可接收替代模型验证器。公开服务验证入口非虚，派生类通过 OnValidateAsync 重载修整条件或准备字段；准备完成后创建带当前 DataService 的上下文，并从 ModelDescriptor.Properties 按已解析 Schema 填充 Members；新增和增改包括缺失成员，更新再检查 IDataDictionary.Contains，然后执行模型验证，将失败转换为 DataArgumentException。独立 TryValidate/TryValidateAsync 只委托模型验证，不执行服务准备。IModelValidator 的 TryValidateAsync(context, cancellation) 默认实现与基类同名便捷重载均转发到结果集合为 null 的长重载，保留取消令牌；长重载的 results 参数必填。IModelValidator 返回假时，非空错误集合至少追加一个 ValidationResult。自行同时实现两个接口的验证器也必须遵守写入准备后执行模型验证的约定；不按方法实现推断行为。业务异常与取消直接传播，准备完成后再次检查取消。
 
-服务验证只处理 IDataService 写入入口的模型数据，不解析或求值 Operand，不推断 IDataValidator、序列、IDataValueBinder 或数据库默认值的输出，不从映射元数据合成验证注解。自定义写入由业务代码保证有效性，直接 IDataAccess 调用不经过服务验证器。ImportAsync 不经过该服务验证入口，访问层 ValidatorSuppressed 不控制服务验证。
+服务验证只处理 IDataService 写入入口的模型数据，不解析或求值 Operand，不推断 IDataValidator、序列、IDataValueBinder 或数据库默认值的输出，不从映射元数据合成验证注解。自定义写入由业务代码保证有效性，直接 IDataAccessor 调用不经过服务验证器。ImportAsync 不经过该服务验证入口，访问层 ValidatorSuppressed 不控制服务验证。
 
-IDataMutateContextBase.Returning 是四种写入上下文各自拥有的混合种类请求与结果，初始列和行均为空。扩展在执行前追加必需列，完成后只读本次结果；不能借用或改写 Options.Returning、Parameters。DataServiceBase 的导入数据入口通过 IDataAccess 的前后回调调用已有服务过滤器；前置短路跳过执行及后置过滤器，后置故障向调用者传播。
+IDataMutateContextBase.Returning 是四种写入上下文各自拥有的混合种类请求与结果，初始列和行均为空。扩展在执行前追加必需列，完成后只读本次结果；不能借用或改写 Options.Returning、Parameters。DataServiceBase 的导入数据入口通过 IDataAccessor 的前后回调调用已有服务过滤器；前置短路跳过执行及后置过滤器，后置故障向调用者传播。
 
 Returning 的 ColumnCollection 使用列数组，构造时复制输入数组，增删列时替换数组。TryGetValue 按不区分大小写的名称与 ReturningKind 查找并返回实际存储的列；省略种类或传入 null 时使用集合固定种类，无固定种类则使用 Older。名称为空、种类与集合不符或列不存在时返回 false，输出默认值；Contains(name, kind) 复用此查找入口。Row 保存采集时的列数组、默认 ReturningKind 和值数组，通过名称与 ReturningKind 查找值。RowCollection 根据列数组身份及读取器字段名缓存列序号，优先匹配别名，再回退到名称；缺失列与数据库空值分别保存。
 

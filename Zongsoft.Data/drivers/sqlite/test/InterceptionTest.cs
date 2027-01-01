@@ -27,7 +27,7 @@ public class InterceptionTest
 		{
 			var settings = Configuration.SQLiteConnectionSettingsDriver.Instance.GetSettings("Observe", "DataSource=:memory:");
 			var mapping = new Mapping();
-			await using var access = new DataAccess("Observe", new DataAccessOptions([settings], mapping: mapping));
+			await using var access = new DataAccessor("Observe", new DataAccessOptions([settings], mapping: mapping));
 			access.Interceptors.Add(new Rewrite());
 			var script = empty ? "SELECT @id AS StoreId WHERE 0" : "SELECT @id AS StoreId";
 			var command = mapping.Commands.Add("Sales.Daily").Script(SQLiteDriver.NAME, script, new DataCommandParameter("id", DataType.Int32));
@@ -76,7 +76,7 @@ public class InterceptionTest
 			mapping.Commands.Add("Daily", write ? DataCommandMutability.Insert : DataCommandMutability.None).Script(SQLiteDriver.NAME,
 				write ? "INSERT INTO Sales VALUES(3,NULL),(4,NULL) RETURNING Id, Note; SELECT 5" : "SELECT Id, Note FROM Sales");
 
-			await using var access = new DataAccess("Observe", new DataAccessOptions([settings], mapping: mapping));
+			await using var access = new DataAccessor("Observe", new DataAccessOptions([settings], mapping: mapping));
 			await using var transaction = new Transaction();
 			await access.ExecuteAsync("Setup", cancellation);
 			var observer = new NestedObserver(before);
@@ -121,7 +121,7 @@ public class InterceptionTest
 			mapping.Commands.Add("Daily", DataCommandMutability.None).Script(SQLiteDriver.NAME,
 				"SELECT *, 42 AS X, NULL AS Y FROM Sales" + (empty ? " WHERE FALSE" : string.Empty));
 
-			await using var access = new DataAccess("Observe", new DataAccessOptions([settings], mapping: mapping));
+			await using var access = new DataAccessor("Observe", new DataAccessOptions([settings], mapping: mapping));
 			await using var transaction = new Transaction();
 			await access.ExecuteAsync("Setup", cancellation);
 			var observer = new FieldObserver();
@@ -187,7 +187,7 @@ public class InterceptionTest
 			entity.SetKey("Id");
 			mapping.Entities.Add(entity);
 
-			await using var access = new DataAccess("Observe", new DataAccessOptions([settings], mapping: mapping));
+			await using var access = new DataAccessor("Observe", new DataAccessOptions([settings], mapping: mapping));
 			var observer = new MutationObserver();
 			access.Interceptors.Add(observer);
 
@@ -245,7 +245,7 @@ public class InterceptionTest
 		private async ValueTask QueryAsync(DataInterceptionContext context, CancellationToken cancellation)
 		{
 			var fields = await context.Reader.GetFieldsAsync(cancellation);
-			var value = await context.Context.DataAccess.ExecuteScalarAsync("Nested", cancellation);
+			var value = await context.Context.Accessor.ExecuteScalarAsync("Nested", cancellation);
 			this.Queries++;
 
 			Assert.Equal(99, Convert.ToInt32(value));

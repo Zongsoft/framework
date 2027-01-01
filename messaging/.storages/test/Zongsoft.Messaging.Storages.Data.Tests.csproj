@@ -37,18 +37,20 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Microsoft.Data.Sqlite" VersionOverride="10.0.12" />
+		<PackageReference Include="Microsoft.Data.Sqlite" VersionOverride="11.0.1" />
 		<PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" VersionOverride="3.0.5" />
-		<PackageReference Include="SourceGear.sqlite3" VersionOverride="3.53.4" />
-		<PackageReference Include="MySqlConnector" VersionOverride="3.0.0" />
-		<PackageReference Include="Microsoft.Data.SqlClient" VersionOverride="7.0.2" />
-		<PackageReference Include="System.Security.Cryptography.Pkcs" VersionOverride="9.0.21" />
+		<PackageReference Include="SQLite" VersionOverride="3.55.0" />
+		<PackageReference Include="MySqlConnector" VersionOverride="3.1.0" />
+		<PackageReference Include="Microsoft.Data.SqlClient" VersionOverride="8.0.0" />
+		<PackageReference Include="System.Security.Cryptography.Pkcs" VersionOverride="11.0.1" />
 		<PackageReference Include="Microsoft.Extensions.Caching.Memory" />
 		<PackageReference Include="Microsoft.Extensions.Configuration.FileExtensions" />
 		<PackageReference Include="Microsoft.Extensions.DependencyInjection" />
 		<PackageReference Include="Microsoft.Extensions.FileProviders.Physical" />
 		<PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
-		<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+		<PackageReference Include="Microsoft.Extensions.Logging.Abstractions">
+			<VersionOverride Condition="'$(TargetFramework)' == 'net10.0'">11.0.0</VersionOverride>
+		</PackageReference>
 		<PackageReference Include="Microsoft.NET.Test.Sdk" />
 		<PackageReference Include="xunit.v3" />
 		<PackageReference Include="xunit.v3.core" />
@@ -59,7 +61,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Npgsql" VersionOverride="10.0.3" />
+		<PackageReference Include="Npgsql" VersionOverride="11.0.0" />
 	</ItemGroup>
 
 	<ItemGroup>

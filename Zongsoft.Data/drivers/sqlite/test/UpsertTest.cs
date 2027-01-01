@@ -269,7 +269,7 @@ public class UpsertTest(DatabaseFixture database) : IAsyncDisposable
 			model.Children = [];
 		}).ToArray());
 
-		static async ValueTask TestAsync(IDataAccess accessor, ICollection<RoleModel> models)
+		static async ValueTask TestAsync(IDataAccessor accessor, ICollection<RoleModel> models)
 		{
 			var count = await accessor.UpsertManyAsync(models, $"*,{nameof(RoleModel.Children)}{{*}}", DataUpsertOptions.Sequence(DataSequenceBehavior.Never));
 			Assert.Equal(models.Count, count);

@@ -42,11 +42,11 @@ public sealed class AccessIsolationTest
 			services.AddSingleton<IApplicationContext>(provider => new Host(provider));
 			services.AddSingleton(new Mapping.LoaderCollection(new ModuleLoader()));
 			services.AddSingleton<IServiceProvider<Mapping>>(provider => provider.GetRequiredService<Mapping.LoaderCollection>());
-			services.AddSingleton<DataAccessProvider>();
-			services.AddSingleton<IDataAccessProvider>(provider => provider.GetRequiredService<DataAccessProvider>());
+			services.AddSingleton<DataAccessorProvider>();
+			services.AddSingleton<IDataAccessorProvider>(provider => provider.GetRequiredService<DataAccessorProvider>());
 			var provider = new ServiceProviderFactory().CreateServiceProvider(services);
 			await using var lifetime = (IAsyncDisposable)provider;
-			var accessors = provider.GetRequiredService<DataAccessProvider>();
+			var accessors = provider.GetRequiredService<DataAccessorProvider>();
 
 			await using var orders = accessors.GetAccessor("Orders");
 			Assert.Same(Mapping.Get("Orders"), orders.Mapping);
@@ -54,7 +54,7 @@ public sealed class AccessIsolationTest
 			Assert.Equal(["Orders#A", "Orders#B"], orders.Provider.Multiplexer.Provider.GetSources(orders.Name).Select(source => source.Name));
 			Assert.True(accessors.TryGetAccessor("Orders", out var strict));
 			Assert.Same(orders, strict);
-			await using var direct = new DataAccess("Orders");
+			await using var direct = new DataAccessor("Orders");
 			Assert.Same(orders.Mapping, direct.Mapping);
 			await using var independent = accessors.Create("Orders", new DataAccessOptions([Driver.GetSettings("Other", "Database=:memory:")]));
 			Assert.Same(orders.Mapping, independent.Mapping);
@@ -68,9 +68,9 @@ public sealed class AccessIsolationTest
 			Assert.NotSame(shared, payments);
 			Assert.False(accessors.TryGetAccessor("Payments", out _));
 			var service = new OrderService(provider);
-			Assert.Same(shared, service.DataAccess);
-			Assert.Same(service.DataAccess, new OrderService(provider).DataAccess);
-			Assert.Same(service.DataAccess, new ItemService(service).DataAccess);
+			Assert.Same(shared, service.Accessor);
+			Assert.Same(service.Accessor, new OrderService(provider).Accessor);
+			Assert.Same(service.Accessor, new ItemService(service).Accessor);
 		}
 		finally
 		{
@@ -89,7 +89,7 @@ public sealed class AccessIsolationTest
 	[Fact]
 	public async Task RejectReplacedSchemaBeforeExecutionAsync()
 	{
-		var provider = new DataAccessProvider();
+		var provider = new DataAccessorProvider();
 		var mapping = new Mapping("Shop");
 		var other = new Mapping("Shop");
 		var settings = Driver.GetSettings("Shop", "Database=:memory:");
@@ -109,7 +109,7 @@ public sealed class AccessIsolationTest
 	public async Task MappingIdentitySeparatesSharedAccessorsAndStrictGroupsAsync()
 	{
 		var loaders = new Mapping.LoaderCollection(new ModuleLoader());
-		var provider = new DataAccessProvider(mappings: loaders);
+		var provider = new DataAccessorProvider(mappings: loaders);
 		var connections = new ConnectionSettingsCollection
 		{
 			Driver.GetSettings("Orders#A", "Database=one.db"),
@@ -243,7 +243,7 @@ public sealed class AccessIsolationTest
 	[Fact]
 	public async Task ReconfigurationKeepsActiveReaderAndPinsGroupMemberAsync()
 	{
-		var provider = new DataAccessProvider();
+		var provider = new DataAccessorProvider();
 		var connections = new ConnectionSettingsCollection
 		{
 			Driver.GetSettings("Reports#A", "Database=:memory:"),
@@ -296,7 +296,7 @@ public sealed class AccessIsolationTest
 	[Fact]
 	public async Task AmbientTransactionPinsOneCompatibleSourceAsync()
 	{
-		var provider = new DataAccessProvider();
+		var provider = new DataAccessorProvider();
 		var replica = Driver.GetSettings("Reports#Replica", "Database=:memory:");
 		var primary = Driver.GetSettings("Reports#Primary", "Database=:memory:");
 		var settings = new DataAccessOptions([replica, primary]);
@@ -357,7 +357,7 @@ public sealed class AccessIsolationTest
 	public async Task ReadOnlySourceCannotStartAmbientReads()
 	{
 		var replica = Driver.GetSettings("Reports", "Database=:memory:");
-		await using var access = new DataAccessProvider().Create("Reports", new DataAccessOptions([replica]));
+		await using var access = new DataAccessorProvider().Create("Reports", new DataAccessOptions([replica]));
 		Source(access).Mode = DataAccessMode.Read;
 		var command = Mapping.Default.Commands.Add($"Read{Guid.NewGuid():N}").Script(SQLiteDriver.NAME, "SELECT 1");
 
@@ -371,17 +371,17 @@ public sealed class AccessIsolationTest
 		finally { Mapping.Default.Commands.Remove(command.QualifiedName); }
 	}
 
-	private static IDataSource Source(DataAccess access) => Assert.Single(access.Provider.Multiplexer.Provider.GetSources(access.Name));
-	private static string Database(DataAccess access) => Driver.GetSettings(Source(access).ConnectionString).Database;
+	private static IDataSource Source(DataAccessor access) => Assert.Single(access.Provider.Multiplexer.Provider.GetSources(access.Name));
+	private static string Database(DataAccessor access) => Driver.GetSettings(Source(access).ConnectionString).Database;
 
-	private sealed class Provider : DataAccessProvider
+	private sealed class Provider : DataAccessorProvider
 	{
 		private int _created;
 
 		public bool Fail { get; set; }
 		public int Created => Volatile.Read(ref _created);
 
-		protected override DataAccess CreateAccessor(string name, IDataAccessOptions options)
+		protected override DataAccessor CreateAccessor(string name, IDataAccessOptions options)
 		{
 			Interlocked.Increment(ref _created);
 

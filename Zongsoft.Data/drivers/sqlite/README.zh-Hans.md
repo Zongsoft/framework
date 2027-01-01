@@ -25,7 +25,7 @@
 
 ## 适用场景
 
-当 Zongsoft 数据模型存储于 SQLite 时选择本包。上层应用仍面向 `IDataAccess`/`IDataService<T>`；本包负责把表达式和数据变更翻译为对应方言，并通过 Microsoft.Data.Sqlite 创建连接。
+当 Zongsoft 数据模型存储于 SQLite 时选择本包。上层应用仍面向 `IDataAccessor`/`IDataService<T>`；本包负责把表达式和数据变更翻译为对应方言，并通过 Microsoft.Data.Sqlite 创建连接。
 
 SQLite 是嵌入式文件数据库，并发写入、锁、日志模式、内存连接生命周期、类型亲和性和路径权限与客户端/服务器数据库明显不同。
 
@@ -53,7 +53,7 @@ dotnet add package Zongsoft.Data.SQLite
 
 `driver` 不区分大小写，但建议使用规范拼写 `SQLite`。`value` 遵循 [Core 设置契约](../../../Zongsoft.Core/docs/settings.zh-Hans.md)，包含显式驱动参数和扩展属性。`GetOptions()` 将驱动参数映射为 Microsoft.Data.Sqlite 使用的原生选项；扩展属性保留在框架连接设置（`ConnectionSettings`）及其完整 `Value` 中。提供程序自身能力请查阅[提供程序文档](https://learn.microsoft.com/zh-cn/dotnet/standard/data/sqlite/)。
 
-> 💡 实体映射、条件、分页、事务和 `IDataAccess` 用法统一参阅 [Zongsoft.Data 指南](../../README.zh-Hans.md)。切换驱动不应迫使应用服务依赖提供程序连接类型。
+> 💡 实体映射、条件、分页、事务和 `IDataAccessor` 用法统一参阅 [Zongsoft.Data 指南](../../README.zh-Hans.md)。切换驱动不应迫使应用服务依赖提供程序连接类型。
 
 连接字符串使用[本驱动公开的设置模型](src/Configuration/SQLiteConnectionSettings.cs)，不保证支持底层 SDK 的全部关键字。示例创建或打开本机相对路径的文件库，不需要服务器账号；运行身份需有文件及目录权限。`ReadWriteCreate` 允许创建缺失文件，`ReadWrite` 要求文件已存在；这不会自动创建业务表。
 
@@ -66,7 +66,7 @@ using Zongsoft.Data;
 using Zongsoft.Services;
 
 var provider = ApplicationContext.Current.Services
-	.ResolveRequired<Zongsoft.Services.IServiceProvider<IDataAccess>>();
+	.ResolveRequired<Zongsoft.Services.IServiceProvider<IDataAccessor>>();
 var data = provider.GetService("Application")
 	?? throw new InvalidOperationException("Data accessor not found.");
 Console.WriteLine(data.Name);
@@ -76,11 +76,11 @@ Console.WriteLine(data.Name);
 
 ## 运行行为
 
-配合开发版 Data 8.5.0 使用时，布尔字段上的 `&`、`|` 遵循 SQL 的三值逻辑，整数字段上的 `&`、`|` 执行按位运算。SQLite 驱动不支持 `^`，生成 SQL 时会抛出 `NotSupportedException`。
+配合开发版 Data 9.0.0 使用时，布尔字段上的 `&`、`|` 遵循 SQL 的三值逻辑，整数字段上的 `&`、`|` 执行按位运算。SQLite 驱动不支持 `^`，生成 SQL 时会抛出 `NotSupportedException`。
 
 可用 `Database`、`DataSource`、`Data Source` 或 `Filename` 指定数据库。非空连接配置必须指定目标。多个名称指向不同目标时，驱动拒绝该配置。
 
-数据库操作通过 `IDataAccess` / `IDataService<T>` 的异步方法执行，查询结果使用 `await foreach` 消费；事务提交、回滚和资源释放均需要等待完成。导入支持内存集合与异步数据源，取消令牌传递给实际操作。 SQLite 底层仍同步执行数据库操作，异步方法不代表数据库 I/O 会让出线程。
+数据库操作通过 `IDataAccessor` / `IDataService<T>` 的异步方法执行，查询结果使用 `await foreach` 消费；事务提交、回滚和资源释放均需要等待完成。导入支持内存集合与异步数据源，取消令牌传递给实际操作。 SQLite 底层仍同步执行数据库操作，异步方法不代表数据库 I/O 会让出线程。
 
 可写的多语句命名命令在提交前读完所有结果集。`ExecuteAsync<T>` 只返回首个结果集，`ExecuteScalarAsync` 只取该结果集首行首列，首集无行时返回 `null`，SQL 空值返回 `DBNull.Value`。非泛型 `ExecuteAsync` 返回 SQLite 提供程序报告的累计受影响行数（`RecordsAffected`）。混合写入和建表、删表等语句时，该值可能与实际变更的记录数不同。后续语句执行或读取失败时，启用事务的独立会话会请求回滚。取消或读取失败后，SQLite 在释放读取器时仍可能执行后续语句。使用环境事务时，请显式回滚根事务。
 
@@ -94,7 +94,7 @@ SQL 占位符区分大小写。参数声明应按 SQL 原样填写占位符，�
 
 ## 兼容性与测试
 
-宿主需提供 `Zongsoft.Core` 8.10.0 或更高版本，并加载 `Zongsoft.Data` 8.5.0 或更高版本。
+宿主需提供 `Zongsoft.Core` 9.0.0 或更高版本，并加载 `Zongsoft.Data` 9.0.0 或更高版本。
 
 数据库行为无法完全移植。请在与生产相同的服务器/提供程序版本上验证标识符大小写、空值和比较规则、日期时间精度、生成值、事务语义与批量导入约束。仓库测试需要显式配置可丢弃数据库，不属于普通离线单元测试。
 
@@ -109,7 +109,7 @@ SQL 占位符区分大小写。参数声明应按 SQL 原样填写占位符，�
 
 优先通过宿主组合本能力；包引用用于编译，而插件加载还需要部署清单和运行产物。完整流程见[插件化入门](../../../Zongsoft.Plugins/README.zh-Hans.md)。
 
-清单将驱动加入 `/Workbench/Data/Drivers` 及连接设置注册表。配置前文的准确驱动键、部署应用映射，再从宿主获取 IDataAccess。创建或迁移数据库仍是应用的显式操作。
+清单将驱动加入 `/Workbench/Data/Drivers` 及连接设置注册表。配置前文的准确驱动键、部署应用映射，再从宿主获取 IDataAccessor。创建或迁移数据库仍是应用的显式操作。
 
 | 运行产物 | 源码依据 |
 | --- | --- |

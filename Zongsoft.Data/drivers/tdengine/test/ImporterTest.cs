@@ -23,7 +23,7 @@ public class ImporterTest(DatabaseFixture database)
 
 		var timestamp = new DateTime(2096, 1, 3, 0, 0, 0, DateTimeKind.Local);
 		var criteria = GetCriteria(timestamp, COUNT, GATEWAY_ID, METRIC_ID);
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 
 		try
 		{
@@ -62,7 +62,7 @@ public class ImporterTest(DatabaseFixture database)
 
 		var timestamp = new DateTime(2096, 1, 4, 0, 0, 0, DateTimeKind.Local);
 		var criteria = GetCriteria(timestamp, COUNT, GATEWAY_ID, METRIC_ID);
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 
 		try
 		{
@@ -101,7 +101,7 @@ public class ImporterTest(DatabaseFixture database)
 
 		var timestamp = new DateTime(2096, 1, 5, 0, 0, 0, DateTimeKind.Local);
 		var criteria = GetCriteria(timestamp, COUNT, GATEWAY_ID, METRIC_ID);
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 
 		try
 		{

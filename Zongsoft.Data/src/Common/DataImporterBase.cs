@@ -203,7 +203,7 @@ public abstract class DataImporterBase : IDataImporter
 				if(!this.TryGetMemberValue(ref target, out value) || value == null || Convert.IsDBNull(value) || Zongsoft.Common.Convert.IsZero(value))
 				{
 					//递增当前属性对应的序号
-					var id = await _context.DataAccess.Sequencer.IncreaseAsync(property, 1, cancellation).ConfigureAwait(false);
+					var id = await _context.Accessor.Sequencer.IncreaseAsync(property, 1, cancellation).ConfigureAwait(false);
 
 					//尝试将递增的序号值写入到目标对象的属性
 					this.SetMemberValue(ref target, Zongsoft.Common.Convert.ConvertValue(id, this.Type));

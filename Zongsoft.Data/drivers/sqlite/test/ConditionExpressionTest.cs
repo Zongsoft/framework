@@ -119,7 +119,7 @@ public class ConditionExpressionTest() : Zongsoft.Data.Tests.ExpressionVisitorTe
 
 		try
 		{
-			await using var accessor = new DataAccessProvider().Create("Test", new DataAccessOptions([settings], mapping: mapping));
+			await using var accessor = new DataAccessorProvider().Create("Test", new DataAccessOptions([settings], mapping: mapping));
 			var data = new { Flags = ~Operand.Field("Flags"), Enabled = !Operand.Field("Enabled") };
 			var criteria = Condition.Expression.Parse("(~Flags & 7) = 3").Bind();
 			Assert.Equal(1, await accessor.UpdateAsync("Sales", data, criteria, cancellation));

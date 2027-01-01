@@ -14,7 +14,7 @@
 
 [**Z**ongsoft.**D**ata.**D**uckDB](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Data/drivers/duckdb) 是 [_**Z**ongsoft_](https://github.com/Zongsoft/framework) 开源框架中的数据引擎的底层驱动，提供了 [_**D**uckDB_](https://duckdb.org) 数据库访问的相关功能，对上层应用透明，只需将该插件库部署到应用程序的插件目录中即可。
 
-宿主需提供 `Zongsoft.Core` 8.10.0 或更高版本，并加载 `Zongsoft.Data` 8.5.0 或更高版本。
+宿主需提供 `Zongsoft.Core` 9.0.0 或更高版本，并加载 `Zongsoft.Data` 9.0.0 或更高版本。
 
 ## 脚本探查
 
@@ -55,13 +55,13 @@ dotnet add package Zongsoft.Data.DuckDB
 
 ## 应用层接入
 
-消费模块通过 `ApplicationContext.Current.Services` 或应用定义的 `Module.Current.Services` 取得 `IServiceProvider<IDataAccess>`，再按连接名 `Analytics` 获取访问器。引擎根据连接配置选择 DuckDB，业务模块只依赖公共契约。
+消费模块通过 `ApplicationContext.Current.Services` 或应用定义的 `Module.Current.Services` 取得 `IServiceProvider<IDataAccessor>`，再按连接名 `Analytics` 获取访问器。引擎根据连接配置选择 DuckDB，业务模块只依赖公共契约。
 
 宿主装配与具名访问器的用法见 [Data 插件示例](../../README.zh-Hans.md#plugin-quickstart)。准备与所选数据库匹配的表结构和字段类型，并使用本驱动支持的操作；业务服务通过公共契约访问数据。
 
 ## 最小连接验证
 
-以下独立示例验证驱动连接转换和原生运行时，不创建业务表。应用 CRUD 应按父级指南使用 IDataAccess 与映射。
+以下独立示例验证驱动连接转换和原生运行时，不创建业务表。应用 CRUD 应按父级指南使用 IDataAccessor 与映射。
 
 ```csharp
 using Zongsoft.Data.DuckDB;
@@ -77,7 +77,7 @@ Console.WriteLine(await command.ExecuteScalarAsync());
 
 ## 限制与排障
 
-配合开发版 Data 8.5.0 使用时，整数表达式 `Flags ^ 3` 对应 DuckDB 的 `xor(Flags, 3)`。
+配合开发版 Data 9.0.0 使用时，整数表达式 `Flags ^ 3` 对应 DuckDB 的 `xor(Flags, 3)`。
 
 通过异步数据接口查询和导入，使用 `await foreach` 消费结果，并等待事务与资源释放。DuckDB 底层执行及批量 Appender 保持同步；异步 API 不表示底层数据库 I/O 会让出线程。
 
@@ -108,7 +108,7 @@ Console.WriteLine(await command.ExecuteScalarAsync());
 
 优先通过宿主组合本能力；包引用用于编译，而插件加载还需要部署清单和运行产物。完整流程见[插件化入门](../../../Zongsoft.Plugins/README.zh-Hans.md)。
 
-清单将驱动加入 `/Workbench/Data/Drivers` 及连接设置注册表。配置前文的准确驱动键、部署应用映射，再从宿主获取 IDataAccess。创建或迁移数据库仍是应用的显式操作。
+清单将驱动加入 `/Workbench/Data/Drivers` 及连接设置注册表。配置前文的准确驱动键、部署应用映射，再从宿主获取 IDataAccessor。创建或迁移数据库仍是应用的显式操作。
 
 | 运行产物 | 源码依据 |
 | --- | --- |

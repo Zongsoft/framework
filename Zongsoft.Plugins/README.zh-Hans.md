@@ -191,12 +191,12 @@ public static readonly Module Current = new();
 
 public Module() : base(NAME) { }
 
-private IDataAccess _accessor;
-public IDataAccess Accessor => _accessor ??=
-	this.Services.ResolveRequired<IDataAccessProvider>().GetAccessor(this.Name);
+private IDataAccessor _accessor;
+public IDataAccessor Accessor => _accessor ??=
+	this.Services.ResolveRequired<IDataAccessorProvider>().GetAccessor(this.Name);
 ```
 
-模块通过自己的 `Services` 解析 Core 的 `IDataAccessProvider`，按模块名取得访问器；没有直接构建数据库驱动。完整模块还定义事件注册表，不能把这个成员摘录当作完整类文件。服务容器的模块优先、共享回退与所有权规则见 [Core](../Zongsoft.Core/README.zh-Hans.md)。
+模块通过自己的 `Services` 解析 Core 的 `IDataAccessorProvider`，按模块名取得访问器；没有直接构建数据库驱动。完整模块还定义事件注册表，不能把这个成员摘录当作完整类文件。服务容器的模块优先、共享回退与所有权规则见 [Core](../Zongsoft.Core/README.zh-Hans.md)。
 
 ### 清单、配置与数据映射各司其职
 
@@ -207,7 +207,7 @@ public IDataAccess Accessor => _accessor ??=
 
 ### 从源码追踪一次调用
 
-以获取版主为例：控制器读取请求中的数据模式，调用 `ForumService.GetModeratorsAsync`；服务使用 `IDataAccess.SelectAsync<Forum.ForumUser>` 查询 `ForumUser` 关系。数据引擎、连接与驱动由宿主部署和配置提供，业务对象不持有具体数据库客户端。安全和站点处理需要完整插件链路，不能把单个查询片段当成独立的授权边界。
+以获取版主为例：控制器读取请求中的数据模式，调用 `ForumService.GetModeratorsAsync`；服务使用 `IDataAccessor.SelectAsync<Forum.ForumUser>` 查询 `ForumUser` 关系。数据引擎、连接与驱动由宿主部署和配置提供，业务对象不持有具体数据库客户端。安全和站点处理需要完整插件链路，不能把单个查询片段当成独立的授权边界。
 
 ### 验证与所有权
 

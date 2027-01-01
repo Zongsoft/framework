@@ -121,13 +121,13 @@ public class UserIdentityTest
 
 	private sealed class TestUserService : UserServiceBase<TestUser>
 	{
-		protected override IDataAccess Accessor => throw new System.NotSupportedException();
+		protected override IDataAccessor Accessor => throw new System.NotSupportedException();
 		public ICondition Criteria(string identifier) => this.GetCriteria(new Identifier(Users.Identifiers.User, identifier));
 	}
 
 	private sealed class TenantUserService : UserServiceBase<TestUser>
 	{
-		protected override IDataAccess Accessor => throw new System.NotSupportedException();
+		protected override IDataAccessor Accessor => throw new System.NotSupportedException();
 		public ICondition Criteria(string identifier) => this.GetCriteria(new Identifier(Users.Identifiers.User, identifier));
 
 		protected override ICondition GetCriteria(string identity, string @namespace) =>

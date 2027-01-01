@@ -8,7 +8,7 @@ using Zongsoft.Data.Metadata;
 
 namespace Zongsoft.Data.Tests;
 
-public abstract class TemporalTestBase(IDataAccess accessor, DataDriverBase driver, string settings, string timeType, bool enabled)
+public abstract class TemporalTestBase(IDataAccessor accessor, DataDriverBase driver, string settings, string timeType, bool enabled)
 {
 	protected virtual TimeOnly Clock => new(23, 59, 59, 123, 456);
 	protected virtual TimeOnly ImportClock => this.Clock;
@@ -94,7 +94,7 @@ public abstract class TemporalTestBase(IDataAccess accessor, DataDriverBase driv
 		});
 	}
 
-	protected async Task WithTableAsync(DataEntity entity, string definition, Func<IDataAccess, CancellationToken, Task> test)
+	protected async Task WithTableAsync(DataEntity entity, string definition, Func<IDataAccessor, CancellationToken, Task> test)
 	{
 		var cancellation = TestContext.Current.CancellationToken;
 		var table = driver.Visitor.Dialect.GetIdentifier(entity.Name);

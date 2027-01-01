@@ -16,8 +16,8 @@ description: 开发、重构、测试或审查 Zongsoft.Data ORM 数据引擎及
 
 ## 插件、容器与首次数据访问
 
-- [DataAccessProvider](src/DataAccessProvider.cs) 由宿主服务容器按单例装配，沿用基类服务契约。优先使用逻辑名称对应的模块容器注入。显式映射优先，其次按访问器名查找，缺名时取所属集合的默认映射。默认连接回退不改变模块名。
-- `DataAccessProvider.TryGetAccessor` 只选择精确名称及其 `#` 分组，独立访问器通过 `Create` 创建并由调用者释放。缓存按名称与映射实例引用保留当前连接设置、模块服务和过滤器对应的访问器。环境事务只登记一个会话，复用时核对来源实例、驱动和访问模式。
+- [DataAccessorProvider](src/DataAccessorProvider.cs) 由宿主服务容器按单例装配，沿用基类服务契约。优先使用逻辑名称对应的模块容器注入。显式映射优先，其次按访问器名查找，缺名时取所属集合的默认映射。默认连接回退不改变模块名。
+- `DataAccessorProvider.TryGetAccessor` 只选择精确名称及其 `#` 分组，独立访问器通过 `Create` 创建并由调用者释放。缓存按名称与映射实例引用保留当前连接设置、模块服务和过滤器对应的访问器。环境事务只登记一个会话，复用时核对来源实例、驱动和访问模式。
 - 命名命令通过 `IDataExecuteOptions.Strict` 启用严格绑定，默认关闭。选项构建器将 `Strict` 复制到执行选项，`Parameters` 只保存自定义参数。严格模式下，执行上下文保留参数对象供绑定与输出回填使用。未提供输入时使用声明的默认值，显式空值以数据库空值绑定，严格绑定拒绝声明不可空的空输入。
 - 命令的逻辑参数名和物理参数名分别按忽略大小写的规则匹配。`ExecutionStatement.GetParameterName` 从构建器预置参数之后的声明起点解析 `?` 对应的物理参数名。预置参数不接受未声明的输入。非集合输入在绑定时保留需要回填的参数对象，避免执行后再次枚举一次性序列。参数枚举和释放抛出同一异常实例时保留一次。
 - SQL Server、PostgreSQL、SQLite 和 DuckDB 按需使用 [DataUtility.ConvertValue](../Zongsoft.Core/src/Data/DataUtility.cs) 转换参数或导入值。驱动用 `value is null or DBNull` 识别空值，并按提供程序要求写入。方言特有的精度、时区和时长规则保留在驱动中。
@@ -72,7 +72,7 @@ Schema 代码分两层，改动前先确认所属层：
 
 ### 解析流程
 
-1. `DataAccessBase` 的每个数据访问方法（`SelectAsync/InsertAsync/UpdateAsync/UpsertAsync/DeleteAsync`）在创建上下文时调用 `this.Schema.Parse(name, schemaText, modelType)` 把文本解析为 `ISchema`；空文本默认解析为 `"*"`（`SchemaParser.Parse` 中处理）。
+1. `DataAccessorBase` 的每个数据访问方法（`SelectAsync/InsertAsync/UpdateAsync/UpsertAsync/DeleteAsync`）在创建上下文时调用 `this.Schema.Parse(name, schemaText, modelType)` 把文本解析为 `ISchema`；空文本默认解析为 `"*"`（`SchemaParser.Parse` 中处理）。
 2. `SchemaParser.Parse` 从解析器绑定的 `this.Mapping.Entities[name]` 取实体，用 `new SchemaData(entity, modelType)` 作为回调数据，调用 `SchemaParserBase.Parse`。
 3. `Resolve(token)` 先按元素名在实体元数据中查找属性：
    - 父级为导航属性时切换到外部实体（`complex.Foreign`），并沿 `ForeignProperty` 链继续切换（导航跳板）。
@@ -131,7 +131,7 @@ sorting ::= "(" { ["~"|"-"|"+"]identifier } [,...n] ")"
 ## 删除引用检查
 
 - DeleteStatementBuilder 按显式 Schema 准备级联删除，并在两种多表能力分支之前检查整个导航树的 immutable；完整构建后输出一个 StatementGroup，组内保留原语句顺序。DeleteStatement 在构造时注册共享组合，依次应用 StatementExecutionFeature.Mutability.Delete 和私有嵌套 RestrictionFeature，由通用 DataExecutorUtility 驱动；DataProvider 不判断删除类型。
-- DeleteStatement.RestrictionFeature 在每个执行单元中按 context.DataAccess.Mapping.Entities 建立一次临时反向索引，检查声明该特性的每个 DeleteStatement.Tables 中的目标（包括从属语句）。检查复用该删除语句的 From、Where、参数和插槽，并按关联 links 与两端 constraints 生成 EXISTS 查询；使用映射的实际表名、字段名及复合关联键。不得退化为逐主键调用公开 ExistsAsync，也不应用引用实体的数据服务筛选或校验器。
+- DeleteStatement.RestrictionFeature 在每个执行单元中按 context.Accessor.Mapping.Entities 建立一次临时反向索引，检查声明该特性的每个 DeleteStatement.Tables 中的目标（包括从属语句）。检查复用该删除语句的 From、Where、参数和插槽，并按关联 links 与两端 constraints 生成 EXISTS 查询；使用映射的实际表名、字段名及复合关联键。不得退化为逐主键调用公开 ExistsAsync，也不应用引用实体的数据服务筛选或校验器。
 - 检查使用当前删除的写入会话和事务，关联各端须可由该数据源查询。所有检查先于第一条删除，待级联删除的引用记录仍会阻止目标删除；Schema、SuppressValidator 和导航 immutable 不关闭 Restricts。命名 SQL、Import 或数据库外部写入不由该检查拦截。
 - 引用存在时抛出 DataConstraintException(ForeignKey)，Principal 为待删表，Foreigner 为引用表，直接锚点字段使用物理列名，多级锚点保留属性路径，Name 为引用实体限定名加导航名。批量检查不承诺返回单条冲突键值。数据库执行失败沿用驱动错误传播及会话回滚；外层事务的终结由其调用者负责。
 - 不为此提高隔离级别、加锁或增加新增/更新/导入的引用存在性检查。数据库外键及事务负责并发一致性和原子性；Restricts 用于复用应用层删除规则。
@@ -178,11 +178,11 @@ DataImporterBase.Member.GetValueAsync 返回 MemberValue（Target、Value）：T
 
 ## 异步执行与结果所有权
 
-DataAccessBase 在进入提供程序前处理中断和失败，通过 GetFeature<IAsyncDisposable>() 取得独立会话的回滚入口。已接受决议的会话和环境会话不提供该入口。上下文在取得 Provider 前遇到访问器处置时抛出 ObjectDisposedException，已取得 Provider 的操作继续使用该实例。Select 的前置处理有独立的异步作用域。泛型命令首次推进时在同一异步方法中完成前置、执行和后置处理，返回后再从枚举方环境开始读取延迟结果。
+DataAccessorBase 在进入提供程序前处理中断和失败，通过 GetFeature<IAsyncDisposable>() 取得独立会话的回滚入口。已接受决议的会话和环境会话不提供该入口。上下文在取得 Provider 前遇到访问器处置时抛出 ObjectDisposedException，已取得 Provider 的操作继续使用该实例。Select 的前置处理有独立的异步作用域。泛型命令首次推进时在同一异步方法中完成前置、执行和后置处理，返回后再从枚举方环境开始读取延迟结果。
 
 DataProvider 的 Executing、Executed、Error 按注册顺序逐项等待。ExecuteAsync 和 ImportAsync 直接调用 OnExecutingAsync，保留同步覆写写入的 AsyncLocal。前置失败只回滚尚未终结的独立会话。分批执行结束时还原输入。成功时提交会话后通知 Executed。执行失败先请求回滚，再以 CancellationToken.None 等待 IDataDriver.OnErrorAsync 与 Error。处理器可标记已处理或替换异常。处理器另抛异常时，按转换后的错误、通知错误的顺序聚合，同一异常实例只传播一次。已处理的异常不触发 Executed。
 
-DataAccess 的数据库执行重写、事件和过滤器只保留异步入口。序列键的实体/字段/依赖文本由 ParseSequenceKey 本地解析，缺少依赖值时等待字段验证器；无上下文不能调用验证器。IDataSequencer 仅异步；内部 ISequenceBase 的强制同步成员抛 NotSupportedException。普通字典和反射对象的依赖值均参与键生成，@ 后内容仅作为依赖值。
+DataAccessor 的数据库执行重写、事件和过滤器只保留异步入口。序列键的实体/字段/依赖文本由 ParseSequenceKey 本地解析，缺少依赖值时等待字段验证器；无上下文不能调用验证器。IDataSequencer 仅异步；内部 ISequenceBase 的强制同步成员抛 NotSupportedException。普通字典和反射对象的依赖值均参与键生成，@ 后内容仅作为依赖值。
 
 DataProvider 对 IEnumerable 和 IAsyncEnumerable 批量新增/增改输入按最多 256 行准备一个类型化批次，逐批执行语句，共用同一上下文、会话和事务，全部完成后才提交。输入仅枚举一次，支持值类型装箱，批次等待传递取消令牌；分批流程结束或失败均还原上下文的原始输入。输入分批是 DataProvider 的私有执行逻辑；Utility.EnumerateAsync 统一枚举输入，值类型异步源通过 Core 的 Cast 适配，写入与 DataImporterBase.GetRecordsAsync 共用这一入口。
 

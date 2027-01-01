@@ -59,7 +59,7 @@ public sealed class DataServiceAsyncPipelineTest
 	{
 		using var model = new ModelScope();
 		using var provider = new ServiceCollection().BuildServiceProvider();
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		var service = new TestService(provider, model.Name, accessor);
 		var options = new DataImportOptions();
 		var source = new Sequence<int>([17, 23]);
@@ -120,7 +120,7 @@ public sealed class DataServiceAsyncPipelineTest
 		using var model = new ModelScope();
 		using var provider = new ServiceCollection().BuildServiceProvider();
 		using var cancellation = new CancellationTokenSource();
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		var service = new TestService(provider, model.Name, accessor);
 		var options = new DataSelectOptions();
 		var original = Condition.Equal("Original", 1);
@@ -193,7 +193,7 @@ public sealed class DataServiceAsyncPipelineTest
 		using var model = new ModelScope();
 		using var provider = new ServiceCollection().BuildServiceProvider();
 		using var cancellation = new CancellationTokenSource();
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		var service = new TestService(provider, model.Name, accessor);
 		var source = new Sequence<int>([17, 23]);
 		var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -241,7 +241,7 @@ public sealed class DataServiceAsyncPipelineTest
 		using var model = new ModelScope();
 		using var provider = new ServiceCollection().BuildServiceProvider();
 		using var cancellation = new CancellationTokenSource();
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		var service = new TestService(provider, model.Name, accessor);
 		var source = new Sequence<int>(empty ? [] : [17, 23]);
 		var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -306,7 +306,7 @@ public sealed class DataServiceAsyncPipelineTest
 	{
 		using var model = new ModelScope();
 		using var provider = new ServiceCollection().BuildServiceProvider();
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		var service = new TestService(provider, model.Name, accessor);
 		var original = new Sequence<int>([17, 23]);
 		var replacement = new Sequence<int>([42, 99]);
@@ -372,7 +372,7 @@ public sealed class DataServiceAsyncPipelineTest
 		using var model = new ModelScope();
 		using var provider = new ServiceCollection().BuildServiceProvider();
 		using var cancellation = new CancellationTokenSource();
-		await using var accessor = new TestDataAccess();
+		await using var accessor = new TestDataAccessor();
 		var stages = new Stages("validate:17", "consume:117", "validate:23", "consume:123");
 		var service = new BulkService(provider, model.Name, accessor, stages);
 		var source = new Sequence<BulkModel>([new() { Value = 17 }, new() { Value = 23 }]);
@@ -405,10 +405,10 @@ public sealed class DataServiceAsyncPipelineTest
 	private sealed class BulkService : DataServiceBase<BulkModel>
 	{
 		private readonly Stages _stages;
-		public BulkService(IServiceProvider provider, string name, IDataAccess accessor, Stages stages) : base(provider)
+		public BulkService(IServiceProvider provider, string name, IDataAccessor accessor, Stages stages) : base(provider)
 		{
 			this.Name = name;
-			this.DataAccess = accessor;
+			this.Accessor = accessor;
 			_stages = stages;
 		}
 		public List<IDataDictionary<BulkModel>> Validated { get; } = [];
@@ -480,10 +480,10 @@ public sealed class DataServiceAsyncPipelineTest
 
 	private sealed class TestService : DataServiceBase<int>
 	{
-		public TestService(IServiceProvider provider, string name, IDataAccess accessor) : base(provider)
+		public TestService(IServiceProvider provider, string name, IDataAccessor accessor) : base(provider)
 		{
 			this.Name = name;
-			this.DataAccess = accessor;
+			this.Accessor = accessor;
 		}
 		public ValueTask<int> ImportItemsAsync(IAsyncEnumerable<int> items, DataImportOptions options, CancellationToken cancellation) => this.OnImportAsync(items, [], options, cancellation);
 		public Func<DataServiceMethod, IDataOptions, CancellationToken, ValueTask> Authorizing { get; set; } = (_, _, _) => ValueTask.CompletedTask;

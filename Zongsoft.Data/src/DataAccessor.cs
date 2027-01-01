@@ -26,14 +26,14 @@ using Zongsoft.Data.Metadata;
 
 namespace Zongsoft.Data;
 
-public class DataAccess : DataAccessBase
+public class DataAccessor : DataAccessorBase
 {
 	#region 成员字段
 	private IDataProvider _provider;
 	#endregion
 
 	#region 构造函数
-	public DataAccess(string name, IDataAccessOptions options = null) : base(string.IsNullOrWhiteSpace(name) ? DataAccessProvider.GetDefaultName() : name, options?.Mapping)
+	public DataAccessor(string name, IDataAccessOptions options = null) : base(string.IsNullOrWhiteSpace(name) ? DataAccessorProvider.GetDefaultName() : name, options?.Mapping)
 	{
 		foreach(var filter in DataEnvironment.Filters)
 			this.Filters.Add(filter);
@@ -161,7 +161,7 @@ public class DataAccess : DataAccessBase
 	internal ValueTask<long> IncreaseAsync(IDataMutateContextBase context, IDataEntityPropertySequence sequence, object data, CancellationToken cancellation)
 	{
 		if(this.Sequencer == null)
-			throw new InvalidOperationException(string.Format(Properties.Resources.DataAccess_MissingSequencer_Message, this.Name));
+			throw new InvalidOperationException(string.Format(Properties.Resources.DataAccessor_MissingSequencer_Message, this.Name));
 
 		return ((DataSequencer)this.Sequencer).IncreaseAsync(context, sequence, data, cancellation);
 	}
@@ -188,7 +188,7 @@ public class DataAccess : DataAccessBase
 	#endregion
 
 	#region 嵌套子类
-	private sealed class DataSequencer(DataAccess accessor) : DataSequencerBase(accessor), ISequenceBase
+	private sealed class DataSequencer(DataAccessor accessor) : DataSequencerBase(accessor), ISequenceBase
 	{
 		#region 常量定义
 		private const string SEQUENCE_KEY = "Zongsoft.Sequence:";

@@ -274,7 +274,7 @@ public class StatementBinder : IStatementBinder
 
 					if(CanSequence(context.Options, value))
 					{
-						var id = await ((DataAccess)context.DataAccess).IncreaseAsync(context, sequence, data, cancellation);
+						var id = await ((DataAccessor)context.Accessor).IncreaseAsync(context, sequence, data, cancellation);
 						field.Token.SetValue(ref data, Convert.ChangeType(id, field.Token.MemberType ?? simplex.Type.DbType.AsType()));
 					}
 				}

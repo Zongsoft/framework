@@ -46,10 +46,10 @@ public interface IDataMutateContext : IDataAccessContext, IDataMutateContextBase
 public class DataExistContext : DataExistContextBase, IDataAccessContext, Common.Expressions.IAliasable
 {
 	#region 构造函数
-	public DataExistContext(DataAccess dataAccess, string name, ICondition criteria, IDataExistsOptions options = null) : base(dataAccess, name, criteria, options)
+	public DataExistContext(DataAccessor accessor, string name, ICondition criteria, IDataExistsOptions options = null) : base(accessor, name, criteria, options)
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
-		this.Provider = dataAccess.Provider;
+		this.Provider = accessor.Provider;
 		this.Session = DataSession.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
@@ -76,17 +76,17 @@ public class DataExecuteContext : DataExecuteContextBase, IDataAccessContext, Co
 
 	#region 构造函数
 	/// <summary>创建命令执行上下文。严格绑定时只枚举一次输入序列，以便使用同一组参数回填输出。</summary>
-	/// <param name="dataAccess">执行命令的数据访问器。</param>
+	/// <param name="accessor">执行命令的数据访问器。</param>
 	/// <param name="name">命令的限定名称。</param>
 	/// <param name="isScalar">指示命令是否返回标量。</param>
 	/// <param name="resultType">命令的结果类型。</param>
 	/// <param name="parameters">调用方提供的命令参数。</param>
 	/// <param name="options">执行选项，省略时使用默认选项。</param>
-	public DataExecuteContext(DataAccess dataAccess, string name, bool isScalar, Type resultType, IEnumerable<Parameter> parameters, IDataExecuteOptions options = null) :
-		base(dataAccess, name, isScalar, resultType, options?.Strict == true ? Utility.SnapshotParameters(parameters) : parameters, options)
+	public DataExecuteContext(DataAccessor accessor, string name, bool isScalar, Type resultType, IEnumerable<Parameter> parameters, IDataExecuteOptions options = null) :
+		base(accessor, name, isScalar, resultType, options?.Strict == true ? Utility.SnapshotParameters(parameters) : parameters, options)
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
-		this.Provider = dataAccess.Provider;
+		this.Provider = accessor.Provider;
 		this.Session = DataSession.GetSession(this);
 	}
 	#endregion
@@ -106,10 +106,10 @@ public class DataExecuteContext : DataExecuteContextBase, IDataAccessContext, Co
 public class DataAggregateContext : DataAggregateContextBase, IDataAccessContext, Common.Expressions.IAliasable
 {
 	#region 构造函数
-	public DataAggregateContext(DataAccess dataAccess, string name, DataAggregate aggregate, ICondition criteria, IDataAggregateOptions options = null) : base(dataAccess, name, aggregate, criteria, options)
+	public DataAggregateContext(DataAccessor accessor, string name, DataAggregate aggregate, ICondition criteria, IDataAggregateOptions options = null) : base(accessor, name, aggregate, criteria, options)
 	{
 		this.Aliaser = new Common.Expressions.Aliaser();
-		this.Provider = dataAccess.Provider;
+		this.Provider = accessor.Provider;
 		this.Session = DataSession.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
@@ -136,10 +136,10 @@ public class DataImportContext : DataImportContextBase, IDataAccessContext
 	#endregion
 
 	#region 构造函数
-	public DataImportContext(DataAccess dataAccess, string name, object data, IEnumerable<string> members, IDataImportOptions options = null) : base(dataAccess, name, data, members, options)
+	public DataImportContext(DataAccessor accessor, string name, object data, IEnumerable<string> members, IDataImportOptions options = null) : base(accessor, name, data, members, options)
 	{
 		this.TransactionSuppressed = this.Options.TransactionSuppressed;
-		this.Provider = dataAccess.Provider;
+		this.Provider = accessor.Provider;
 		this.Session = DataSession.GetSession(this);
 	}
 	#endregion
@@ -179,11 +179,11 @@ public class DataImportContext : DataImportContextBase, IDataAccessContext
 public class DataDeleteContext : DataDeleteContextBase, IDataMutateContext, Common.Expressions.IAliasable
 {
 	#region 构造函数
-	public DataDeleteContext(DataAccess dataAccess, string name, ICondition criteria, ISchema schema, IDataDeleteOptions options = null) : base(dataAccess, name, criteria, schema, options)
+	public DataDeleteContext(DataAccessor accessor, string name, ICondition criteria, ISchema schema, IDataDeleteOptions options = null) : base(accessor, name, criteria, schema, options)
 	{
 		DataAccessContextUtility.ValidateSchema(schema, this.Entity);
 		this.Aliaser = new Common.Expressions.Aliaser();
-		this.Provider = dataAccess.Provider;
+		this.Provider = accessor.Provider;
 		this.Session = DataSession.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
@@ -205,11 +205,11 @@ public class DataDeleteContext : DataDeleteContextBase, IDataMutateContext, Comm
 public class DataInsertContext : DataInsertContextBase, IDataMutateContext, Common.Expressions.IAliasable
 {
 	#region 构造函数
-	public DataInsertContext(DataAccess dataAccess, string name, bool isMultiple, object data, ISchema schema, IDataInsertOptions options = null) : base(dataAccess, name, isMultiple, data, schema, options)
+	public DataInsertContext(DataAccessor accessor, string name, bool isMultiple, object data, ISchema schema, IDataInsertOptions options = null) : base(accessor, name, isMultiple, data, schema, options)
 	{
 		DataAccessContextUtility.ValidateSchema(schema, this.Entity);
 		this.Aliaser = new Common.Expressions.Aliaser();
-		this.Provider = dataAccess.Provider;
+		this.Provider = accessor.Provider;
 		this.Session = DataSession.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
@@ -231,11 +231,11 @@ public class DataInsertContext : DataInsertContextBase, IDataMutateContext, Comm
 public class DataUpdateContext : DataUpdateContextBase, IDataMutateContext, Common.Expressions.IAliasable
 {
 	#region 构造函数
-	public DataUpdateContext(DataAccess dataAccess, string name, object data, ICondition criteria, ISchema schema, IDataUpdateOptions options = null) : base(dataAccess, name, data, criteria, schema, options)
+	public DataUpdateContext(DataAccessor accessor, string name, object data, ICondition criteria, ISchema schema, IDataUpdateOptions options = null) : base(accessor, name, data, criteria, schema, options)
 	{
 		DataAccessContextUtility.ValidateSchema(schema, this.Entity);
 		this.Aliaser = new Common.Expressions.Aliaser();
-		this.Provider = dataAccess.Provider;
+		this.Provider = accessor.Provider;
 		this.Session = DataSession.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
@@ -257,11 +257,11 @@ public class DataUpdateContext : DataUpdateContextBase, IDataMutateContext, Comm
 public class DataUpsertContext : DataUpsertContextBase, IDataMutateContext, Common.Expressions.IAliasable
 {
 	#region 构造函数
-	public DataUpsertContext(DataAccess dataAccess, string name, bool isMultiple, object data, ISchema schema, IDataUpsertOptions options = null) : base(dataAccess, name, isMultiple, data, schema, options)
+	public DataUpsertContext(DataAccessor accessor, string name, bool isMultiple, object data, ISchema schema, IDataUpsertOptions options = null) : base(accessor, name, isMultiple, data, schema, options)
 	{
 		DataAccessContextUtility.ValidateSchema(schema, this.Entity);
 		this.Aliaser = new Common.Expressions.Aliaser();
-		this.Provider = dataAccess.Provider;
+		this.Provider = accessor.Provider;
 		this.Session = DataSession.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}
@@ -283,11 +283,11 @@ public class DataUpsertContext : DataUpsertContextBase, IDataMutateContext, Comm
 public class DataSelectContext : DataSelectContextBase, IDataAccessContext, Common.Expressions.IAliasable
 {
 	#region 构造函数
-	public DataSelectContext(DataAccess dataAccess, string name, Type entityType, Grouping grouping, ICondition criteria, ISchema schema, Paging paging, Sorting[] sortings, IDataSelectOptions options = null) : base(dataAccess, name, entityType, grouping, criteria, schema, paging, sortings, options)
+	public DataSelectContext(DataAccessor accessor, string name, Type entityType, Grouping grouping, ICondition criteria, ISchema schema, Paging paging, Sorting[] sortings, IDataSelectOptions options = null) : base(accessor, name, entityType, grouping, criteria, schema, paging, sortings, options)
 	{
 		DataAccessContextUtility.ValidateSchema(schema, this.Entity);
 		this.Aliaser = new Common.Expressions.Aliaser();
-		this.Provider = dataAccess.Provider;
+		this.Provider = accessor.Provider;
 		this.Session = DataSession.GetSession(this);
 		this.Validator = DataEnvironment.Validators.GetValidator(this);
 	}

@@ -972,27 +972,27 @@ namespace Zongsoft.Properties {
         /// <summary>
         ///   查找类似 Missing database connection settings. 的本地化字符串。
         /// </summary>
-        internal static string DataAccess_MissingConnections_Message {
+        internal static string DataAccessor_MissingConnections_Message {
             get {
-                return ResourceManager.GetString("DataAccess.MissingConnections.Message", resourceCulture);
+                return ResourceManager.GetString("DataAccessor.MissingConnections.Message", resourceCulture);
             }
         }
         
         /// <summary>
         ///   查找类似 Missing required Sequence service. 的本地化字符串。
         /// </summary>
-        internal static string DataAccess_MissingSequence_Message {
+        internal static string DataAccessor_MissingSequence_Message {
             get {
-                return ResourceManager.GetString("DataAccess.MissingSequence.Message", resourceCulture);
+                return ResourceManager.GetString("DataAccessor.MissingSequence.Message", resourceCulture);
             }
         }
         
         /// <summary>
         ///   查找类似 No data access name mapping exists for type &apos;{0}&apos;. 的本地化字符串。
         /// </summary>
-        internal static string DataAccess_NameMappingRequired_Message {
+        internal static string DataAccessor_NameMappingRequired_Message {
             get {
-                return ResourceManager.GetString("DataAccess.NameMappingRequired.Message", resourceCulture);
+                return ResourceManager.GetString("DataAccessor.NameMappingRequired.Message", resourceCulture);
             }
         }
         

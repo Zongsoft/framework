@@ -22,7 +22,7 @@ public class DataExplorerTest
 		mapping.Entities.Add(entity);
 		mapping.Commands.Add("Sales.Posting", DataCommandMutability.Update).Parameter("Date", DataType.Date);
 		var anonymous = mapping.Commands.Script("Sample", "SELECT 1");
-		await using var access = new DataAccess("Test", new DataAccessOptions(mapping: mapping));
+		await using var access = new DataAccessor("Test", new DataAccessOptions(mapping: mapping));
 		var explorer = access.Explorer;
 		Assert.Empty(explorer.Probers);
 		var table = await explorer.GetTablatureAsync("SALES.Posting", cancellation);
@@ -132,7 +132,7 @@ public class DataExplorerTest
 		Assert.Same(entity.Properties["B"], entity.Key[0]);
 		Assert.Same(entity.Properties["A"], entity.Key[1]);
 
-		await using var access = new DataAccess("Test", new DataAccessOptions(mapping: mapping));
+		await using var access = new DataAccessor("Test", new DataAccessOptions(mapping: mapping));
 		var cancellation = TestContext.Current.CancellationToken;
 		var table = await access.Explorer.GetTablatureAsync("Sales.Invoice", cancellation);
 

@@ -69,7 +69,7 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 	private interface IGetter : Common.IDataRecordGetter { }
 	private interface ISetter : Common.IDataParameterSetter { }
 
-	private sealed class CustomContext(DataAccess access, User row, DataImportOptions options, bool? omitOptions = null) :
+	private sealed class CustomContext(DataAccessor access, User row, DataImportOptions options, bool? omitOptions = null) :
 		DataImportContext(access, "Security.User", new[] { row }, [nameof(User.UserId), nameof(User.Name)], options), IExtension
 	{
 		public override TFeature GetFeature<TFeature>()
@@ -193,7 +193,7 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 		if(!Global.IsTestingEnabled)
 			return;
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		await accessor.DeleteAsync<UserModel>(Condition.GreaterThanEqual(nameof(UserModel.UserId), 1000));
 
 		var users = Model.Build<UserModel>(COUNT, (model, index) =>
@@ -229,7 +229,7 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 		if(!Global.IsTestingEnabled)
 			return;
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		var condition = Condition.Equal(nameof(UserModel.UserId), USER_ID);
 		var originalName = $"{PREFIX}Constraint:Original";
 		var duplicateName = $"{PREFIX}Constraint:Duplicate";
@@ -275,7 +275,7 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 		if(!Global.IsTestingEnabled)
 			return;
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		var name = $"{PREFIX}Transaction:{Guid.NewGuid():N}";
 		await accessor.DeleteAsync<UserModel>(Condition.Equal(nameof(UserModel.UserId), USER_ID));
 
@@ -319,7 +319,7 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 		if(!Global.IsTestingEnabled)
 			return;
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		var name = $"{PREFIX}TransactionSuppressed:{Guid.NewGuid():N}";
 		var condition = Condition.Equal(nameof(UserModel.UserId), USER_ID);
 		await accessor.DeleteAsync<UserModel>(condition);
@@ -365,7 +365,7 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 		if(!Global.IsTestingEnabled)
 			return;
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		var condition = Condition.In(nameof(UserModel.UserId), [FIRST_USER_ID, SECOND_USER_ID]);
 		await accessor.DeleteAsync<UserModel>(condition);
 
@@ -406,7 +406,7 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 		if(!Global.IsTestingEnabled)
 			return;
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		var condition = Condition.In(nameof(UserModel.UserId), [FIRST_USER_ID, SECOND_USER_ID]);
 		await accessor.DeleteAsync<UserModel>(condition);
 
@@ -443,7 +443,7 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 		if(!Global.IsTestingEnabled)
 			return;
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 
 		var users = Model.Build<UserModel>(COUNT, (model, index) =>
 		{
@@ -477,7 +477,7 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 		if(!Global.IsTestingEnabled)
 			return;
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		await accessor.DeleteAsync<User>(Condition.GreaterThanEqual(nameof(User.UserId), 1000));
 
 		var users = new User[COUNT];
@@ -516,7 +516,7 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 		if(!Global.IsTestingEnabled)
 			return;
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		var users = new User[COUNT];
 
 		for(int i = 0; i < COUNT; i++)
@@ -554,7 +554,7 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 		if(!Global.IsTestingEnabled)
 			return;
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		await accessor.DeleteAsync("Security.User", Condition.GreaterThanEqual(nameof(UserModel.UserId), 1000));
 
 		var data = new Dictionary<string, object>[COUNT];
@@ -603,7 +603,7 @@ public class ImportTest(DatabaseFixture database) : IAsyncDisposable
 		if(!Global.IsTestingEnabled)
 			return;
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		await accessor.DeleteAsync("Security.User", Condition.GreaterThanEqual(nameof(UserModel.UserId), 1000));
 
 		var data = new Dictionary<string, object>[COUNT];

@@ -65,7 +65,7 @@ public partial interface IDataService
 	IDataService Service { get; }
 
 	/// <summary>获取数据访问接口。</summary>
-	IDataAccess DataAccess { get; }
+	IDataAccessor Accessor { get; }
 
 	/// <summary>获取数据服务验证器。</summary>
 	IDataServiceValidator Validator { get; }

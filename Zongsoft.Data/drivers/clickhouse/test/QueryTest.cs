@@ -66,7 +66,7 @@ public class QueryTest(DatabaseFixture database)
 		details.Multiplicity = DataAssociationMultiplicity.Many;
 		details.Links = [new(details, "Tenant", "TenantId"), new(details, "OwnerId", "Id")];
 
-		await using var accessor = new DataAccessProvider().Create("Test", new DataAccessOptions([database.ConnectionSettings], mapping: mapping));
+		await using var accessor = new DataAccessorProvider().Create("Test", new DataAccessOptions([database.ConnectionSettings], mapping: mapping));
 		var tenant = Condition.Equal("TenantId", 1);
 		var filter = ConditionCollection.And(tenant, Condition.In("Id", 1, 2, 3), Condition.NotIn("Amount", 70, 80),
 			Condition.Between("Amount", 20, 30), Condition.Like("Store.Code", "Al%"));
@@ -191,7 +191,7 @@ public class QueryTest(DatabaseFixture database)
 
 		var mapping = new Mapping();
 		mapping.Commands.Add(command);
-		await using var accessor = new DataAccessProvider().Create("Test", new DataAccessOptions([database.ConnectionSettings], mapping: mapping));
+		await using var accessor = new DataAccessorProvider().Create("Test", new DataAccessOptions([database.ConnectionSettings], mapping: mapping));
 		var cancellation = TestContext.Current.CancellationToken;
 		Parameter[] parameters = [new("cities", new[] { "A", "B" }), new("minimum", 1.5000m)];
 		var rows = await accessor.ExecuteAsync<RevenueRow>(command.Name, parameters, new DataExecuteOptions { Strict = true }, cancellation).ToArrayAsync(cancellation);

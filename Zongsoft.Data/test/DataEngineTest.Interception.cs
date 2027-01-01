@@ -67,7 +67,7 @@ partial class DataEngineTest
 			Assert.Equal(["global.enter", "local.enter", "global.ready", "final", "local.ready", "driver",
 				"global.fetch", "local.fetch", "local.fetched", "global.fetched", "local.exit", "global.exit"], calls);
 			Assert.Same(local.Current, global.Current);
-			Assert.Same(access, local.Current.Context.DataAccess);
+			Assert.Same(access, local.Current.Context.Accessor);
 			Assert.Equal(scope.Driver.Name, local.Current.Driver);
 			Assert.Null(local.Current.Reader);
 

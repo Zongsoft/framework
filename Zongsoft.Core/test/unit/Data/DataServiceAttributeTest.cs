@@ -72,7 +72,7 @@ public sealed class DataServiceAttributeTest
 
 		try
 		{
-			var service = new ProbeService(name, provider) { DataAccess = new DataAsyncPipelineTest.TestDataAccess() };
+			var service = new ProbeService(name, provider) { Accessor = new DataAsyncPipelineTest.TestDataAccessor() };
 			Assert.Null(service.Attribute);
 			AssertCondition(service.ConvertCondition("23", out var singular), "Id", 23);
 			Assert.True(singular);

@@ -148,7 +148,7 @@ partial class DataServiceBase<TModel>
 		if(criteria != null)
 		{
 			//获取当前数据服务的实体主键集
-			var keys = this.DataAccess.Mapping.Entities[this.Name].Key;
+			var keys = this.Accessor.Mapping.Entities[this.Name].Key;
 
 			if(keys != null && keys.Length > 0)
 			{
@@ -229,7 +229,7 @@ partial class DataServiceBase<TModel>
 		if(data == null || data.Data == null || !data.HasChanges())
 			return ValueTask.FromResult(0);
 
-		return this.DataAccess.UpdateAsync(this.Name, data, criteria, schema, options, this.OnUpdatingAsync, this.OnUpdatedAsync, cancellation);
+		return this.Accessor.UpdateAsync(this.Name, data, criteria, schema, options, this.OnUpdatingAsync, this.OnUpdatedAsync, cancellation);
 	}
 	#endregion
 

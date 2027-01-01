@@ -20,7 +20,7 @@ public class TimeSeriesTest(DatabaseFixture database)
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, TESTING_DISABLED_REASON);
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		var cancellation = TestContext.Current.CancellationToken;
 		var name = nameof(EnvironmentObservation);
 
@@ -44,7 +44,7 @@ public class TimeSeriesTest(DatabaseFixture database)
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, TESTING_DISABLED_REASON);
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		var timestamp = new DateTime(2098, 1, 1, 0, 0, 0, DateTimeKind.Local);
 		var criteria = GetTimeCriteria(timestamp, timestamp.AddMilliseconds(1));
 
@@ -127,7 +127,7 @@ public class TimeSeriesTest(DatabaseFixture database)
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, TESTING_DISABLED_REASON);
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		var timestamp = new DateTime(2098, 1, 2, 0, 0, 0, DateTimeKind.Local);
 		var criteria = GetTimeCriteria(timestamp, timestamp.AddMinutes(3));
 		var readings = new[]
@@ -175,7 +175,7 @@ public class TimeSeriesTest(DatabaseFixture database)
 
 		Assert.SkipUnless(Global.IsTestingEnabled, TESTING_DISABLED_REASON);
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		var timestamp = new DateTime(2098, 1, 3, 0, 0, 0, DateTimeKind.Local);
 		var criteria = GetTimeCriteria(timestamp, timestamp.AddMilliseconds(COUNT));
 		var readings = Enumerable.Range(0, COUNT)
@@ -211,7 +211,7 @@ public class TimeSeriesTest(DatabaseFixture database)
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, TESTING_DISABLED_REASON);
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		var timestamp = new DateTime(2098, 2, 1, 0, 0, 0, DateTimeKind.Local);
 		var criteria = GetTimeCriteria(timestamp, timestamp.AddMilliseconds(1));
 		var telemetry = new VehicleTelemetry
@@ -255,7 +255,7 @@ public class TimeSeriesTest(DatabaseFixture database)
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, TESTING_DISABLED_REASON);
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		var timestamp = new DateTime(2098, 2, 2, 0, 0, 0, DateTimeKind.Local);
 		var criteria = GetTimeCriteria(timestamp, timestamp.AddMilliseconds(1));
 		var original = CreateVehicle(timestamp, 30, 10);
@@ -283,7 +283,7 @@ public class TimeSeriesTest(DatabaseFixture database)
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, TESTING_DISABLED_REASON);
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		var timestamp = new DateTime(2098, 3, 1, 0, 0, 0, DateTimeKind.Local);
 		var criteria = GetTimeCriteria(timestamp, timestamp.AddMilliseconds(1));
 		var observations = new[]
@@ -320,7 +320,7 @@ public class TimeSeriesTest(DatabaseFixture database)
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, TESTING_DISABLED_REASON);
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		var timestamp = new DateTime(2098, 3, 2, 0, 0, 0, DateTimeKind.Local);
 		var timeCriteria = GetTimeCriteria(timestamp, timestamp.AddMinutes(4));
 		var observations = new[]
@@ -361,7 +361,7 @@ public class TimeSeriesTest(DatabaseFixture database)
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, TESTING_DISABLED_REASON);
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		var timestamp = new DateTime(2098, 4, 1, 0, 0, 0, DateTimeKind.Local);
 		var criteria = GetTimeCriteria(timestamp, timestamp.AddMilliseconds(1));
 		var values = string.Join(',', Enumerable.Repeat("0.125,-0.250,0.375", 128));
@@ -393,7 +393,7 @@ public class TimeSeriesTest(DatabaseFixture database)
 	{
 		Assert.SkipUnless(Global.IsTestingEnabled, TESTING_DISABLED_REASON);
 
-		IDataAccess accessor = _database.Accessor;
+		IDataAccessor accessor = _database.Accessor;
 		var timestamp = new DateTime(2098, 4, 2, 0, 0, 0, DateTimeKind.Local);
 		var criteria = GetTimeCriteria(timestamp, timestamp.AddMilliseconds(2));
 		var waveforms = new[]

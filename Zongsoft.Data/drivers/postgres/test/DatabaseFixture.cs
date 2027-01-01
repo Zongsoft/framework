@@ -26,13 +26,13 @@ public class DatabaseFixture : IAsyncDisposable
 
 		DataEnvironment.Drivers.Add(PostgreSqlDriver.Instance);
 
-		this.Accessor = DataAccessProvider.Instance.GetAccessor("Zongsoft.Data.PostgreSql.Tests", new DataAccessOptions([this.ConnectionSettings], mapping: mapping));
+		this.Accessor = DataAccessorProvider.Instance.GetAccessor("Zongsoft.Data.PostgreSql.Tests", new DataAccessOptions([this.ConnectionSettings], mapping: mapping));
 		this.Accessor.Sequencer.Sequence = new Zongsoft.Data.Tests.SequenceMocker(TimeSpan.FromMilliseconds(10));
 	}
 	#endregion
 
 	#region 公共属性
-	public DataAccess Accessor { get; }
+	public DataAccessor Accessor { get; }
 	public Configuration.PostgreSqlConnectionSettings ConnectionSettings { get; }
 	#endregion
 

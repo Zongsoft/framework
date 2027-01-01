@@ -32,7 +32,7 @@ public sealed class StatementBinderTest : IDisposable
 	[Fact]
 	public async Task BindAsync_DeleteRemovesInlinedParameters()
 	{
-		await using var accessor = new DataAccess("TDengineBinder");
+		await using var accessor = new DataAccessor("TDengineBinder");
 		using var context = new DeleteContext(accessor, _entity.Name);
 		await using var command = new LocalCommand();
 		var parameter = new LocalParameter { ParameterName = "value", Value = 17 };
@@ -56,7 +56,7 @@ public sealed class StatementBinderTest : IDisposable
 	public async Task BindAsync_InsertAwaitsValueAndPreservesParameters(int outcome)
 	{
 		using var cancellation = new CancellationTokenSource();
-		await using var accessor = new DataAccess("TDengineBinder");
+		await using var accessor = new DataAccessor("TDengineBinder");
 		var row = new Row { Value = 17 };
 		var schema = Assert.IsType<Schema>(new SchemaParser(Mapping.Default).Parse(_entity.Name, nameof(Row.Value), typeof(Row)));
 		var member = Assert.Single(schema.Members);
@@ -126,11 +126,11 @@ public sealed class StatementBinderTest : IDisposable
 	{
 		public ValueTask<object> BindAsync(IDataMutateContextBase context, object data, object value, CancellationToken cancellation = default) => callback(context, data, value, cancellation);
 	}
-	private sealed class DeleteContext(IDataAccess accessor, string name) : DataDeleteContextBase(accessor, name, null, null)
+	private sealed class DeleteContext(IDataAccessor accessor, string name) : DataDeleteContextBase(accessor, name, null, null)
 	{
 		public override TFeature GetFeature<TFeature>() => default;
 	}
-	private sealed class InsertContext(IDataAccess accessor, string name, object data, ISchema schema) : DataInsertContextBase(accessor, name, false, data, schema)
+	private sealed class InsertContext(IDataAccessor accessor, string name, object data, ISchema schema) : DataInsertContextBase(accessor, name, false, data, schema)
 	{
 		public override TFeature GetFeature<TFeature>() => default;
 	}

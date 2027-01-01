@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-`Zongsoft.Messaging.Storages.Data` 通过 `IDataAccess` 和预加载的 `DataCommand` 定义保存可靠消息。它支持 SQLite、MySQL、PostgreSQL、SQL Server，程序集本身不直接引用这些数据库的 ADO.NET 包。公共的 `Zongsoft.Messaging.Storages.mapping` 定义命令和参数，各驱动 SQL 则通过 `scripts` 下以命令限定名命名的文件加载。驱动子目录本身提供驱动名，因此其中的文件采用 `mysql/Messaging.Storages.Get.sql` 形式；如果没有驱动子目录、所有脚本平铺在一起，文件名必须采用 `Messaging.Storages.Get-mysql.sql` 形式携带驱动后缀。C# 热路径中不嵌入 SQL 文本。
+`Zongsoft.Messaging.Storages.Data` 通过 `IDataAccessor` 和预加载的 `DataCommand` 定义保存可靠消息。它支持 SQLite、MySQL、PostgreSQL、SQL Server，程序集本身不直接引用这些数据库的 ADO.NET 包。公共的 `Zongsoft.Messaging.Storages.mapping` 定义命令和参数，各驱动 SQL 则通过 `scripts` 下以命令限定名命名的文件加载。驱动子目录本身提供驱动名，因此其中的文件采用 `mysql/Messaging.Storages.Get.sql` 形式；如果没有驱动子目录、所有脚本平铺在一起，文件名必须采用 `Messaging.Storages.Get-mysql.sql` 形式携带驱动后缀。C# 热路径中不嵌入 SQL 文本。
 
 ## 配置
 
@@ -35,9 +35,9 @@ $env:ZONGSOFT_MESSAGING_STORAGE_IDENTIFIER = "broker-storage-01"
 
 从旧版 `nodeId` 选项升级时，必须在工厂首次使用前将相同值设置到 `ZONGSOFT_MESSAGING_STORAGE_IDENTIFIER`。值不变时分区文本保持兼容；若未设置，系统可能改用机器名分区，使旧可靠消息留在原数据库命名空间中。
 
-存储器会快照全部消息元数据和负载字节，通过数据库按 UTC 过期时间过滤，并且不会释放共享的 `IDataAccess`。过期行不会在后台自动删除；如需回收物理空间，请配置运维清理任务。
+存储器会快照全部消息元数据和负载字节，通过数据库按 UTC 过期时间过滤，并且不会释放共享的 `IDataAccessor`。过期行不会在后台自动删除；如需回收物理空间，请配置运维清理任务。
 
-连接设置（`IConnectionSettings`）的完整 `Value` 包含显式主参数与扩展属性，不能直接等同于 ADO.NET 原生连接字符串。本存储通过 `IDataAccess` 执行操作，由所选数据驱动生成原生连接参数；扩展项按该驱动的规则处理。具体契约见 [数据访问配置](../../Zongsoft.Data/README.zh-Hans.md)和 [Core 设置契约](../../Zongsoft.Core/docs/settings.zh-Hans.md)。
+连接设置（`IConnectionSettings`）的完整 `Value` 包含显式主参数与扩展属性，不能直接等同于 ADO.NET 原生连接字符串。本存储通过 `IDataAccessor` 执行操作，由所选数据驱动生成原生连接参数；扩展项按该驱动的规则处理。具体契约见 [数据访问配置](../../Zongsoft.Data/README.zh-Hans.md)和 [Core 设置契约](../../Zongsoft.Core/docs/settings.zh-Hans.md)。
 
 ## 可靠性概念与范围
 
@@ -61,7 +61,7 @@ dotnet add package Zongsoft.Data.SQLite
 - Set 在分区内按标识创建或替换全部持久字段，替换可清除之前的过期时间。
 - Get 过滤过期行并按序数精确匹配主题，不会重建 Broker 确认回调。
 - Remove 返回记录是否存在；Clear 只影响选定主题或分区，不影响其它分区。
-- 释放存储不会释放共享 IDataAccess，该服务由宿主拥有。
+- 释放存储不会释放共享 IDataAccessor，该服务由宿主拥有。
 - 过期筛选不会回收行，应实施有界、按分区限定的维护策略并监控增长。
 
 🚨 数据库备份与命名空间稳定性关系到可靠投递。删除行、改变身份或使用不匹配的表结构都可能丢失待投递消息。写入成功不代表下游业务恰好执行了一次。

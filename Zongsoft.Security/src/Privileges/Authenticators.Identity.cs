@@ -44,7 +44,7 @@ partial class Authenticators
 		#endregion
 
 		#region 重写属性
-		protected override IDataAccess Accessor => Module.Current.Accessor;
+		protected override IDataAccessor Accessor => Module.Current.Accessor;
 		#endregion
 
 		#region 重写方法

@@ -510,7 +510,7 @@ public sealed class DataServiceEventFilterTest
 
 	private sealed class Scope : IAsyncDisposable
 	{
-		private readonly DataAsyncPipelineTest.TestDataAccess _accessor = new();
+		private readonly DataAsyncPipelineTest.TestDataAccessor _accessor = new();
 		private readonly List<IDisposable> _operations = [];
 		private readonly string _name = $"EventFilter_{Guid.NewGuid():N}";
 		public Scope(bool key = true)
@@ -552,23 +552,23 @@ public sealed class DataServiceEventFilterTest
 		}
 	}
 
-	private sealed class Insertion(IDataAccess access, string name, bool multiple, object data, IDataInsertOptions options) : DataInsertContextBase(access, name, multiple, data, null, options)
+	private sealed class Insertion(IDataAccessor access, string name, bool multiple, object data, IDataInsertOptions options) : DataInsertContextBase(access, name, multiple, data, null, options)
 	{
 		public override T GetFeature<T>() => default;
 	}
-	private sealed class Upsertion(IDataAccess access, string name, bool multiple, object data, IDataUpsertOptions options) : DataUpsertContextBase(access, name, multiple, data, null, options)
+	private sealed class Upsertion(IDataAccessor access, string name, bool multiple, object data, IDataUpsertOptions options) : DataUpsertContextBase(access, name, multiple, data, null, options)
 	{
 		public override T GetFeature<T>() => default;
 	}
-	private sealed class Updation(IDataAccess access, string name, object data, ICondition criteria, IDataUpdateOptions options) : DataUpdateContextBase(access, name, data, criteria, null, options)
+	private sealed class Updation(IDataAccessor access, string name, object data, ICondition criteria, IDataUpdateOptions options) : DataUpdateContextBase(access, name, data, criteria, null, options)
 	{
 		public override T GetFeature<T>() => default;
 	}
-	private sealed class Deletion(IDataAccess access, string name, ICondition criteria, IDataDeleteOptions options) : DataDeleteContextBase(access, name, criteria, null, options)
+	private sealed class Deletion(IDataAccessor access, string name, ICondition criteria, IDataDeleteOptions options) : DataDeleteContextBase(access, name, criteria, null, options)
 	{
 		public override T GetFeature<T>() => default;
 	}
-	private sealed class Importation(IDataAccess access, string name, object data) : DataImportContextBase(access, name, data, [])
+	private sealed class Importation(IDataAccessor access, string name, object data) : DataImportContextBase(access, name, data, [])
 	{
 		public override T GetFeature<T>() => default;
 	}

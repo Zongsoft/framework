@@ -41,7 +41,7 @@ public class Module : ApplicationModule<Module.EventRegistry>
 
 	#region 公共属性
 	/// <summary>获取升级模块的数据访问器。</summary>
-	public IDataAccess Accessor => field ??= this.Services.ResolveRequired<IDataAccessProvider>().GetAccessor(this.Name);
+	public IDataAccessor Accessor => field ??= this.Services.ResolveRequired<IDataAccessorProvider>().GetAccessor(this.Name);
 
 	/// <summary>获取升级评估器集合。</summary>
 	public EvaluatorCollection Evaluators { get; }

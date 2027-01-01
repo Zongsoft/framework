@@ -221,7 +221,7 @@ public class ReleaseService(IServiceProvider serviceProvider, DataServiceMutabil
 			return;
 
 		//获取应用程序的标识
-		var applicationId = await this.DataAccess.SelectAsync<uint?>(
+		var applicationId = await this.Accessor.SelectAsync<uint?>(
 			Model.Naming.Get<Models.Application>(),
 			Condition.Equal(nameof(Models.Application.Name), name),
 			nameof(Models.Application.ApplicationId), cancellation).FirstOrDefault(cancellation);
@@ -234,7 +234,7 @@ public class ReleaseService(IServiceProvider serviceProvider, DataServiceMutabil
 				editionModel.ApplicationId = applicationId.Value;
 				editionModel.Name = value;
 				editionModel.Title = value;
-				await this.DataAccess.InsertAsync(editionModel, DataInsertOptions.IgnoreConstraint(), cancellation);
+				await this.Accessor.InsertAsync(editionModel, DataInsertOptions.IgnoreConstraint(), cancellation);
 			}
 
 			return;
@@ -249,7 +249,7 @@ public class ReleaseService(IServiceProvider serviceProvider, DataServiceMutabil
 		if(dictionary.TryGetValue(data => data.Edition, out var edition) && !string.IsNullOrWhiteSpace(edition) && edition != "_")
 			applicationModel.Editions = [Model.Build<ApplicationEdition>(e => e.Name = e.Title = edition)];
 
-		await this.DataAccess.InsertAsync(applicationModel, $"*,{nameof(Models.Application.Editions)}{{*}}", DataInsertOptions.IgnoreConstraint(), cancellation);
+		await this.Accessor.InsertAsync(applicationModel, $"*,{nameof(Models.Application.Editions)}{{*}}", DataInsertOptions.IgnoreConstraint(), cancellation);
 	}
 	#endregion
 

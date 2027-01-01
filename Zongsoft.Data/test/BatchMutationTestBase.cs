@@ -10,7 +10,7 @@ using Zongsoft.Data.Tests.Models;
 
 namespace Zongsoft.Data.Tests;
 
-public abstract class BatchMutationTestBase(IDataAccess accessor, bool enabled, bool returning, Type constraintException = null)
+public abstract class BatchMutationTestBase(IDataAccessor accessor, bool enabled, bool returning, Type constraintException = null)
 {
 	#region 公共方法
 	[Theory]
@@ -307,7 +307,7 @@ public abstract class BatchMutationTestBase(IDataAccess accessor, bool enabled, 
 	#endregion
 
 	#region 私有方法
-	private static async ValueTask DeleteLogsAsync(IDataAccess accessor, string marker)
+	private static async ValueTask DeleteLogsAsync(IDataAccessor accessor, string marker)
 	{
 		var command = accessor.Mapping.Commands.Add($"DeleteBatchLogs_{marker}", DataCommandMutability.Delete)
 			.Script("MsSql", "DELETE FROM [Log] WHERE [Target]=@Target")

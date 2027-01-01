@@ -25,7 +25,7 @@ Probing and execution use the same parameter types. Declare arrays by element ty
 
 ## When to Use This Driver
 
-Choose this package when a Zongsoft data model is stored in PostgreSQL. The public application contract remains `IDataAccess`/`IDataService<T>`; this package translates expressions and mutations into the database dialect and creates connections through Npgsql.
+Choose this package when a Zongsoft data model is stored in PostgreSQL. The public application contract remains `IDataAccessor`/`IDataService<T>`; this package translates expressions and mutations into the database dialect and creates connections through Npgsql.
 
 The dialect owns PostgreSQL identifiers, RETURNING clauses, paging, parameters, arrays/custom types where supported, and bulk import. Schema search paths and server extensions remain explicit deployment choices.
 
@@ -55,7 +55,7 @@ The development driver uses Npgsql 11.0.0. It does not support `Multiplexing`. F
 
 The `driver` value is case-insensitive but should use the canonical `PostgreSQL` spelling. The `value` follows the [Core settings contract](../../../Zongsoft.Core/docs/settings.md): it contains explicit driver parameters and extension properties. `GetOptions()` maps driver parameters to the native options consumed by Npgsql; extension properties remain in the framework settings and its complete `Value`. For native provider capabilities, consult the [provider documentation](https://www.npgsql.org/doc/) for supported keywords.
 
-> 💡 Keep entity mappings, criteria, paging, transactions, and `IDataAccess` usage in the shared [Zongsoft.Data guide](../../README.md). Switching drivers should not require application services to depend on provider connection classes.
+> 💡 Keep entity mappings, criteria, paging, transactions, and `IDataAccessor` usage in the shared [Zongsoft.Data guide](../../README.md). Switching drivers should not require application services to depend on provider connection classes.
 
 The connection string uses [this driver's public settings model](src/Configuration/PostgreSqlConnectionSettings.cs), which does not necessarily expose every underlying SDK keyword. Examples target local test environments only. Prepare databases, accounts and permissions, and replace explicitly marked test credentials; this is not a server initialization script.
 
@@ -68,7 +68,7 @@ using Zongsoft.Data;
 using Zongsoft.Services;
 
 var provider = ApplicationContext.Current.Services
-	.ResolveRequired<Zongsoft.Services.IServiceProvider<IDataAccess>>();
+	.ResolveRequired<Zongsoft.Services.IServiceProvider<IDataAccessor>>();
 var data = provider.GetService("Application")
 	?? throw new InvalidOperationException("Data accessor not found.");
 Console.WriteLine(data.Name);
@@ -78,11 +78,11 @@ See the [Data plugin example](../../README.md#plugin-quickstart) for host config
 
 ## Runtime Behavior
 
-With Data 8.5.0 (in development), the integer expression `Flags ^ 3` means bitwise XOR and maps to PostgreSQL’s `Flags # 3`.
+With Data 9.0.0 (in development), the integer expression `Flags ^ 3` means bitwise XOR and maps to PostgreSQL’s `Flags # 3`.
 
 Map `type="date"` to `DateOnly` and `type="time"` to `TimeOnly` for times of day. Use `type="interval"` with `TimeSpan` for durations.
 
-Use the asynchronous methods on `IDataAccess` / `IDataService<T>` and consume query results with `await foreach`. Await transaction completion, rollback, and resource disposal. Imports accept in-memory collections and asynchronous sources, and operations propagate cancellation tokens.
+Use the asynchronous methods on `IDataAccessor` / `IDataService<T>` and consume query results with `await foreach`. Await transaction completion, rollback, and resource disposal. Imports accept in-memory collections and asynchronous sources, and operations propagate cancellation tokens.
 
 🚨 Never commit production connection strings. Use deployment-time configuration or a secret provider, grant the database identity only the required permissions, and verify destructive mutations against a disposable database first.
 
@@ -98,7 +98,7 @@ Catching a statement error or handling the `Error` event can leave the transacti
 
 ## Compatibility and Testing
 
-The host must provide `Zongsoft.Core` 8.10.0 or later and load `Zongsoft.Data` 8.5.0 or later.
+The host must provide `Zongsoft.Core` 9.0.0 or later and load `Zongsoft.Data` 9.0.0 or later.
 
 Database behavior is not completely portable. Verify identifier casing, null and comparison rules, date/time precision, generated values, transaction semantics, and bulk-import constraints on the same server/provider versions used in production. Repository tests require an explicitly configured disposable database and are not ordinary offline unit tests.
 
@@ -117,7 +117,7 @@ Follow the [driver container test instructions](../../README.md#driver-tests) us
 
 Compose this feature through the host; a package reference supplies compile-time APIs, while plugin loading also requires deployed manifests and runtime assets. See [the complete plugin workflow](../../../Zongsoft.Plugins/README.md).
 
-The manifest adds the driver to `/Workbench/Data/Drivers` and the connection-settings registry. Configure the exact driver key shown above, deploy the application's mapping, then obtain IDataAccess from the host. Database creation/migration remains an explicit application operation.
+The manifest adds the driver to `/Workbench/Data/Drivers` and the connection-settings registry. Configure the exact driver key shown above, deploy the application's mapping, then obtain IDataAccessor from the host. Database creation/migration remains an explicit application operation.
 
 | Runtime artifact | Source of truth |
 | --- | --- |

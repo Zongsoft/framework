@@ -22,14 +22,14 @@ namespace Zongsoft.Data;
 public abstract class DataAccessContextBase<TOptions> : IDataAccessContextBase<TOptions>, IDisposable where TOptions : IDataOptions
 {
 	#region 构造函数
-	protected DataAccessContextBase(IDataAccess dataAccess, string name, DataAccessMethod method, TOptions options)
+	protected DataAccessContextBase(IDataAccessor accessor, string name, DataAccessMethod method, TOptions options)
 	{
 		if(string.IsNullOrEmpty(name))
 			throw new ArgumentNullException(nameof(name));
 
 		this.Name = name;
 		this.Method = method;
-		this.DataAccess = dataAccess ?? throw new ArgumentNullException(nameof(dataAccess));
+		this.Accessor = accessor ?? throw new ArgumentNullException(nameof(accessor));
 		this.Options = options ?? throw new ArgumentNullException(nameof(options));
 	}
 	#endregion
@@ -42,7 +42,7 @@ public abstract class DataAccessContextBase<TOptions> : IDataAccessContextBase<T
 	public DataAccessMethod Method { get; }
 
 	/// <summary>获取当前上下文关联的数据访问器。</summary>
-	public IDataAccess DataAccess { get; }
+	public IDataAccessor Accessor { get; }
 
 	/// <summary>获取当前上下文关联的用户主体。</summary>
 	public System.Security.Claims.ClaimsPrincipal Principal => Services.ApplicationContext.Current?.Principal;

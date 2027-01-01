@@ -27,7 +27,7 @@ namespace Zongsoft.Security.Privileges;
 public partial class RoleService : RoleServiceBase<RoleModel>
 {
 	#region 重写方法
-	protected override IDataAccess Accessor => Module.Current.Accessor;
+	protected override IDataAccessor Accessor => Module.Current.Accessor;
 	protected override ICondition GetCriteria(Identifier identifier)
 	{
 		if(identifier.TryGetValue<uint>(Roles.Identifiers.Role, out var roleId))

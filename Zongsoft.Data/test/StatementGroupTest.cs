@@ -304,13 +304,13 @@ public class StatementGroupTest
 			Mapping.Default.Entities.Add(this.Child);
 			var navigation = this.Root.Properties.Complex(nameof(Row.Children), this.Child.Name, false, DataAssociationMultiplicity.Many);
 			navigation.Links = [new DataAssociationLink(navigation, nameof(Row.Value))];
-			this.Access = new DataAccess("Groups");
+			this.Access = new DataAccessor("Groups");
 			this.Access.Provider.Multiplexer = new Multiplexer(new DataConnectorTest.DataSourceMocker(this.Driver));
 		}
 		public DataEntity Root { get; }
 		public DataEntity Child { get; }
 		public Driver Driver { get; } = new();
-		public DataAccess Access { get; }
+		public DataAccessor Access { get; }
 		public async ValueTask DisposeAsync()
 		{
 			try { await this.Access.DisposeAsync(); }

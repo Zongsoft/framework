@@ -180,12 +180,12 @@ partial class DataServiceBase<TModel>
 		if(sortings == null || sortings.Length == 0)
 			sortings = this.GetDefaultSortings();
 
-		return this.DataAccess.SelectAsync<TModel>(this.Name, criteria, schema, paging, options, sortings, this.OnSelectingAsync, this.OnSelectedAsync, cancellation);
+		return this.Accessor.SelectAsync<TModel>(this.Name, criteria, schema, paging, options, sortings, this.OnSelectingAsync, this.OnSelectedAsync, cancellation);
 	}
 
 	protected virtual IAsyncEnumerable<T> OnSelectAsync<T>(Grouping grouping, ICondition criteria, ISchema schema, Paging paging, Sorting[] sortings, DataSelectOptions options, CancellationToken cancellation)
 	{
-		return this.DataAccess.SelectAsync<T>(this.Name, grouping, criteria, schema, paging, options, sortings, this.OnSelectingAsync, this.OnSelectedAsync, cancellation);
+		return this.Accessor.SelectAsync<T>(this.Name, grouping, criteria, schema, paging, options, sortings, this.OnSelectingAsync, this.OnSelectedAsync, cancellation);
 	}
 	#endregion
 }

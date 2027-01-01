@@ -35,7 +35,7 @@ public partial class UserService : UserServiceBase<UserModel>
 	#endregion
 
 	#region 重写方法
-	protected override IDataAccess Accessor => Module.Current.Accessor;
+	protected override IDataAccessor Accessor => Module.Current.Accessor;
 	protected override IServiceProvider Services => Module.Current.Services;
 	protected override ICondition GetCriteria(Identifier identifier)
 	{

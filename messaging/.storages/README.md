@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-Hans.md)
 
-`Zongsoft.Messaging.Storages.Data` stores reliable Zongsoft messages through `IDataAccess` and preloaded `DataCommand` definitions. It supports SQLite, MySQL, PostgreSQL, and SQL Server without referencing their ADO.NET packages directly. A shared `Zongsoft.Messaging.Storages.mapping` defines the commands and parameters; driver-specific SQL is loaded from qualified-name files under `scripts`. A driver subdirectory supplies the driver name, so its files are named like `mysql/Messaging.Storages.Get.sql`. When scripts are placed together without driver subdirectories, their names must include the driver suffix, such as `Messaging.Storages.Get-mysql.sql`. The C# hot path contains no embedded SQL text.
+`Zongsoft.Messaging.Storages.Data` stores reliable Zongsoft messages through `IDataAccessor` and preloaded `DataCommand` definitions. It supports SQLite, MySQL, PostgreSQL, and SQL Server without referencing their ADO.NET packages directly. A shared `Zongsoft.Messaging.Storages.mapping` defines the commands and parameters; driver-specific SQL is loaded from qualified-name files under `scripts`. A driver subdirectory supplies the driver name, so its files are named like `mysql/Messaging.Storages.Get.sql`. When scripts are placed together without driver subdirectories, their names must include the driver suffix, such as `Messaging.Storages.Get-mysql.sql`. The C# hot path contains no embedded SQL text.
 
 ## Configuration
 
@@ -35,9 +35,9 @@ The four factory paths end in `Sqlite`, `MySql`, `PostgreSql`, and `MsSql`. Each
 
 When upgrading from the former `nodeId` option, set `ZONGSOFT_MESSAGING_STORAGE_IDENTIFIER` to the same value before the factories are first used. The partition text remains compatible when the value is unchanged; omitting it may select the machine-name partition and leave previous reliable messages in the old database namespace.
 
-The storage snapshots all message metadata and payload bytes, uses native UTC expiration filtering, and never disposes the shared `IDataAccess`. Expired rows are not removed in the background; schedule an operational cleanup if physical reclamation is required.
+The storage snapshots all message metadata and payload bytes, uses native UTC expiration filtering, and never disposes the shared `IDataAccessor`. Expired rows are not removed in the background; schedule an operational cleanup if physical reclamation is required.
 
-The complete `IConnectionSettings.Value` includes explicit main parameters and extension properties; it is not necessarily an ADO.NET native connection string. This storage executes operations through `IDataAccess`, with the selected data driver generating native connection parameters and handling extension entries according to its own rules. See [data access configuration](../../Zongsoft.Data/README.md) and the [Core settings contract](../../Zongsoft.Core/docs/settings.md).
+The complete `IConnectionSettings.Value` includes explicit main parameters and extension properties; it is not necessarily an ADO.NET native connection string. This storage executes operations through `IDataAccessor`, with the selected data driver generating native connection parameters and handling extension entries according to its own rules. See [data access configuration](../../Zongsoft.Data/README.md) and the [Core settings contract](../../Zongsoft.Core/docs/settings.md).
 
 ## Reliability Concepts and Scope
 
@@ -61,7 +61,7 @@ The complete configuration fragments above assume a ZeroMQ broker host already e
 - Set creates or replaces all persisted fields for the identifier in the partition; replacing a record can clear its previous expiration.
 - Get filters expired rows and matches topic names ordinally; it does not reconstruct a broker acknowledgment callback.
 - Remove reports whether a record existed. Clear affects the selected topic or partition, not unrelated partitions.
-- Disposing storage does not dispose the shared IDataAccess. The host owns that service.
+- Disposing storage does not dispose the shared IDataAccessor. The host owns that service.
 - Expiration filtering does not reclaim rows. Implement a bounded, partition-aware maintenance policy and monitor storage growth.
 
 🚨 Database backup and namespace stability matter to reliable delivery. Deleting rows, changing identity or using a mismatched schema can lose pending messages. A successful write is not proof that downstream business processing occurred exactly once.

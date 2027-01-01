@@ -169,20 +169,20 @@ namespace Zongsoft.Data.Properties {
         }
         
         /// <summary>
-        ///   查找类似 Missing required sequencer of the &apos;{0}&apos; DataAccess. 的本地化字符串。
+        ///   查找类似 Missing required sequencer of the &apos;{0}&apos; DataAccessor. 的本地化字符串。
         /// </summary>
-        internal static string DataAccess_MissingSequencer_Message {
+        internal static string DataAccessor_MissingSequencer_Message {
             get {
-                return ResourceManager.GetString("DataAccess.MissingSequencer.Message", resourceCulture);
+                return ResourceManager.GetString("DataAccessor.MissingSequencer.Message", resourceCulture);
             }
         }
         
         /// <summary>
         ///   查找类似 Unsupported data access &apos;{0}&apos; operation. 的本地化字符串。
         /// </summary>
-        internal static string DataAccess_OperationUnsupported_Message {
+        internal static string DataAccessor_OperationUnsupported_Message {
             get {
-                return ResourceManager.GetString("DataAccess.OperationUnsupported.Message", resourceCulture);
+                return ResourceManager.GetString("DataAccessor.OperationUnsupported.Message", resourceCulture);
             }
         }
         

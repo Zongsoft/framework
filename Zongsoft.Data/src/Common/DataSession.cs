@@ -102,7 +102,7 @@ public partial class DataSession : IAsyncDisposable
 	internal static DataSession GetSession(IDataAccessContext context)
 	{
 		var provider = context.Provider;
-		ObjectDisposedException.ThrowIf(provider == null, context.DataAccess);
+		ObjectDisposedException.ThrowIf(provider == null, context.Accessor);
 
 		var multiplexer = provider.Multiplexer;
 		var current = TransactionContext.Current;

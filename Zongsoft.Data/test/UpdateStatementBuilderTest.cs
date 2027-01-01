@@ -162,9 +162,9 @@ public sealed class UpdateStatementBuilderTest
 		Assert.Same(child, Assert.IsType<UpdateStatement>(Assert.Single(statement.Slaves)).Table.Entity);
 	}
 
-	private static DataAccess CreateAccess()
+	private static DataAccessor CreateAccess()
 	{
-		var access = new DataAccess("Updates", new DataAccessOptions(mapping: new Mapping()));
+		var access = new DataAccessor("Updates", new DataAccessOptions(mapping: new Mapping()));
 		access.Provider.Multiplexer = new Multiplexer(new DataConnectorTest.DataSourceMocker());
 		return access;
 	}
@@ -184,7 +184,7 @@ public sealed class UpdateStatementBuilderTest
 		navigation.Links = [new(navigation, "Id")];
 	}
 
-	private static async Task<UpdateStatement> BuildAsync(DataAccess access, object data, string members, bool multiple)
+	private static async Task<UpdateStatement> BuildAsync(DataAccessor access, object data, string members, bool multiple)
 	{
 		var cancellation = TestContext.Current.CancellationToken;
 		var schema = new SchemaParser(access.Mapping).Parse("Order", members, data.GetType());

@@ -28,7 +28,7 @@ public class DataSourceSelectorTest
 
 		try
 		{
-			await using var accessor = new DataAccess("Selector");
+			await using var accessor = new DataAccessor("Selector");
 			using var context = new DataExecuteContextMocker(accessor, command.QualifiedName);
 
 			Assert.Same(primary, selector.GetSource(context));
@@ -52,7 +52,7 @@ public class DataSourceSelectorTest
 
 		try
 		{
-			await using var accessor = new DataAccess("Selector");
+			await using var accessor = new DataAccessor("Selector");
 			using var context = new DataExecuteContextMocker(accessor, command.QualifiedName);
 
 			Assert.Same(fallback, selector.GetSource(context));
@@ -89,7 +89,7 @@ public class DataSourceSelectorTest
 		if(defaultScript)
 			command.Script("Default", "SELECT 3");
 
-		await using var access = new DataAccess("Test", new DataAccessOptions(mapping: mapping));
+		await using var access = new DataAccessor("Test", new DataAccessOptions(mapping: mapping));
 		access.Provider.Multiplexer = providers;
 		var cancellation = TestContext.Current.CancellationToken;
 
@@ -117,7 +117,7 @@ public class DataSourceSelectorTest
 	public async Task ProberWithoutFeaturePreservesDeclarationsAsync()
 	{
 		var providers = new Sources(new DataSourceMocker("Test", "Sample"), new DataSourceMocker("Test#1", "sample"));
-		await using var access = new DataAccess("Test", new DataAccessOptions(mapping: new Mapping()));
+		await using var access = new DataAccessor("Test", new DataAccessOptions(mapping: new Mapping()));
 		access.Provider.Multiplexer = providers;
 		var prober = Assert.Single(access.Explorer.Probers);
 		var cancellation = TestContext.Current.CancellationToken;
@@ -153,7 +153,7 @@ public class DataSourceSelectorTest
 		secondary.Features.Set<IProberFeature>(new Feature());
 		var mapping = new Mapping();
 		var command = mapping.Commands.Add("Sales.Daily", DataCommandType.Procedure);
-		await using var access = new DataAccess("Test", new DataAccessOptions(mapping: mapping));
+		await using var access = new DataAccessor("Test", new DataAccessOptions(mapping: mapping));
 		access.Provider.Multiplexer = new Sources(secondary, primary);
 		var prober = Assert.Single(access.Explorer.Probers);
 		primary.Features.Set<IProberFeature>(null);
@@ -220,7 +220,7 @@ public class DataSourceSelectorTest
 		return command;
 	}
 
-	private sealed class DataExecuteContextMocker(IDataAccess accessor, string name) : DataExecuteContextBase(accessor, name, false, null, null)
+	private sealed class DataExecuteContextMocker(IDataAccessor accessor, string name) : DataExecuteContextBase(accessor, name, false, null, null)
 	{
 		public override TFeature GetFeature<TFeature>() => default;
 	}

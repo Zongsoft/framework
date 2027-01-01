@@ -24,12 +24,12 @@ public class DatabaseFixture : IAsyncDisposable
 		var mapping = new Mapping.LoaderCollection(Metadata.Profiles.MetadataFileLoader.Default).GetMapping();
 		DataEnvironment.Drivers.Add(TDengineDriver.Instance);
 
-		this.Accessor = DataAccessProvider.Instance.GetAccessor("Zongsoft.Data.TDengine.Tests", new DataAccessOptions([this.ConnectionSettings], mapping: mapping));
+		this.Accessor = DataAccessorProvider.Instance.GetAccessor("Zongsoft.Data.TDengine.Tests", new DataAccessOptions([this.ConnectionSettings], mapping: mapping));
 	}
 	#endregion
 
 	#region 公共属性
-	public DataAccess Accessor { get; }
+	public DataAccessor Accessor { get; }
 	public Configuration.TDengineConnectionSettings ConnectionSettings { get; }
 	#endregion
 

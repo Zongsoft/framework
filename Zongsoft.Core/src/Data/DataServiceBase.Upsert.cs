@@ -198,7 +198,7 @@ partial class DataServiceBase<TModel>
 			return ValueTask.FromResult(0);
 
 		//执行数据引擎的增改操作
-		return this.DataAccess.UpsertAsync(this.Name, data, schema, options, this.OnUpsertingAsync, this.OnUpsertedAsync, cancellation);
+		return this.Accessor.UpsertAsync(this.Name, data, schema, options, this.OnUpsertingAsync, this.OnUpsertedAsync, cancellation);
 	}
 
 	protected virtual ValueTask<int> OnUpsertManyAsync(IAsyncEnumerable<IDataDictionary<TModel>> items, ISchema schema, DataUpsertOptions options, CancellationToken cancellation)
@@ -207,7 +207,7 @@ partial class DataServiceBase<TModel>
 			return ValueTask.FromResult(0);
 
 		//执行数据引擎的增改操作
-		return this.DataAccess.UpsertManyAsync(this.Name, items, schema, options, this.OnUpsertingAsync, this.OnUpsertedAsync, cancellation);
+		return this.Accessor.UpsertManyAsync(this.Name, items, schema, options, this.OnUpsertingAsync, this.OnUpsertedAsync, cancellation);
 	}
 	#endregion
 }

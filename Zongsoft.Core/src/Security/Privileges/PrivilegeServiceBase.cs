@@ -35,7 +35,7 @@ public abstract class PrivilegeServiceBase<TPrivilege> : IPrivilegeService<TPriv
 	#endregion
 
 	#region 保护属性
-	protected abstract IDataAccess Accessor { get; }
+	protected abstract IDataAccessor Accessor { get; }
 	protected virtual ClaimsPrincipal Principal => ApplicationContext.Current?.Principal;
 	#endregion
 

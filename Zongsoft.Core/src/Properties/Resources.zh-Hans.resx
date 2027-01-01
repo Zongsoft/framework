@@ -690,10 +690,10 @@
   <data name="StateHandler.InvalidContext.Message" xml:space="preserve">
 		<value>状态上下文的类型无效。</value>
 	</data>
-  <data name="DataAccess.MissingConnections.Message" xml:space="preserve">
+  <data name="DataAccessor.MissingConnections.Message" xml:space="preserve">
 		<value>缺少数据库连接设置。</value>
 	</data>
-  <data name="DataAccess.MissingSequence.Message" xml:space="preserve">
+  <data name="DataAccessor.MissingSequence.Message" xml:space="preserve">
 		<value>缺少必需的序号服务。</value>
 	</data>
   <data name="Authentication.MissingToken.Message" xml:space="preserve">
@@ -876,7 +876,7 @@
   <data name="Criteria.UndefinedCondition.Message" xml:space="preserve">
 		<value>“{1}”类型中未定义“{0}”条件。</value>
 	</data>
-  <data name="DataAccess.NameMappingRequired.Message" xml:space="preserve">
+  <data name="DataAccessor.NameMappingRequired.Message" xml:space="preserve">
 		<value>“{0}”类型缺少数据访问名称映射。</value>
 	</data>
   <data name="DataAssociation.InvalidAnchor.Message" xml:space="preserve">

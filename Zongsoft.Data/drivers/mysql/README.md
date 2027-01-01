@@ -33,7 +33,7 @@ Choose either named parameters (`@name` or `?name`) or positional parameters (ba
 
 ## When to Use This Driver
 
-Choose this package when a Zongsoft data model is stored in MySQL. The public application contract remains `IDataAccess`/`IDataService<T>`; this package translates expressions and mutations into the database dialect and creates connections through MySqlConnector.
+Choose this package when a Zongsoft data model is stored in MySQL. The public application contract remains `IDataAccessor`/`IDataService<T>`; this package translates expressions and mutations into the database dialect and creates connections through MySqlConnector.
 
 The dialect owns MySQL quoting, generated-value retrieval, paging, parameters, and bulk import. Confirm server SQL modes and character sets because they can change validation and comparison behavior.
 
@@ -61,7 +61,7 @@ Deploy `Zongsoft.Data.MySql.plugin` with the assembly. Its manifest registers th
 
 The `driver` value is case-insensitive but should use the canonical `MySql` spelling. The `value` follows the [Core settings contract](../../../Zongsoft.Core/docs/settings.md): it contains explicit driver parameters and extension properties. `GetOptions()` maps driver parameters to the native options consumed by MySqlConnector; extension properties remain in the framework settings and its complete `Value`. For native provider capabilities, consult the [provider documentation](https://mysqlconnector.net/) for supported keywords.
 
-> 💡 Keep entity mappings, criteria, paging, transactions, and `IDataAccess` usage in the shared [Zongsoft.Data guide](../../README.md). Switching drivers should not require application services to depend on provider connection classes.
+> 💡 Keep entity mappings, criteria, paging, transactions, and `IDataAccessor` usage in the shared [Zongsoft.Data guide](../../README.md). Switching drivers should not require application services to depend on provider connection classes.
 
 The connection string uses [this driver's public settings model](src/Configuration/MySqlConnectionSettings.cs), which does not necessarily expose every underlying SDK keyword. Examples target local test environments only. Prepare databases, accounts and permissions, and replace explicitly marked test credentials; this is not a server initialization script.
 
@@ -74,7 +74,7 @@ using Zongsoft.Data;
 using Zongsoft.Services;
 
 var provider = ApplicationContext.Current.Services
-	.ResolveRequired<Zongsoft.Services.IServiceProvider<IDataAccess>>();
+	.ResolveRequired<Zongsoft.Services.IServiceProvider<IDataAccessor>>();
 var data = provider.GetService("Application")
 	?? throw new InvalidOperationException("Data accessor not found.");
 Console.WriteLine(data.Name);
@@ -86,7 +86,7 @@ See the [Data plugin example](../../README.md#plugin-quickstart) for host config
 
 Use `DateOnly` for `DATE` and `TimeOnly` for a time of day in `TIME`. Bulk imports preserve up to six fractional digits, subject to column precision. Read negative durations and durations of 24 hours or more as `TimeSpan`.
 
-Use the asynchronous methods on `IDataAccess` / `IDataService<T>` and consume query results with `await foreach`. Await transaction completion, rollback, and resource disposal. Imports accept in-memory collections and asynchronous sources, and operations propagate cancellation tokens.
+Use the asynchronous methods on `IDataAccessor` / `IDataService<T>` and consume query results with `await foreach`. Await transaction completion, rollback, and resource disposal. Imports accept in-memory collections and asynchronous sources, and operations propagate cancellation tokens.
 
 🚨 Never commit production connection strings. Use deployment-time configuration or a secret provider, grant the database identity only the required permissions, and verify destructive mutations against a disposable database first.
 
@@ -123,7 +123,7 @@ The driver attempts to dispose the reader and commands and drop the temporary ta
 
 ## Compatibility and Testing
 
-The host must provide `Zongsoft.Core` 8.10.0 or later and load `Zongsoft.Data` 8.5.0 or later.
+The host must provide `Zongsoft.Core` 9.0.0 or later and load `Zongsoft.Data` 9.0.0 or later.
 
 `ReturningSafetyTest` includes trigger scenarios and requires permission to create triggers. When binary logging is enabled, non-administrative trigger creation must also be allowed; the supplied test configuration sets `log_bin_trust_function_creators=1`.
 
@@ -144,7 +144,7 @@ Follow the [driver container test instructions](../../README.md#driver-tests) us
 
 Compose this feature through the host; a package reference supplies compile-time APIs, while plugin loading also requires deployed manifests and runtime assets. See [the complete plugin workflow](../../../Zongsoft.Plugins/README.md).
 
-The manifest adds the driver to `/Workbench/Data/Drivers` and the connection-settings registry. Configure the exact driver key shown above, deploy the application's mapping, then obtain IDataAccess from the host. Database creation/migration remains an explicit application operation.
+The manifest adds the driver to `/Workbench/Data/Drivers` and the connection-settings registry. Configure the exact driver key shown above, deploy the application's mapping, then obtain IDataAccessor from the host. Database creation/migration remains an explicit application operation.
 
 | Runtime artifact | Source of truth |
 | --- | --- |

@@ -206,7 +206,7 @@ public class ReturningFeatureTest
 			return ValueTask.CompletedTask;
 		});
 
-		var access = (DataAccess)fixture.Context.DataAccess;
+		var access = (DataAccessor)fixture.Context.Accessor;
 		var name = fixture.Context.Name;
 		using var select = new DataSelectContext(access, name, typeof(Row), null, null, null, null, null);
 		Assert.Throws<NotSupportedException>(() => new DataUpdateContext(access, name, new Row(), null, null, fixture.Options));
@@ -409,7 +409,7 @@ public class ReturningFeatureTest
 
 	private sealed class Fixture : IAsyncDisposable
 	{
-		private readonly DataAccess _access;
+		private readonly DataAccessor _access;
 		public Fixture(bool suppressed = false)
 		{
 			var entity = new DataEntity(null, $"ReturningFeature{Guid.NewGuid():N}");
@@ -421,7 +421,7 @@ public class ReturningFeatureTest
 			if(suppressed)
 				this.Source.Features.Set<ITransactionFeature>(new TransactionFeature(true));
 
-			_access = new DataAccess("ReturningFeature");
+			_access = new DataAccessor("ReturningFeature");
 			_access.Provider.Multiplexer = new Multiplexer(this.Source);
 			this.Options = DataUpdateOptions.Return(ReturningKind.Newer, nameof(Row.Value)).Build();
 			this.Context = new DataUpdateContext(_access, entity.Name, new Row { Value = 2 }, Condition.Equal(nameof(Row.Value), 1),

@@ -17,18 +17,14 @@
 
 它的核心思路很简单：用声明式写法描述要访问的数据形状和实体关系，由数据引擎生成 SQL。这样，大多数查询、写入和导航访问都不需要手写 SQL 或类 SQL 字符串。
 
-本页的实例映射 API 适用于开发版 `Zongsoft.Data` 8.5.0 和 `Zongsoft.Core` 8.10.0。宿主和插件应使用配套的程序集，直接使用映射的代码需要重新编译。
-
-`Zongsoft.Data` 8.4.0 需要 `Zongsoft.Core` 8.9.0 或更高版本及配套的数据库驱动。宿主加载的 Core 程序集须提供 `IDataExecuteOptions.Strict`，且事务的 `CommitAsync` 和 `RollbackAsync` 须返回 `Task`。调用这些方法的应用和插件应使用配套的 Core 重新编译。
-
-与 Data 8.4.0 配套的驱动版本如下。按实际使用的数据库选用驱动。宿主与插件应加载同一份 Core 和 Data，混用旧程序集可能在批量写入或提交时触发类型加载或方法缺失错误。
+本页面向开发版 `Zongsoft.Core` 9.0.0 和 `Zongsoft.Data` 9.0.0。宿主和插件应加载同一组程序集。请根据数据库选择下表中的配套驱动。
 
 | 驱动包 | 版本 | 驱动包 | 版本 |
 | --- | --- | --- | --- |
-| `Zongsoft.Data.SQLite` | 4.3.0 | `Zongsoft.Data.DuckDB` | 1.3.0 |
-| `Zongsoft.Data.MySql` | 8.3.0 | `Zongsoft.Data.MsSql` | 8.3.0 |
-| `Zongsoft.Data.PostgreSql` | 2.3.0 | `Zongsoft.Data.ClickHouse` | 3.3.0 |
-| `Zongsoft.Data.Influx` | 1.3.0 | `Zongsoft.Data.TDengine` | 3.3.0 |
+| `Zongsoft.Data.SQLite` | 4.4.0 | `Zongsoft.Data.DuckDB` | 1.4.0 |
+| `Zongsoft.Data.MySql` | 8.4.0 | `Zongsoft.Data.MsSql` | 8.4.0 |
+| `Zongsoft.Data.PostgreSql` | 2.4.0 | `Zongsoft.Data.ClickHouse` | 3.4.0 |
+| `Zongsoft.Data.Influx` | 1.4.0 | `Zongsoft.Data.TDengine` | 3.4.0 |
 
 <a name="feature"></a>
 ## 特性
@@ -115,7 +111,7 @@ statement.Features.Set<IStatementExecutionFeature>(existing == null ? feature :
 <a name="plugin-quickstart"></a>
 ## 真实插件用例：Discussions
 
-[Discussions](../../discussions/README.zh-Hans.md) 是使用数据引擎的论坛模块。将其与引擎及数据库驱动一起部署，应用服务通过公共 `IDataAccess` 和 `IDataService<T>` 契约访问数据。
+[Discussions](../../discussions/README.zh-Hans.md) 是使用数据引擎的论坛模块。将其与引擎及数据库驱动一起部署，应用服务通过公共 `IDataAccessor` 和 `IDataService<T>` 契约访问数据。
 
 ### 1. 部署模块、引擎与驱动
 
@@ -138,14 +134,14 @@ nuget:Zongsoft.Discussions
 
 ### 3. 通过服务访问数据
 
-从已配置的宿主解析模块服务，并等待其数据操作。查询使用 `await foreach` 消费，异步方法传入取消令牌，并保留站点和身份限制。通过 `IDataAccessProvider.GetAccessor("Discussions")` 取得的访问器由提供者管理，不在每个请求结束时自行释放。
+从已配置的宿主解析模块服务，并等待其数据操作。查询使用 `await foreach` 消费，异步方法传入取消令牌，并保留站点和身份限制。通过 `IDataAccessorProvider.GetAccessor("Discussions")` 取得的访问器由提供者管理，不在每个请求结束时自行释放。
 
 使用模块之前先初始化数据库、站点、用户及身份配置；加载映射文件不会创建表。模块配置和使用方式见 [Discussions 文档](../../discussions/README.zh-Hans.md)。
 
 <a name="schema"></a>
 ## 查询条件表达式
 
-Data 8.5.0（开发版）接受 [Core 条件表达式](../Zongsoft.Core/README.zh-Hans.md) 绑定得到的 `ICondition`。可使用 `Amount - Refund >= 100M`、`Details EXISTS (Quantity > 0)`、`CAST(Code AS Int32) = 12`、`CAST(#COUNT(Details.*) AS Int32) > 1` 和 `#SUM(Details.Amount WHERE Canceled = false) >= 100M`。普通函数和类型转换的可用性取决于目标驱动。
+Data 9.0.0（开发版）接受 [Core 条件表达式](../Zongsoft.Core/README.zh-Hans.md) 绑定得到的 `ICondition`。可使用 `Amount - Refund >= 100M`、`Details EXISTS (Quantity > 0)`、`CAST(Code AS Int32) = 12`、`CAST(#COUNT(Details.*) AS Int32) > 1` 和 `#SUM(Details.Amount WHERE Canceled = false) >= 100M`。普通函数和类型转换的可用性取决于目标驱动。
 
 查询和更新中，`!Enabled` 表示逻辑非，`~Flags` 表示按位取反。例如 `(~Flags & 7) = 3` 可匹配 `Flags = 4` 的记录。配套的开发版驱动为 MsSql 8.4.0、ClickHouse 3.4.0、Influx 1.4.0 和 TDengine 3.4.0。Influx 驱动不支持按位取反。TDengine 的 `~` 和 `^` 要求服务端 3.4.5.0 或更高版本。TDengine 仅支持谓词上的 `NOT`，布尔字段可直接与 `false` 比较。
 
@@ -403,7 +399,7 @@ var schema = new SchemaParser(mapping).Parse("Shop.Order", "*", typeof(object));
 <a name="connection"></a>
 ## 数据对象与脚本探查
 
-通过 `IDataAccess.Explorer` 浏览访问器当前映射。表和视图返回 `Tablature`，命名命令和存储过程返回 `Procedure`。单项查询接受限定名称，未找到返回 `null`。两类对象允许同名。匿名脚本不参与命名查询或枚举。
+通过 `IDataAccessor.Explorer` 浏览访问器当前映射。表和视图返回 `Tablature`，命名命令和存储过程返回 `Procedure`。单项查询接受限定名称，未找到返回 `null`。两类对象允许同名。匿名脚本不参与命名查询或枚举。
 
 `GetTablaturesAsync()` 和 `GetProceduresAsync()` 只读取映射。命令列表包含参数声明，选中命令后再调用 `GetProcedureAsync(name)`，按驱动能力读取首个结果集的模式。表的 `Key` 按映射提供的顺序引用 `Fields` 中的字段。
 
@@ -494,13 +490,13 @@ sealed class QueryInspector : IDataInterceptor
 
 数据库连接设置驱动初始化时，以驱动名注册 ADO.NET 工厂。代码可通过 `DbProviderFactories.GetFactory(settings.Driver.Name)` 取得工厂，具体可用操作取决于底层提供程序。使用 `DatabaseConfigurationProvider` 读取配置表还需要同步查询和可引用标识符的命令构建器。
 
-指定来源时，可调用 `DataAccessProvider.Instance.TryGetAccessor(name, out var accessor)`。名称匹配不区分大小写，包含以 `名称#` 开头的同组来源。未找到时返回 `false`，配置无效时抛出异常。`GetAccessor` 仍允许回退到默认连接。共享访问器由提供程序管理，配置改变后请重新获取。若需要独立的使用期，传入非空连接设置并使用 `await using var accessor = DataAccessProvider.Instance.Create(name, options);`。
+指定来源时，可调用 `DataAccessorProvider.Instance.TryGetAccessor(name, out var accessor)`。名称匹配不区分大小写，包含以 `名称#` 开头的同组来源。未找到时返回 `false`，配置无效时抛出异常。`GetAccessor` 仍允许回退到默认连接。共享访问器由提供程序管理，配置改变后请重新获取。若需要独立的使用期，传入非空连接设置并使用 `await using var accessor = DataAccessorProvider.Instance.Create(name, options);`。
 
 环境事务固定首次选中的可写数据源。后续操作须能复用该来源和驱动。清空或复制 `TransactionContext.Parameters` 不会重置会话或将其转给其他事务。独立访问器或不兼容的操作会在执行前抛出 `DataException`。
 
 未指定访问器名称时使用默认连接组名。请求模块名时，即使连接回退到默认组也保留模块名。只有 `Orders#A` 和 `Orders#B` 时也能选择 `Orders` 组，读写由 `Mode` 决定。分库时可用 `TryGetAccessor(name, out var accessor, mapping)` 指定映射并严格匹配连接组。共享访问器按逻辑名和映射实例区分。
 
-连接名称由 [DataAccessProviderBase](../Zongsoft.Core/src/Data/DataAccessProviderBase.cs) 解析。Discussions 请求自身模块名，应显式配置同名连接，避免意外回退到其他模块的默认连接。
+连接名称由 [DataAccessorProviderBase](../Zongsoft.Core/src/Data/DataAccessorProviderBase.cs) 解析。Discussions 请求自身模块名，应显式配置同名连接，避免意外回退到其他模块的默认连接。
 
 以下沿用真实模块的配置结构，`REPLACE_WITH_*` 是部署时必须提供的环境值，不代表随包提供的账号或数据库。
 
@@ -520,7 +516,7 @@ sealed class QueryInspector : IDataInterceptor
 <a name="usage"></a>
 ## 使用
 
-所有数据操作都通过[核心库](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Core)中的 [`Zongsoft.Data.IDataAccess`](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/IDataAccess.cs) 接口完成，支持下列操作：
+所有数据操作都通过[核心库](https://github.com/Zongsoft/framework/tree/main/Zongsoft.Core)中的 [`Zongsoft.Data.IDataAccessor`](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/IDataAccessor.cs) 接口完成，支持下列操作：
 
 - 计数操作： `ValueTask<int> CountAsync(...)` 
 - 聚合操作： `ValueTask<TValue?> AggregateAsync(...)`
@@ -562,7 +558,7 @@ sealed class QueryInspector : IDataInterceptor
 [ThreadService.OnGet](../../discussions/src/Services/ThreadService.cs) 在访问检查之后递增持久化阅读量。以下使用异步 API 表达该更新操作：
 
 ```csharp
-await this.DataAccess.UpdateAsync<Thread>(new
+await this.Accessor.UpdateAsync<Thread>(new
 {
 	TotalViews = Operand.Field(nameof(Thread.TotalViews)) + 1,
 	ViewedTime = DateTime.Now,
@@ -614,12 +610,12 @@ var criteria =
 
 ```csharp
 // 查询满足条件的实体集，默认加载全部简单字段（延迟加载）。
-var threads = this.DataAccess.SelectAsync<Thread>(
+var threads = this.Accessor.SelectAsync<Thread>(
 	Condition.Equal("SiteId", siteId) &
 	Condition.Equal("Visible", true));
 
 // 查询单个实体，并只加载指定字段。
-var forum = await this.DataAccess.SelectAsync<Forum>(
+var forum = await this.Accessor.SelectAsync<Forum>(
 	Condition.Equal("SiteId", siteId) &
 	Condition.Equal("ForumId", 100),
 	"SiteId,ForumId,Name,Description,CoverPicturePath").FirstOrDefault();
@@ -631,14 +627,14 @@ var forum = await this.DataAccess.SelectAsync<Forum>(
 只需要判断记录是否存在时使用 `ExistsAsync`。只需要聚合值时，可使用 `CountAsync`、`SumAsync`、`AverageAsync`、`MaximumAsync`、`MinimumAsync`、`MedianAsync`、`DeviationAsync`、`VarianceAsync` 等扩展方法。
 
 ```csharp
-var exists = await this.DataAccess.ExistsAsync<Thread>(
+var exists = await this.Accessor.ExistsAsync<Thread>(
 	Condition.Equal(nameof(Thread.ThreadId), threadId) &
 	Condition.Equal(nameof(Thread.Visible), true));
 
-var totalThreads = await this.DataAccess.CountAsync<Thread>(
+var totalThreads = await this.Accessor.CountAsync<Thread>(
 	Condition.Equal(nameof(Thread.ForumId), forumId));
 
-var totalViews = await this.DataAccess.SumAsync<Thread, long>(
+var totalViews = await this.Accessor.SumAsync<Thread, long>(
 	nameof(Thread.TotalViews),
 	Condition.Equal(nameof(Thread.ForumId), forumId));
 ```
@@ -655,13 +651,13 @@ var totalViews = await this.DataAccess.SumAsync<Thread, long>(
 1. 通过方法的 `schema` 参数显式指定一个具体属性名。
 
 ```csharp
-var email = await this.DataAccess.SelectAsync<string>("Discussions.UserProfile",
+var email = await this.Accessor.SelectAsync<string>("Discussions.UserProfile",
 	Condition.Equal("UserId", userId),
 	"Email" // 只获取 Email 字段，该字段为字符串类型
 ).FirstOrDefault();
 
 /* 返回标量集(IAsyncEnumerable<uint>) */
-var counts = this.DataAccess.SelectAsync<uint>("Discussions.History",
+var counts = this.Accessor.SelectAsync<uint>("Discussions.History",
 	Condition.Equal("UserId", userId),
 	"ViewedCount" // 只获取 ViewedCount 字段
 );
@@ -674,7 +670,7 @@ var counts = this.DataAccess.SelectAsync<uint>("Discussions.History",
 
 ```csharp
 var userId = data.GetValue(p => p.CreatorId, this.Principal.Identity.GetIdentifier<uint>());
-var user = await this.DataAccess.SelectAsync<UserProfile>(
+var user = await this.Accessor.SelectAsync<UserProfile>(
 	Condition.Equal(nameof(UserProfile.UserId), userId),
 	$"{nameof(UserProfile.UserId)}," +
 	$"{nameof(UserProfile.Name)}," +
@@ -687,13 +683,13 @@ var user = await this.DataAccess.SelectAsync<UserProfile>(
 <a name="usage-query-4"></a>
 #### 分页查询
 
-向 [`SelectAsync`](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/IDataAccess.cs) 方法传入 `paging` 参数即可进行分页查询，详情请参考 [`Paging`](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/Paging.cs)。
+向 [`SelectAsync`](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/IDataAccessor.cs) 方法传入 `paging` 参数即可进行分页查询，详情请参考 [`Paging`](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/Paging.cs)。
 
 ```csharp
 // 第 2 页，每页 25 条。
 var paging = Paging.Page(2, 25);
 
-var threads = this.DataAccess.SelectAsync<Thread>(
+var threads = this.Accessor.SelectAsync<Thread>(
 	Condition.Equal(nameof(Thread.SiteId), siteId) &
 	Condition.Equal(nameof(Thread.ForumId), 100),
 	paging
@@ -709,10 +705,10 @@ var threads = this.DataAccess.SelectAsync<Thread>(
 <a name="usage-query-5"></a>
 #### 排序查询
 
-向 [`SelectAsync`](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/IDataAccess.cs) 方法传入 `Sorting` 即可进行排序查询，详情请参考 [Sorting](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/Sorting.cs)。
+向 [`SelectAsync`](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/IDataAccessor.cs) 方法传入 `Sorting` 即可进行排序查询，详情请参考 [Sorting](https://github.com/Zongsoft/framework/blob/main/Zongsoft.Core/src/Data/Sorting.cs)。
 
 ```csharp
-var threads = this.DataAccess.SelectAsync<Thread>(
+var threads = this.Accessor.SelectAsync<Thread>(
 	Condition.Equal(nameof(Thread.SiteId), siteId) &
 	Condition.Equal(nameof(Thread.ForumId), 100),
 	Paging.Disabled, /* 此处指定不分页；也可以传入具体的分页设置。 */
@@ -738,7 +734,7 @@ var threads = this.DataAccess.SelectAsync<Thread>(
  * 2) Thread.MostRecentPost 是关联到 Post 的一对零或一导航属性，
  *    在映射文件(.mapping)中为 multiplicity="?"，因此生成的 SQL 使用 LEFT JOIN。
  */
-var thread = await this.DataAccess.SelectAsync<Thread>(
+var thread = await this.Accessor.SelectAsync<Thread>(
 	Condition.Equal("ThreadId", 100001),
 	"*,Post{*},MostRecentPost{*}"
 ).FirstOrDefault();
@@ -755,7 +751,7 @@ var thread = await this.DataAccess.SelectAsync<Thread>(
  * 2) 一对一和一对多导航属性都支持嵌套。
  * 注意：星号(*)只表示所有简单属性，不包含导航属性；导航属性必须显式指定。
  */
-var groups = this.DataAccess.SelectAsync<ForumGroup>(
+var groups = this.Accessor.SelectAsync<ForumGroup>(
 	Condition.Equal("SiteId", siteId),
 	"*,Forums{*, Moderators{*}, MostRecentThread{*, Creator{*}}}"
 );
@@ -855,7 +851,7 @@ public abstract class Forum
 ```
 
 ```csharp
-var forum = await this.DataAccess.SelectAsync<Forum>(
+var forum = await this.Accessor.SelectAsync<Forum>(
 	Condition.Equal("SiteId", siteId) &
 	Condition.Equal("ForumId", 100),
 	"*, Users{*, User{Name,Email,Avatar}}, Moderators{Name,Email,Avatar}"
@@ -887,7 +883,7 @@ foreach(var member in forum.Users)
 
 Discussions 在 [Forum](../../discussions/src/Models/Forum.cs) 上定义论坛统计字段，但没有 `ForumStatistic` 投影类型或分组统计服务。真实流程在 [ThreadService.SetMostRecentThreadAsync](../../discussions/src/Services/ThreadService.cs) 和 [PostService](../../discussions/src/Services/PostService.cs) 中更新统计值。增加聚合查询前应先阅读该流程：持久化计数器与即时聚合的成本、一致性含义不同。
 
-分组能力本身可沿[公共契约](../Zongsoft.Core/src/Data/IDataAccess.cs)中接受 `Grouping` 的 `SelectAsync` 重载及具体[数据库驱动](#driver)阅读。字段必须来自真实映射，结果形状需匹配分组键和别名；这里没有预装的论坛统计命令可供调用。
+分组能力本身可沿[公共契约](../Zongsoft.Core/src/Data/IDataAccessor.cs)中接受 `Grouping` 的 `SelectAsync` 重载及具体[数据库驱动](#driver)阅读。字段必须来自真实映射，结果形状需匹配分组键和别名；这里没有预装的论坛统计命令可供调用。
 
 <a name="usage-query-12"></a>
 ### 导航条件
@@ -900,7 +896,7 @@ Discussions 在 [Forum](../../discussions/src/Models/Forum.cs) 上定义论坛�
  * 1) 关联的主题为精华主题(Thread.IsValued=true)；
  * 2) 首次或最后浏览时间位于最近 30 天内。
  */
-var histories = this.DataAccess.SelectAsync<History>(
+var histories = this.Accessor.SelectAsync<History>(
 	Condition.Equal("Thread.IsValued", true) & /* 导航条件 */
 	(
 		Condition.Between("FirstViewedTime", DateTime.Today.AddDays(-30), DateTime.Now) |
@@ -909,7 +905,7 @@ var histories = this.DataAccess.SelectAsync<History>(
 );
 
 /* 与上面的查询等价，只是改用 Range.Timing 构造时间范围。 */
-var histories = this.DataAccess.SelectAsync<History>(
+var histories = this.Accessor.SelectAsync<History>(
 	Condition.Equal("Thread.IsValued", true) & /* 导航条件 */
 	(
 		Condition.Between("FirstViewedTime", Range.Timing.Last(30, 'D')) |
@@ -972,7 +968,7 @@ Discussions 当前采用实体操作，并未部署论坛统计命令；映射�
 此片段使用真实的 [Post 模型](../../discussions/src/Models/Post.cs)，`postId` 由调用方提供，`userId` 必须经过权限校验；它不是 Discussions 删除服务的源码摘录。应用中应调用对应服务，以保留授权和附件清理流程。
 
 ```csharp
-await this.DataAccess.DeleteAsync<Post>(
+await this.Accessor.DeleteAsync<Post>(
 	Condition.Equal("Visible", false) &
 	Condition.Equal("CreatorId", userId) &
 	Condition.Equal("PostId", postId)
@@ -985,7 +981,7 @@ await this.DataAccess.DeleteAsync<Post>(
 
 级联删除可删除通过一对零或一、一对一、一对多导航属性关联的子表记录。
 ```csharp
-await this.DataAccess.DeleteAsync<Post>(
+await this.Accessor.DeleteAsync<Post>(
 	Condition.Equal("PostId", 100023),
 	"Votes"
 );
@@ -1017,7 +1013,7 @@ await this.DataAccess.DeleteAsync<Post>(
 ### 新增操作
 
 ```csharp
-await this.DataAccess.InsertAsync("Discussions.Forum", new {
+await this.Accessor.InsertAsync("Discussions.Forum", new {
 	SiteId = siteId,
 	GroupId = 100,
 	Name = forumName
@@ -1035,7 +1031,7 @@ await this.DataAccess.InsertAsync("Discussions.Forum", new {
 - `SuppressValidator()` 禁用本次新增操作注册的数据验证器。
 
 ```csharp
-var count = await this.DataAccess.InsertAsync<Forum.ForumUser>(
+var count = await this.Accessor.InsertAsync<Forum.ForumUser>(
 	new {
 		SiteId = siteId,
 		ForumId = 100,
@@ -1053,7 +1049,7 @@ var options = DataInsertOptions
 	.Sequence(DataSequenceBehavior.Never)
 	.IgnoreConstraint();
 
-await this.DataAccess.InsertAsync<Forum>(new {
+await this.Accessor.InsertAsync<Forum>(new {
 	SiteId = siteId,
 	ForumId = 100,
 	GroupId = 10,
@@ -1080,7 +1076,7 @@ forum.Users = new Forum.ForumUser[]
 	new Forum.ForumUser { UserId = 102, Permission = Permission.Write }
 };
 
-await this.DataAccess.InsertAsync(forum, "*, Users{*}");
+await this.Accessor.InsertAsync(forum, "*, Users{*}");
 ```
 
 
@@ -1098,7 +1094,7 @@ var users = new []
 	new { SiteId = siteId, ForumId = 100, UserId = 101, Permission = Permission.Write },
 };
 
-var count = await this.DataAccess.ImportAsync(
+var count = await this.Accessor.ImportAsync(
 	"Discussions.ForumUser",
 	users,
 	"SiteId,ForumId,UserId,Permission".Split(','));
@@ -1110,7 +1106,7 @@ var count = await this.DataAccess.ImportAsync(
 var options = DataImportOptions
 	.IgnoreConstraint();
 
-var count = await this.DataAccess.ImportAsync(
+var count = await this.Accessor.ImportAsync(
 	"Discussions.ForumUser",
 	users,
 	"SiteId,ForumId,UserId,Permission".Split(','),
@@ -1128,7 +1124,7 @@ user.Name = name;
 user.Nickname = nickname;
 user.Gender = Gender.Male;
 
-await this.DataAccess.UpdateAsync(user);
+await this.Accessor.UpdateAsync(user);
 ```
 
 
@@ -1138,7 +1134,7 @@ await this.DataAccess.UpdateAsync(user);
 写入的数据可以是匿名对象、动态对象 _(`ExpandoObject`)_ 或字典 _(`IDictionary`, `IDictionary<string, object>`)_。
 
 ```csharp
-await this.DataAccess.UpdateAsync<UserProfile>(
+await this.Accessor.UpdateAsync<UserProfile>(
 	new {
 		Name=name,
 		Nickname=nickname,
@@ -1158,7 +1154,7 @@ await this.DataAccess.UpdateAsync<UserProfile>(
  * 只更新 Name、Gender 两个字段。
  * 其他字段即使发生变化，也不会被写入。
  */
-await this.DataAccess.UpdateAsync<UserProfile>(
+await this.Accessor.UpdateAsync<UserProfile>(
 	user,
 	"Name, Gender"
 );
@@ -1167,7 +1163,7 @@ await this.DataAccess.UpdateAsync<UserProfile>(
  * 星号(*)表示允许更新所有字段，但 CreatorId 和 CreatedTime 被排除。
  * 即使 user 对象中包含这两个属性值，也不会为它们生成 SET 子句。
  */
-await this.DataAccess.UpdateAsync<UserProfile>(
+await this.Accessor.UpdateAsync<UserProfile>(
 	user,
 	"*, !CreatorId, !CreatedTime"
 );
@@ -1185,7 +1181,7 @@ public async ValueTask<bool> ApproveAsync(ulong threadId, CancellationToken canc
 	               Condition.Equal(nameof(Thread.Approved), false) &
 	               GetIsModeratorCriteria();
 
-	return await this.DataAccess.UpdateAsync<Thread>(new
+	return await this.Accessor.UpdateAsync<Thread>(new
 	{
 		Approved = true,
 		ApprovedTime = DateTime.Now,
@@ -1205,7 +1201,7 @@ public async ValueTask<bool> ApproveAsync(ulong threadId, CancellationToken canc
 Upsert 在主键不存在时插入、存在时更新。浏览历史可按用户与主题的组合键增改，记录 `LastViewedTime` 并递增 `ViewedCount`。
 
 
-Upsert 契约与驱动限制见 [IDataAccess](../Zongsoft.Core/src/Data/IDataAccess.cs)、[DataUpsertOptions](../Zongsoft.Core/src/Data/DataUpsertOptions.cs) 和所选驱动 README。主键匹配、序号生成、新增时默认值、已有行更新需分别考虑。
+Upsert 契约与驱动限制见 [IDataAccessor](../Zongsoft.Core/src/Data/IDataAccessor.cs)、[DataUpsertOptions](../Zongsoft.Core/src/Data/DataUpsertOptions.cs) 和所选驱动 README。主键匹配、序号生成、新增时默认值、已有行更新需分别考虑。
 
 <a name="usage-returning"></a>
 ### 返回写入值
@@ -1219,7 +1215,7 @@ SQL Server 和 PostgreSQL 18 及以上支持更新前后的值。SQLite 和 Duck
 ```csharp
 var options = DataUpdateOptions.Return(ReturningKind.Newer, nameof(Thread.TotalViews));
 
-await this.DataAccess.UpdateAsync<Thread>(
+await this.Accessor.UpdateAsync<Thread>(
 	new {
 		TotalViews = Operand.Field(nameof(Thread.TotalViews)) + 1,
 	},
@@ -1236,7 +1232,7 @@ if(options.Returning.Rows.Count > 0 &&
 对于简单计数器，可直接使用 `IncreaseAsync` 和 `DecreaseAsync` 辅助方法：
 
 ```csharp
-var totalViews = await this.DataAccess.IncreaseAsync<Thread>(
+var totalViews = await this.Accessor.IncreaseAsync<Thread>(
 	nameof(Thread.TotalViews),
 	Condition.Equal(nameof(Thread.ThreadId), threadId));
 ```
@@ -1246,7 +1242,7 @@ var totalViews = await this.DataAccess.IncreaseAsync<Thread>(
 ```csharp
 var options = DataDeleteOptions.Return(nameof(PostAttachment.AttachmentId));
 
-await this.DataAccess.DeleteAsync<PostAttachment>(
+await this.Accessor.DeleteAsync<PostAttachment>(
 	Condition.Equal(nameof(PostAttachment.PostId), postId),
 	options);
 
@@ -1306,7 +1302,7 @@ var records = context.Returning.Rows.ToDictionaries<UserModel>(ReturningKind.New
 
 真实的操作参数包括 [PostService.OnInsert](../../discussions/src/Services/PostService.cs) 读取的 `"Thread"`：服务接受 `Thread` 模型或 `IDataDictionary<Thread>`，再从服务容器定位 `ForumService` 并判断新帖审核状态。空值处理和文件内容存储需阅读完整方法。这些选项属于操作上下文，不是 SQL 参数；不存在内建的 `SkipSynchronization` 或 `SkipAudit` 开关。
 
-前后回调、IDataAccess 事件及过滤器均可等待。事件处理器接受 (sender, args, cancellation) 并返回 ValueTask；处理器按订阅顺序完成。结果过滤使用异步枚举及 Pageable.FilterAsync/MapAsync，并保留分页信息。IEnumerable 导航属性提供已加载的内存集合；IAsyncEnumerable 导航属性使用异步枚举读取。
+前后回调、IDataAccessor 事件及过滤器均可等待。事件处理器接受 (sender, args, cancellation) 并返回 ValueTask；处理器按订阅顺序完成。结果过滤使用异步枚举及 Pageable.FilterAsync/MapAsync，并保留分页信息。IEnumerable 导航属性提供已加载的内存集合；IAsyncEnumerable 导航属性使用异步枚举读取。
 
 `InsertManyAsync` 和 `UpsertManyAsync` 支持内存集合与 `IAsyncEnumerable<T>`，输入只枚举一次，按最多 256 条记录分批处理，并按驱动的参数限制进一步缩小批次。普通关系型插入使用多行 `VALUES`；忽略约束和增改采用对应数据库方言。返回值为累计影响行数，包含级联写入。所有批次共用一次操作的会话；在支持且未抑制事务时，全部完成后提交，失败或取消会回滚已执行批次。
 
@@ -1319,7 +1315,7 @@ await accessor.InsertManyAsync("OrderLines", lines, cancellation);
 await transaction.CommitAsync(cancellation);
 ```
 
-`accessor` 为 IDataAccess，订单和明细由调用方提供。未提交时释放事务会回滚；事务不能回滚文件或对象存储写入。普通应用调用应保留授权与校验器。
+`accessor` 为 IDataAccessor，订单和明细由调用方提供。未提交时释放事务会回滚；事务不能回滚文件或对象存储写入。普通应用调用应保留授权与校验器。
 
 提交或回滚前先结束读取并归还共享租约。使用 `await using` 管理事务范围，显式等待 `CommitAsync()` 或 `RollbackAsync()`。提交决议接受后不可取消。退出未终结的作用域会自动回滚，隐式回滚失败由框架记录，不覆盖业务异常。需要确认回滚成功时请显式回滚。
 

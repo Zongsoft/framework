@@ -82,7 +82,7 @@ public class ProberTest
 			var settings = Configuration.SQLiteConnectionSettingsDriver.Instance.GetSettings("Probe", "DataSource=:memory:");
 			var mapping = new Mapping();
 			var secondary = Configuration.SQLiteConnectionSettingsDriver.Instance.GetSettings("Probe#2", "DataSource=:memory:");
-			await using var access = new DataAccess("Probe", new DataAccessOptions([settings, secondary], mapping: mapping));
+			await using var access = new DataAccessor("Probe", new DataAccessOptions([settings, secondary], mapping: mapping));
 			var prober = Assert.Single(access.Explorer.Probers);
 			Assert.Equal(SQLiteDriver.NAME, prober.Driver);
 			Assert.Same(prober, access.Explorer.Probers["sqlite"]);

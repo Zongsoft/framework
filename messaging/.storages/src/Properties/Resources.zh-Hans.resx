@@ -21,7 +21,7 @@
 	<data name="DataMessageStorageFactory.ConnectionSettingNotFound.Message" xml:space="preserve">
 		<value>名为“{0}”的消息存储连接设置不存在，或者它的数据驱动与“{1}”不匹配。</value>
 	</data>
-	<data name="DataMessageStorageFactory.DataAccessProviderUnavailable.Message" xml:space="preserve">
+	<data name="DataMessageStorageFactory.DataAccessorProviderUnavailable.Message" xml:space="preserve">
 		<value>中央数据访问提供程序不可用。</value>
 	</data>
 </root>

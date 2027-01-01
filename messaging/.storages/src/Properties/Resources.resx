@@ -21,7 +21,7 @@
 	<data name="DataMessageStorageFactory.ConnectionSettingNotFound.Message" xml:space="preserve">
 		<value>The '{0}' storage connection setting does not exist or its driver does not match '{1}'.</value>
 	</data>
-	<data name="DataMessageStorageFactory.DataAccessProviderUnavailable.Message" xml:space="preserve">
+	<data name="DataMessageStorageFactory.DataAccessorProviderUnavailable.Message" xml:space="preserve">
 		<value>The central data access provider is unavailable.</value>
 	</data>
 </root>

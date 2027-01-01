@@ -13,7 +13,7 @@ namespace Zongsoft.Data.Tests;
 [Collection(nameof(DataConnectorCollection))]
 public sealed class ExecutionParameterTest : IAsyncDisposable
 {
-	private readonly DataAccess _access = new(nameof(ExecutionParameterTest));
+	private readonly DataAccessor _access = new(nameof(ExecutionParameterTest));
 	private readonly DataCommand _command = new(null, $"Parameters{Guid.NewGuid():N}");
 	private readonly DataConnectorTest.DataDriverMocker _driver = new();
 

@@ -32,7 +32,7 @@ public class NullableUpdateTest(DatabaseFixture database)
 			</schema>
 			""");
 
-		IDataAccess accessor = database.Accessor;
+		IDataAccessor accessor = database.Accessor;
 		var cancellation = TestContext.Current.CancellationToken;
 		await using var connection = SQLiteDriver.Instance.CreateConnection(database.ConnectionSettings.Value);
 		await connection.OpenAsync(cancellation);
